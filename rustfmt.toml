@@ -1,0 +1,5 @@
+# Estilo de yourust: código expandido y fácil de leer.
+# Las cadenas de estilos de GPUI (.flex().gap_2()...) van siempre una por línea,
+# y las listas largas también, para ver de un vistazo qué hace cada línea.
+chain_width = 0
+array_width = 0

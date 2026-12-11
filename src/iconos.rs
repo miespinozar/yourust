@@ -1,0 +1,136 @@
+// Íconos de Lucide (https://lucide.dev, licencia ISC), los mismos que usa ytm-rs.
+// Los SVG están en assets/iconos y quedan metidos dentro del ejecutable,
+// así la app no depende de archivos sueltos.
+//
+// Para agregar uno: bajar el SVG a assets/iconos, sumarlo al enum Icono
+// y a la lista ARCHIVOS.
+
+use std::borrow::Cow;
+
+use gpui::{AssetSource, Rgba, SharedString, Svg, prelude::*, px, svg};
+
+// ---- Lista de íconos ---------------------------------------------------------
+
+#[derive(Clone, Copy)]
+pub enum Icono {
+    // Reproductor
+    Play,
+    #[allow(dead_code)] // se usa en la etapa 2, cuando el audio funcione
+    Pausa,
+    Anterior,
+    Siguiente,
+    Volumen,
+    // Barra lateral
+    Inicio,
+    Explorar,
+    Biblioteca,
+    // Botones de la ventana
+    Minimizar,
+    Maximizar,
+    Restaurar,
+    Cerrar,
+}
+
+impl Icono {
+    /// Ruta con la que GPUI pide el ícono
+    fn ruta(self) -> &'static str {
+        match self {
+            Icono::Play => "iconos/play.svg",
+            Icono::Pausa => "iconos/pause.svg",
+            Icono::Anterior => "iconos/skip-back.svg",
+            Icono::Siguiente => "iconos/skip-forward.svg",
+            Icono::Volumen => "iconos/volume-2.svg",
+            Icono::Inicio => "iconos/house.svg",
+            Icono::Explorar => "iconos/compass.svg",
+            Icono::Biblioteca => "iconos/library.svg",
+            Icono::Minimizar => "iconos/minus.svg",
+            Icono::Maximizar => "iconos/square.svg",
+            Icono::Restaurar => "iconos/copy.svg",
+            Icono::Cerrar => "iconos/x.svg",
+        }
+    }
+
+    /// Dibuja el ícono con un tamaño (en píxeles) y un color.
+    /// Devuelve el SVG tal cual, para poder seguir dándole estilo (hover, etc.).
+    pub fn dibujar(self, tamano: f32, color: Rgba) -> Svg {
+        svg()
+            .path(self.ruta())
+            .size(px(tamano))
+            .flex_none()
+            .text_color(color)
+    }
+}
+
+// ---- Archivos metidos en el ejecutable ---------------------------------------
+
+const ARCHIVOS: &[(&str, &[u8])] = &[
+    (
+        "iconos/play.svg",
+        include_bytes!("../assets/iconos/play.svg"),
+    ),
+    (
+        "iconos/pause.svg",
+        include_bytes!("../assets/iconos/pause.svg"),
+    ),
+    (
+        "iconos/skip-back.svg",
+        include_bytes!("../assets/iconos/skip-back.svg"),
+    ),
+    (
+        "iconos/skip-forward.svg",
+        include_bytes!("../assets/iconos/skip-forward.svg"),
+    ),
+    (
+        "iconos/volume-2.svg",
+        include_bytes!("../assets/iconos/volume-2.svg"),
+    ),
+    (
+        "iconos/house.svg",
+        include_bytes!("../assets/iconos/house.svg"),
+    ),
+    (
+        "iconos/compass.svg",
+        include_bytes!("../assets/iconos/compass.svg"),
+    ),
+    (
+        "iconos/library.svg",
+        include_bytes!("../assets/iconos/library.svg"),
+    ),
+    (
+        "iconos/minus.svg",
+        include_bytes!("../assets/iconos/minus.svg"),
+    ),
+    (
+        "iconos/square.svg",
+        include_bytes!("../assets/iconos/square.svg"),
+    ),
+    (
+        "iconos/copy.svg",
+        include_bytes!("../assets/iconos/copy.svg"),
+    ),
+    ("iconos/x.svg", include_bytes!("../assets/iconos/x.svg")),
+];
+
+/// Le entrega a GPUI los archivos que pide por su ruta
+pub struct Recursos;
+
+impl AssetSource for Recursos {
+    fn load(&self, ruta: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        let archivo = ARCHIVOS
+            .iter()
+            .find(|(nombre, _)| *nombre == ruta)
+            .map(|(_, datos)| Cow::Borrowed(*datos));
+
+        Ok(archivo)
+    }
+
+    fn list(&self, carpeta: &str) -> anyhow::Result<Vec<SharedString>> {
+        let nombres = ARCHIVOS
+            .iter()
+            .filter(|(nombre, _)| nombre.starts_with(carpeta))
+            .map(|(nombre, _)| SharedString::from(*nombre))
+            .collect();
+
+        Ok(nombres)
+    }
+}

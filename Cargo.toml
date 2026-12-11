@@ -1,0 +1,20 @@
+[package]
+name = "yourust"
+version = "0.1.0"
+edition = "2024"
+description = "Cliente nativo de YouTube Music hecho con GPUI"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+# Interfaz. GPUI todavía no llega a 1.0 y cambia seguido,
+# así que las versiones van fijas con "=" para que no se rompa solo.
+gpui = "=0.3.0"
+# Ojo: sin "wayland" y "x11", en Linux arranca sin pantalla y nunca abre la ventana
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+
+# Errores con contexto (GPUI lo usa para cargar íconos y archivos)
+anyhow = "1"
+
+# Registro: muestra en la terminal los errores y avisos (de GPUI y de la app)
+log = "0.4"
+env_logger = "0.11"
