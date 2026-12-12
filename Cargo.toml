@@ -42,6 +42,7 @@ directories = "6"
 symphonia = { version = "0.5.5", default-features = false, features = ["mkv"] }
 rusty-opus = "1"
 unicode-segmentation = "1"
+souvlaki = { version = "0.8", default-features = false, features = ["use_zbus"] }
 
 # Las dependencias van optimizadas también en `cargo run`.
 # Sin esto, Symphonia decodifica tan lento que la tarjeta de sonido se queda

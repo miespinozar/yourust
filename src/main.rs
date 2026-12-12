@@ -10,6 +10,7 @@ mod enlace;
 mod iconos;
 mod innertube;
 mod limitador;
+mod mpris;
 mod opus;
 mod portadas;
 mod red;

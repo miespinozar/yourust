@@ -51,6 +51,17 @@ pub fn de_cancion(cancion: &Cancion) -> Option<(String, String)> {
     Some((video_id.to_owned(), url))
 }
 
+/// La portada de una canción como la quiere el sistema (MPRIS): el archivo de la
+/// caché si ya está guardada (KDE lo carga al tiro), si no la URL de internet
+pub fn para_el_sistema(cancion: &Cancion) -> Option<String> {
+    let (clave, url) = de_cancion(cancion)?;
+    let archivo = cache::carpeta(cache::PORTADAS)?.join(format!("{clave}.jpg"));
+    if archivo.is_file() {
+        return Some(format!("file://{}", archivo.display()));
+    }
+    Some(url)
+}
+
 /// La clave y la URL de la portada de un álbum
 pub fn de_album(album: &Album) -> Option<(String, String)> {
     let url = agrandar(

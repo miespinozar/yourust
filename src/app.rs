@@ -5,6 +5,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use gpui::{
@@ -18,6 +19,7 @@ use crate::cola::Cola;
 use crate::enlace::{self, Enlace};
 use crate::iconos::Icono;
 use crate::innertube::{self, Album, Resultados};
+use crate::mpris::{Mpris, Pedido};
 use crate::portadas::{self, Portadas};
 use crate::tema;
 use crate::vistas::barra_reproductor::Deslizador;
@@ -104,6 +106,10 @@ pub struct Yourust {
     pub portadas: Portadas,
     /// La caja de texto de la página Buscar
     pub caja: Entity<CajaTexto>,
+    /// Las teclas multimedia y el reproductor del panel de KDE (`None` si no hay D-Bus)
+    mpris: Option<Mpris>,
+    /// Lo que pide el sistema y necesita la cola o la ventana (siguiente, anterior…)
+    pedidos_del_sistema: Option<Receiver<Pedido>>,
     pub busqueda: Busqueda,
     /// Dónde quedó dibujada cada barra en la pantalla, para saber
     /// a qué punto de la barra corresponde un clic (ver `deslizador`)
@@ -120,6 +126,12 @@ impl Yourust {
 
         let audio = Audio::iniciar();
         Self::vigilar_audio(&audio, cx);
+
+        // Teclas multimedia y el reproductor del panel (MPRIS)
+        let (mpris, pedidos_del_sistema) = match Mpris::iniciar(audio.clone()) {
+            Some((mpris, pedidos)) => (Some(mpris), Some(pedidos)),
+            None => (None, None),
+        };
 
         // La caja de la búsqueda: al apretar Enter, busca lo que tenga
         let caja =
@@ -139,6 +151,8 @@ impl Yourust {
             aviso: None,
             portadas: Portadas::default(),
             caja,
+            mpris,
+            pedidos_del_sistema,
             busqueda: Busqueda::Nada,
             limites_progreso: Rc::default(),
             limites_volumen: Rc::default(),
@@ -564,28 +578,76 @@ impl Yourust {
                 let terminadas = estado.terminadas();
                 let termino_una = terminadas != terminadas_vistas;
 
-                if fase == Fase::Sonando || fase != fase_anterior || termino_una {
-                    // Si la vista ya no existe (se cerró la ventana), terminar
-                    let cambio_de_fase = fase != fase_anterior;
-                    let seguir = vista.update(cx, |app, cx| {
-                        if termino_una {
-                            app.siguiente(cx);
-                        }
-                        // Reintenta las portadas que fallaron (cada una espera 30 s)
-                        if cambio_de_fase {
-                            app.pedir_portadas(cx);
-                        }
-                        cx.notify();
-                    });
-                    if seguir.is_err() {
-                        break;
+                let cambio_de_fase = fase != fase_anterior;
+                let redibujar = fase == Fase::Sonando || cambio_de_fase || termino_una;
+
+                // Corre siempre (por las teclas multimedia); redibuja solo si hace falta.
+                // Si la vista ya no existe (se cerró la ventana), terminar.
+                let seguir = vista.update(cx, |app, cx| {
+                    if termino_una {
+                        app.siguiente(cx);
                     }
+                    // Reintenta las portadas que fallaron (cada una espera 30 s)
+                    if cambio_de_fase {
+                        app.pedir_portadas(cx);
+                    }
+                    let hubo_pedidos = app.atender_al_sistema(cx);
+                    app.contarle_al_sistema();
+                    if redibujar || hubo_pedidos {
+                        cx.notify();
+                    }
+                });
+                if seguir.is_err() {
+                    break;
                 }
                 fase_anterior = fase;
                 terminadas_vistas = terminadas;
             }
         })
         .detach();
+    }
+}
+
+impl Yourust {
+    /// Atiende lo que pidió el sistema (teclas multimedia, el panel de KDE).
+    /// `true` si hubo algo.
+    fn atender_al_sistema(&mut self, cx: &mut Context<Self>) -> bool {
+        let pedidos: Vec<Pedido> = self
+            .pedidos_del_sistema
+            .as_ref()
+            .map(|recibidos| {
+                recibidos
+                    .try_iter()
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let hubo = !pedidos.is_empty();
+        for pedido in pedidos {
+            match pedido {
+                Pedido::Siguiente => self.siguiente(cx),
+                Pedido::Anterior => self.anterior(cx),
+                Pedido::Tocar => self.tocar_actual(),
+                Pedido::Mostrar => cx.activate(true),
+                Pedido::Salir => cx.quit(),
+            }
+        }
+        hubo
+    }
+
+    /// Le cuenta al sistema qué suena (solo manda lo que cambió)
+    fn contarle_al_sistema(&mut self) {
+        let Some(mpris) = self
+            .mpris
+            .as_mut()
+        else {
+            return;
+        };
+        let cancion = self
+            .cola
+            .actual();
+        let portada = cancion.and_then(portadas::para_el_sistema);
+        mpris.actualizar(cancion, portada, &self.audio);
     }
 }
 
