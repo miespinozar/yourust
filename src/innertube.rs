@@ -1,5 +1,6 @@
 // InnerTube: la API interna de YouTube, la que usan sus propias apps.
-// Aquí solo se usa para una cosa: dado un video, conseguir la URL de su audio.
+// Aquí se usa para tres cosas: la URL del audio de un video, los datos de un video
+// (título, artista) y las canciones de un álbum o playlist.
 //
 // Igual que ytm-rs, se le pregunta a /player haciéndose pasar por el cliente de
 // visionOS (Apple Vision). Hoy ese cliente recibe URLs sin cifrar que no necesitan
@@ -15,6 +16,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, bail};
 use serde_json::{Value, json};
 
+use crate::cancion::{Cancion, Origen};
 use crate::stream::{Fuente, Rango};
 
 // ---- El cliente visionOS -------------------------------------------------------
@@ -70,15 +72,154 @@ impl Audio {
 
 /// Pregunta a YouTube por el audio del video `video_id`
 pub fn audio_de(video_id: &str) -> anyhow::Result<Audio> {
-    let agente = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(20)))
-        .build()
-        .into();
-
+    let agente = nuevo_agente();
     let visitante = visitante(&agente)?;
     let respuesta = reproductor(&agente, video_id, &visitante)?;
     elegir_audio(&respuesta)
         .with_context(|| format!("{video_id}: YouTube no mandó audio que sepamos tocar"))
+}
+
+/// El título, el artista y la duración de un video suelto (salen del mismo /player)
+pub fn cancion(video_id: &str) -> anyhow::Result<Cancion> {
+    let agente = nuevo_agente();
+    let visitante = visitante(&agente)?;
+    let respuesta = reproductor(&agente, video_id, &visitante)?;
+    Ok(cancion_de_detalles(video_id, &respuesta["videoDetails"]))
+}
+
+/// Un álbum o playlist: su nombre y sus canciones
+pub struct Lista {
+    pub titulo: String,
+    pub canciones: Vec<Cancion>,
+}
+
+/// Las canciones de un álbum o playlist (`OLAK5uy_…`, `PL…`).
+///
+/// Se le pregunta a /next como el cliente de Android VR (los lentes Pico), igual que
+/// `album_queue` de ytm-rs: a diferencia de los clientes web, que muestran el videoclip
+/// cuando una canción tiene uno, este entrega las canciones del álbum. No necesita sesión
+/// ni PO token. Viene del parche "Play albums songs" de Morphe; si cambia, actualizar junto.
+pub fn lista(lista_id: &str) -> anyhow::Result<Lista> {
+    let cuerpo = json!({
+        "context": {
+            "client": {
+                "clientName": "ANDROID_VR",
+                "clientVersion": VR_VERSION,
+                "deviceMake": "Pico",
+                "deviceModel": "A8110",
+                "osName": "Android",
+                "osVersion": "10",
+                "androidSdkVersion": 29,
+                "hl": "es",
+                "gl": "CL",
+            }
+        },
+        "playlistId": lista_id,
+        "contentCheckOk": true,
+        "racyCheckOk": true,
+    });
+
+    let respuesta: Value = nuevo_agente()
+        .post("https://youtubei.googleapis.com/youtubei/v1/next?prettyPrint=false")
+        .header("User-Agent", AGENTE_VR)
+        .header("X-YouTube-Client-Name", "28")
+        .header("X-YouTube-Client-Version", VR_VERSION)
+        .send_json(&cuerpo)
+        .context("YouTube no respondió a /next")?
+        .body_mut()
+        .read_json()?;
+
+    leer_lista(&respuesta).context("YouTube no mandó las canciones de la lista")
+}
+
+const VR_VERSION: &str = "1.73.21";
+const AGENTE_VR: &str =
+    "com.google.android.apps.youtube.vr.pico/1.73.21 (Linux; U; Android 10; A8110 Build/QKQ1) gzip";
+
+/// Saca el nombre y las canciones de la respuesta de /next
+fn leer_lista(respuesta: &Value) -> Option<Lista> {
+    let lista = &respuesta["contents"]["singleColumnWatchNextResults"]["playlist"]["playlist"];
+    let titulo = lista["title"]
+        .as_str()
+        .unwrap_or("Lista")
+        .to_owned();
+
+    let canciones = lista["contents"]
+        .as_array()?
+        .iter()
+        .filter_map(|elemento| {
+            let video = &elemento["playlistPanelVideoRenderer"];
+            Some(Cancion {
+                titulo: texto(&video["title"])?,
+                artista: texto(&video["shortBylineText"]).unwrap_or_default(),
+                duracion: texto(&video["lengthText"]).and_then(|duracion| leer_duracion(&duracion)),
+                origen: Origen::YouTube(
+                    video["videoId"]
+                        .as_str()?
+                        .to_owned(),
+                ),
+            })
+        })
+        .collect();
+
+    Some(Lista { titulo, canciones })
+}
+
+/// El título y el artista de `videoDetails` (en la respuesta de /player)
+fn cancion_de_detalles(video_id: &str, detalles: &Value) -> Cancion {
+    Cancion {
+        titulo: detalles["title"]
+            .as_str()
+            .unwrap_or(video_id)
+            .to_owned(),
+        artista: detalles["author"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        duracion: detalles["lengthSeconds"]
+            .as_str()
+            .and_then(|segundos| {
+                segundos
+                    .parse()
+                    .ok()
+            })
+            .map(Duration::from_secs),
+        origen: Origen::YouTube(video_id.to_owned()),
+    }
+}
+
+/// Los textos de YouTube vienen como `{"runs": [{"text": "…"}, …]}` o `{"simpleText": "…"}`
+fn texto(valor: &Value) -> Option<String> {
+    if let Some(simple) = valor["simpleText"].as_str() {
+        return Some(simple.to_owned());
+    }
+    let unido: String = valor["runs"]
+        .as_array()?
+        .iter()
+        .filter_map(|parte| parte["text"].as_str())
+        .collect();
+    (!unido.is_empty()).then_some(unido)
+}
+
+/// "3:26" → 3 min 26 s, "1:02:03" → 1 h 2 min 3 s
+fn leer_duracion(texto: &str) -> Option<Duration> {
+    let mut segundos = 0;
+    for parte in texto.split(':') {
+        segundos = segundos * 60
+            + parte
+                .trim()
+                .parse::<u64>()
+                .ok()?;
+    }
+    Some(Duration::from_secs(segundos))
+}
+
+/// Un cliente HTTP con tope de tiempo, para las preguntas a YouTube
+fn nuevo_agente() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .build()
+        .into()
 }
 
 // ---- El "visitante" ------------------------------------------------------------
@@ -272,6 +413,66 @@ mod pruebas {
     }
 
     #[test]
+    fn lee_las_canciones_de_un_album() {
+        let respuesta = json!({
+            "contents": { "singleColumnWatchNextResults": { "playlist": { "playlist": {
+                "title": "Álbum: BERSERKERS",
+                "contents": [
+                    { "playlistPanelVideoRenderer": {
+                        "videoId": "N_o44QYm2wE",
+                        "title": { "runs": [{ "text": "Eight Beat Berserker" }] },
+                        "shortBylineText": { "runs": [{ "text": "岸田教団&THE明星ロケッツ" }] },
+                        "lengthText": { "runs": [{ "text": "3:26" }] }
+                    } },
+                    // Un elemento que no es canción se salta
+                    { "automixPreviewVideoRenderer": {} }
+                ]
+            } } } }
+        });
+
+        let lista = leer_lista(&respuesta).unwrap();
+        assert_eq!(lista.titulo, "Álbum: BERSERKERS");
+        assert_eq!(
+            lista
+                .canciones
+                .len(),
+            1
+        );
+
+        let cancion = &lista.canciones[0];
+        assert_eq!(cancion.titulo, "Eight Beat Berserker");
+        assert_eq!(cancion.artista, "岸田教団&THE明星ロケッツ");
+        assert_eq!(cancion.duracion, Some(Duration::from_secs(206)));
+        assert_eq!(cancion.origen, Origen::YouTube("N_o44QYm2wE".into()));
+    }
+
+    #[test]
+    fn lee_los_detalles_de_un_video() {
+        let detalles = json!({ "title": "Losers", "author": "Alguien", "lengthSeconds": "245" });
+        let cancion = cancion_de_detalles("dW0oA3Yx7Qk", &detalles);
+        assert_eq!(cancion.titulo, "Losers");
+        assert_eq!(cancion.artista, "Alguien");
+        assert_eq!(cancion.duracion, Some(Duration::from_secs(245)));
+    }
+
+    #[test]
+    fn duraciones_de_youtube() {
+        assert_eq!(leer_duracion("3:26"), Some(Duration::from_secs(206)));
+        assert_eq!(leer_duracion("1:02:03"), Some(Duration::from_secs(3723)));
+        assert_eq!(leer_duracion("en vivo"), None);
+    }
+
+    #[test]
+    fn textos_de_youtube() {
+        assert_eq!(texto(&json!({ "simpleText": "hola" })), Some("hola".into()));
+        assert_eq!(
+            texto(&json!({ "runs": [{ "text": "a" }, { "text": " & b" }] })),
+            Some("a & b".into())
+        );
+        assert_eq!(texto(&json!({})), None);
+    }
+
+    #[test]
     fn sin_aac_no_hay_audio() {
         let respuesta = json!({
             "streamingData": {
@@ -295,5 +496,19 @@ mod pruebas {
                 .url
                 .starts_with("https://")
         );
+    }
+
+    /// Usa internet. BERSERKERS (10 canciones), el álbum con el que probó Mati.
+    #[test]
+    #[ignore]
+    fn youtube_entrega_las_canciones_de_un_album() {
+        let album = lista("OLAK5uy_ndQHwiHLu5jI33BpuUjKD9u7qupslLm6s").expect("no llegó");
+        assert_eq!(
+            album
+                .canciones
+                .len(),
+            10
+        );
+        assert_eq!(album.canciones[0].titulo, "Eight Beat Berserker");
     }
 }

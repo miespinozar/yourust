@@ -49,7 +49,10 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
 
 /// Izquierda: portada chica, título y artista
 fn cancion_actual(app: &Yourust) -> impl IntoElement {
-    let (titulo, artista) = match &app.cancion {
+    let (titulo, artista) = match app
+        .cola
+        .actual()
+    {
         Some(cancion) => (
             cancion
                 .titulo
@@ -61,15 +64,19 @@ fn cancion_actual(app: &Yourust) -> impl IntoElement {
         None => ("Ninguna canción".into(), "Elige algo para escuchar".into()),
     };
 
-    // Debajo del título, avisar si está bajando o si falló
-    let artista = match app
+    // Debajo del título, avisar si está bajando, si falló o si hay un aviso de la app
+    let estado = &app
         .audio
-        .estado
-        .fase()
-    {
+        .estado;
+    let artista = match estado.fase() {
         Fase::Cargando => "Cargando…".into(),
-        Fase::Error => "No se pudo reproducir (ver la terminal)".into(),
-        _ => artista,
+        Fase::Error => estado
+            .error()
+            .unwrap_or_else(|| "No se pudo reproducir".into()),
+        _ => app
+            .aviso
+            .clone()
+            .unwrap_or(artista),
     };
 
     div()
@@ -137,11 +144,20 @@ fn controles(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 .items_center()
                 .gap_6()
                 // anterior / -5 / play / +5 / siguiente
-                .child(boton("anterior", Icono::Anterior))
+                .child(boton("anterior", Icono::Anterior, true, cx, |app, cx| {
+                    app.anterior(cx)
+                }))
                 .child(boton_salto(-SALTO, cx))
                 .child(boton_play(estado.fase(), cx))
                 .child(boton_salto(SALTO, cx))
-                .child(boton("siguiente", Icono::Siguiente)),
+                .child(boton(
+                    "siguiente",
+                    Icono::Siguiente,
+                    app.cola
+                        .hay_siguiente(),
+                    cx,
+                    |app, cx| app.siguiente(cx),
+                )),
         )
         // Barra de progreso
         .child(
@@ -227,12 +243,24 @@ fn boton_play(fase: Fase, cx: &Context<Yourust>) -> impl IntoElement {
 
 /// Botón simple con un ícono (anterior, siguiente…).
 /// Se ve un poco apagado y se ilumina al pasar el mouse.
-fn boton(id: &'static str, icono: Icono) -> impl IntoElement {
+/// Sin `activo` (no hay canción siguiente) queda muy apagado y no responde.
+fn boton(
+    id: &'static str,
+    icono: Icono,
+    activo: bool,
+    cx: &Context<Yourust>,
+    al_clic: impl Fn(&mut Yourust, &mut Context<Yourust>) + 'static,
+) -> impl IntoElement {
     div()
         .id(id)
-        .opacity(0.7)
-        .hover(|estilo| estilo.opacity(1.0))
-        .cursor_pointer()
+        .when(activo, |boton| {
+            boton
+                .opacity(0.7)
+                .hover(|estilo| estilo.opacity(1.0))
+                .cursor_pointer()
+                .on_click(cx.listener(move |app, _, _, cx| al_clic(app, cx)))
+        })
+        .when(!activo, |boton| boton.opacity(0.25))
         .child(icono.dibujar(22.0, tema::texto()))
 }
 
@@ -379,7 +407,7 @@ fn barra(lleno: f32) -> impl IntoElement {
 }
 
 /// 0:00, 3:07, 1:02:45…
-fn formatear_tiempo(tiempo: Duration) -> String {
+pub fn formatear_tiempo(tiempo: Duration) -> String {
     let segundos = tiempo.as_secs();
     let horas = segundos / 3600;
     let minutos = (segundos / 60) % 60;

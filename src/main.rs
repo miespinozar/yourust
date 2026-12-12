@@ -4,6 +4,8 @@
 mod app;
 mod audio;
 mod cancion;
+mod cola;
+mod enlace;
 mod iconos;
 mod innertube;
 mod stream;

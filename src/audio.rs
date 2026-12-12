@@ -65,6 +65,9 @@ pub struct Estado {
     volumen: AtomicU32,
     /// Por qué falló lo último, para mostrarlo
     error: Mutex<Option<String>>,
+    /// Cuántas canciones han terminado solas (llegaron al final).
+    /// La app lo mira para pasar a la siguiente de la cola.
+    terminadas: AtomicU64,
 }
 
 impl Estado {
@@ -75,6 +78,7 @@ impl Estado {
             duracion_ms: AtomicU64::new(0),
             volumen: AtomicU32::new(volumen.to_bits()),
             error: Mutex::new(None),
+            terminadas: AtomicU64::new(0),
         }
     }
 
@@ -106,12 +110,16 @@ impl Estado {
         )
     }
 
-    #[allow(dead_code)] // se mostrará en la interfaz junto con los avisos
     pub fn error(&self) -> Option<String> {
         self.error
             .lock()
             .ok()
             .and_then(|error| error.clone())
+    }
+
+    pub fn terminadas(&self) -> u64 {
+        self.terminadas
+            .load(Ordering::Relaxed)
     }
 
     fn poner_fase(&self, fase: Fase) {
@@ -580,10 +588,14 @@ impl Motor {
                 .and_then(|compartido| compartido.error());
             match error {
                 Some(error) => self.fallar(error),
-                // Terminó: queda detenido al final (la cola llega más adelante)
-                None => self
-                    .estado
-                    .poner_fase(Fase::Detenido),
+                // Terminó: queda detenido y avisa (la app pasa a la siguiente)
+                None => {
+                    self.estado
+                        .poner_fase(Fase::Detenido);
+                    self.estado
+                        .terminadas
+                        .fetch_add(1, Ordering::Relaxed);
+                }
             }
             return;
         }
