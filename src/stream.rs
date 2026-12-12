@@ -231,6 +231,25 @@ impl Compartido {
         })
     }
 
+    /// Si ya llegó todo (barato: no copia nada)
+    pub fn esta_completo(&self) -> bool {
+        self.candado()
+            .bloques
+            .iter()
+            .all(Option::is_some)
+    }
+
+    /// El archivo entero, si ya llegó todo (para guardarlo en la caché).
+    /// Los archivos grandes con ventana nunca están enteros: esos no se guardan.
+    pub fn completo(&self) -> Option<Vec<u8>> {
+        let dentro = self.candado();
+        let mut archivo = Vec::with_capacity(self.total as usize);
+        for bloque in &dentro.bloques {
+            archivo.extend_from_slice(bloque.as_ref()?);
+        }
+        Some(archivo)
+    }
+
     /// La canción preparada empieza a sonar: ya puede bajarse entera
     pub fn soltar(&self) {
         let mut dentro = self.candado();
@@ -267,6 +286,25 @@ impl Compartido {
 }
 
 // ---- Abrir una canción ---------------------------------------------------------
+
+/// Un lector sobre un archivo que ya está entero en memoria (de la caché):
+/// no baja nada ni crea trabajadores
+pub fn desde_memoria(archivo: &[u8]) -> Lector {
+    let total = archivo.len() as u64;
+    let compartido = Compartido::nuevo(total);
+    {
+        let mut dentro = compartido.candado();
+        for bloque in 0..dentro
+            .bloques
+            .len()
+        {
+            let desde = inicio_de(bloque) as usize;
+            let hasta = inicio_de(bloque + 1).min(total) as usize;
+            dentro.bloques[bloque] = Some(archivo[desde..hasta].into());
+        }
+    }
+    Lector::nuevo(compartido)
+}
 
 /// Cómo se le piden los pedazos al servidor
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -732,6 +770,39 @@ mod pruebas {
         let mut dentro = Dentro::nuevo(PRIMERO * 4);
         dentro.cancelado = true;
         assert_eq!(dentro.tomar(), Turno::Terminar);
+    }
+
+    // -- Desde la caché --
+
+    #[test]
+    fn un_archivo_en_memoria_se_lee_entero_y_vuelve_igual() {
+        let archivo = archivo_de_prueba(PRIMERO + BLOQUE * 3 + 77);
+        let mut lector = desde_memoria(&archivo);
+
+        let mut leido = Vec::new();
+        lector
+            .read_to_end(&mut leido)
+            .unwrap();
+        assert_eq!(leido, archivo);
+        assert_eq!(
+            lector
+                .compartido()
+                .completo(),
+            Some(archivo)
+        );
+    }
+
+    #[test]
+    fn a_medio_bajar_no_esta_completo() {
+        let compartido = Compartido::nuevo(PRIMERO * 3);
+        compartido
+            .candado()
+            .guardar(0, vec![0; PRIMERO as usize].into());
+        assert!(
+            compartido
+                .completo()
+                .is_none()
+        );
     }
 
     // -- Canciones preparadas --

@@ -1,5 +1,7 @@
 // Portadas de las canciones. Cada una se baja una sola vez, en segundo plano,
-// y queda en memoria mientras la app esté abierta.
+// y queda en memoria mientras la app esté abierta y en la caché del disco
+// (así al reabrir la app aparecen sin internet). Si una falla, se reintenta
+// pasados 30 s, como en ytm-rs.
 //
 // YouTube no manda la carátula cuadrada a quien no tiene sesión, pero sí la miniatura
 // del video: para las canciones de un álbum es la carátula al centro de un cuadro 16:9.
@@ -7,11 +9,12 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::ensure;
 use gpui::{Image, ImageFormat};
 
-use crate::red;
+use crate::{cache, red};
 
 /// La miniatura mediana (320×180): recortada al centro da 180×180,
 /// suficiente para el reproductor y la cabecera de la cola
@@ -22,11 +25,17 @@ fn url_de(video_id: &str) -> String {
 /// Tope de una portada (las miniaturas pesan unos 20 KB)
 const MAXIMO: u64 = 2 * 1024 * 1024;
 
+/// Solo se guardan en disco las de hasta este tamaño (como en ytm-rs)
+const MAXIMO_EN_DISCO: usize = 256 * 1024;
+
+/// Una que falló se vuelve a intentar pasado este tiempo
+const REINTENTAR: Duration = Duration::from_secs(30);
+
 enum Portada {
     Bajando,
     Lista(Arc<Image>),
-    /// No se pudo; no se vuelve a intentar hasta reabrir la app
-    Fallo,
+    /// No se pudo (y cuándo): se reintenta pasado `REINTENTAR`
+    Fallo(Instant),
 }
 
 #[derive(Default)]
@@ -47,12 +56,18 @@ impl Portadas {
         }
     }
 
-    /// Anota que se va a bajar. `false` si ya se pidió antes (o ya está).
+    /// Anota que se va a bajar. `false` si ya está, si va en camino,
+    /// o si falló hace poco.
     pub fn empezar(&mut self, video_id: &str) -> bool {
-        if self
+        let pedir = match self
             .guardadas
-            .contains_key(video_id)
+            .get(video_id)
         {
+            None => true,
+            Some(Portada::Fallo(cuando)) => cuando.elapsed() >= REINTENTAR,
+            Some(Portada::Bajando | Portada::Lista(_)) => false,
+        };
+        if !pedir {
             return false;
         }
         self.guardadas
@@ -66,7 +81,7 @@ impl Portadas {
             Ok(imagen) => Portada::Lista(imagen),
             Err(error) => {
                 log::warn!("portada de {video_id}: {error:#}");
-                Portada::Fallo
+                Portada::Fallo(Instant::now())
             }
         };
         self.guardadas
@@ -74,8 +89,16 @@ impl Portadas {
     }
 }
 
-/// Baja la portada de un video. Usa internet: se llama en segundo plano.
+/// La portada de un video: de la caché del disco si está, si no de internet
+/// (y queda guardada). Se llama en segundo plano.
 pub fn bajar(video_id: &str) -> anyhow::Result<Arc<Image>> {
+    let nombre = format!("{video_id}.jpg");
+    if let Some(bytes) = cache::leer_bytes(cache::PORTADAS, &nombre)
+        && !bytes.is_empty()
+    {
+        return Ok(Arc::new(Image::from_bytes(ImageFormat::Jpeg, bytes)));
+    }
+
     let bytes = red::cliente()
         .get(url_de(video_id))
         .call()?
@@ -84,6 +107,9 @@ pub fn bajar(video_id: &str) -> anyhow::Result<Arc<Image>> {
         .limit(MAXIMO)
         .read_to_vec()?;
     ensure!(!bytes.is_empty(), "llegó vacía");
+    if bytes.len() <= MAXIMO_EN_DISCO {
+        cache::guardar_bytes(cache::PORTADAS, &nombre, &bytes);
+    }
     Ok(Arc::new(Image::from_bytes(ImageFormat::Jpeg, bytes)))
 }
 
@@ -112,7 +138,7 @@ mod pruebas {
                 .is_none()
         );
 
-        // Aunque falle, no se vuelve a pedir
+        // Recién fallada no se vuelve a pedir
         portadas.terminar("uno", Err(anyhow::anyhow!("sin internet")));
         assert!(!portadas.empezar("uno"));
         assert!(
@@ -120,6 +146,18 @@ mod pruebas {
                 .de("uno")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn una_que_fallo_se_reintenta_pasados_30_segundos() {
+        let mut portadas = Portadas::default();
+        let hace_un_rato = Instant::now()
+            .checked_sub(REINTENTAR + Duration::from_secs(1))
+            .unwrap();
+        portadas
+            .guardadas
+            .insert("uno".into(), Portada::Fallo(hace_un_rato));
+        assert!(portadas.empezar("uno"));
     }
 
     #[test]

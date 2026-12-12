@@ -10,6 +10,7 @@ use std::time::Duration;
 use gpui::{Bounds, Context, Image, IntoElement, Pixels, Render, Window, div, prelude::*};
 
 use crate::audio::{Audio, Fase};
+use crate::cache;
 use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::enlace::{self, Enlace};
@@ -110,6 +111,13 @@ impl Yourust {
         cx.background_spawn(async { innertube::precalentar() })
             .detach();
 
+        // Y si la caché pasó sus topes, botar lo que hace más tiempo no se usa
+        cx.background_spawn(async {
+            cache::recortar(cache::PORTADAS, cache::TOPE_PORTADAS);
+            cache::recortar(cache::CANCIONES, cache::TOPE_CANCIONES);
+        })
+        .detach();
+
         // Si vino un link, cargar su álbum o canción (si no, queda la Gymnopédie)
         if let Ok(texto) = std::env::var(VARIABLE_ENLACE)
             && !texto
@@ -188,6 +196,7 @@ impl Yourust {
     }
 
     /// Manda a bajar, en segundo plano, las portadas de la cola que falten
+    /// (o que fallaron hace más de 30 s)
     fn pedir_portadas(&mut self, cx: &mut Context<Self>) {
         let faltan: Vec<String> = self
             .cola
@@ -378,9 +387,14 @@ impl Yourust {
 
                 if fase == Fase::Sonando || fase != fase_anterior || termino_una {
                     // Si la vista ya no existe (se cerró la ventana), terminar
+                    let cambio_de_fase = fase != fase_anterior;
                     let seguir = vista.update(cx, |app, cx| {
                         if termino_una {
                             app.siguiente(cx);
+                        }
+                        // Reintenta las portadas que fallaron (cada una espera 30 s)
+                        if cambio_de_fase {
+                            app.pedir_portadas(cx);
                         }
                         cx.notify();
                     });
