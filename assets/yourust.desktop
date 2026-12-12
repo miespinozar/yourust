@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=yourust
+GenericName=Reproductor de música
+Comment=Cliente nativo de YouTube Music hecho con GPUI
+Exec=@EJECUTABLE@
+Icon=yourust
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=yourust
