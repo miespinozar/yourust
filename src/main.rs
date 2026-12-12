@@ -9,6 +9,7 @@ mod cola;
 mod enlace;
 mod iconos;
 mod innertube;
+mod opus;
 mod portadas;
 mod red;
 mod stream;

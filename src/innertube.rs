@@ -42,10 +42,15 @@ const CONSENTIMIENTO: &str = "SOCS=CAISAiAD";
 /// El "visitante" se renueva una vez al día
 const VISITANTE_DURA: Duration = Duration::from_secs(24 * 3600);
 
-/// Calidades que se buscan, en orden: por ahora solo AAC (itag 140, ~128 kbps).
-/// Opus (251) llega cuando tengamos su decodificador. La 139 (HE-AAC) no sirve:
-/// necesita SBR, que el AAC de Symphonia no hace.
-const ITAGS: &[u64] = &[140];
+/// Calidades que se buscan, en orden: Opus en WebM (251, ~130-160 kbps) y, si la
+/// canción no lo tiene, AAC en MP4 (140, ~128 kbps). Igual que ytm-rs sin Premium.
+/// La 139 (HE-AAC) no sirve: necesita SBR, que el AAC de Symphonia no hace.
+const ITAGS: &[u64] = &[
+    ITAG_OPUS, 140,
+];
+
+/// Opus en WebM
+const ITAG_OPUS: u64 = 251;
 
 // ---- Lo que sale de aquí -------------------------------------------------------
 
@@ -59,6 +64,8 @@ pub struct Audio {
     /// Qué tan fuerte suena, en dB sobre el objetivo de YouTube (−14 LUFS).
     /// Positivo: más fuerte que el promedio. Lo usa la normalización (audio.rs).
     pub sonoridad_db: Option<f32>,
+    /// Opus en WebM (si no, AAC en MP4)
+    pub opus: bool,
 }
 
 impl Audio {
@@ -416,6 +423,7 @@ fn elegir_audio(respuesta: &Value) -> Option<Audio> {
                     })
                     .map(Duration::from_millis),
                 sonoridad_db: sonoridad(respuesta, formato),
+                opus: itag == ITAG_OPUS,
             };
             log::info!(
                 "YouTube: itag {itag}, {} kbps, {} KB",
@@ -477,11 +485,25 @@ mod pruebas {
     }
 
     #[test]
-    fn elige_la_140_en_el_idioma_original() {
+    fn prefiere_opus() {
         let respuesta = json!({
             "streamingData": {
                 "adaptiveFormats": [
-                    { "itag": 251, "url": "https://opus", "contentLength": "1" },
+                    { "itag": 140, "url": "https://aac", "contentLength": "1" },
+                    { "itag": 251, "url": "https://opus", "contentLength": "2" }
+                ]
+            }
+        });
+        let audio = elegir_audio(&respuesta).unwrap();
+        assert_eq!(audio.url, "https://opus");
+        assert!(audio.opus);
+    }
+
+    #[test]
+    fn sin_opus_elige_la_140_en_el_idioma_original() {
+        let respuesta = json!({
+            "streamingData": {
+                "adaptiveFormats": [
                     {
                         "itag": 140,
                         "url": "https://doblada",
@@ -501,6 +523,7 @@ mod pruebas {
 
         let audio = elegir_audio(&respuesta).unwrap();
         assert_eq!(audio.url, "https://original");
+        assert!(!audio.opus);
         assert_eq!(audio.tamano, 3456);
         assert_eq!(audio.duracion, Some(Duration::from_secs(187)));
     }
@@ -633,11 +656,13 @@ mod pruebas {
     }
 
     #[test]
-    fn sin_aac_no_hay_audio() {
+    fn sin_opus_ni_aac_no_hay_audio() {
+        // La 139 (HE-AAC) y la 18 (video) no sirven
         let respuesta = json!({
             "streamingData": {
                 "adaptiveFormats": [
-                    { "itag": 251, "url": "https://opus", "contentLength": "1" }
+                    { "itag": 139, "url": "https://he-aac", "contentLength": "1" },
+                    { "itag": 18, "url": "https://video", "contentLength": "1" }
                 ]
             }
         });
