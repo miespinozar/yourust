@@ -5,6 +5,7 @@ mod app;
 mod audio;
 mod cancion;
 mod iconos;
+mod stream;
 mod tema;
 mod vistas;
 

@@ -15,7 +15,9 @@ Todos los cambios de yourust quedan anotados aquí.
 - `scripts/instalar-icono.sh`: genera el ícono en PNG en todos los tamaños e instala el acceso directo (`assets/yourust.desktop`), para que yourust aparezca en el menú de KDE, el panel y Alt+Tab.
 - Registro de errores y avisos en la terminal con `env_logger`; se ajusta con `RUST_LOG`.
 - Motor de audio (`src/audio.rs`): un hilo propio con un `Player` de rodio. La interfaz le manda órdenes por un canal (reproducir, pausar, seguir, volumen) y lee la fase, la posición y la duración en números atómicos, sin esperar al audio. La tarjeta de sonido se abre recién con la primera canción.
-- Cada canción se baja en su propio hilo con `ureq`, sin async. Las descargas llevan un número de "generación" y, si se pidió otra canción mientras tanto, la vieja se ignora al llegar.
+- Streaming (`src/stream.rs`), con el mismo diseño que ytm-rs pero con hilos y `Condvar` en vez de tokio. La canción se pide por rangos HTTP en bloques: el primero de 64 KB, para que suene altiro, y los demás de 256 KB. 4 trabajadores bajan en paralelo, siempre desde donde está leyendo el decodificador, así lo que suena o el punto al que se adelantó llega primero. El decodificador lee los bloques como si fueran un archivo y, si uno no ha llegado, lo espera. Cada bloque se reintenta hasta 6 veces, esperando cada vez un poco más. Los archivos de más de 40 MB (mixes largos) no se guardan enteros: solo 40 bloques hacia adelante y 8 hacia atrás. Al cambiar de canción, los trabajadores paran solos.
+- Si la descarga falla a mitad de canción, el reproductor muestra el error en vez de hacer como que la canción terminó.
+- Cada canción se abre en su propio hilo (preguntar el tamaño, esperar el primer bloque y preparar el decodificador). Lleva un número de "generación": si mientras tanto se pidió otra canción, la vieja se ignora al llegar y su descarga para.
 - Canción de prueba: Gymnopédie No. 1 de Erik Satie (CC0, Wikimedia Commons), en OGG con FLAC adentro.
 - El botón de play funciona: reproduce, pausa y sigue. Muestra el ícono de pausa mientras suena o mientras baja la canción.
 - La barra del reproductor muestra la canción, "Cargando…" o el error, el tiempo transcurrido, la duración, la barra de progreso y el volumen. Se redibuja 5 veces por segundo mientras suena y cada vez que cambia de fase.
@@ -23,7 +25,7 @@ Todos los cambios de yourust quedan anotados aquí.
 - Las barras tienen una bolita roja (el color de acento) en la punta, para ver qué se está agarrando.
 - Botones para retroceder y avanzar 5 segundos a los lados del play (anterior / -5 / play / +5 / siguiente), con los íconos `rotate-ccw` y `rotate-cw` de Lucide y el número al medio. No pasan del inicio ni del final de la canción.
 - Adelantar la canción (`Orden::Adelantar`). Al arrastrar llegan decenas de saltos por segundo, así que el motor los junta y solo aplica el último.
-- Pruebas: formato de tiempo (0:00, 3:07, 1:02:45), fases del motor, volumen, en qué punto de la barra cae un clic y adónde llegan los saltos de 5 segundos. Una prueba con `#[ignore]` baja y decodifica la canción de prueba (`cargo test -- --ignored`).
+- Pruebas: formato de tiempo (0:00, 3:07, 1:02:45), fases del motor, volumen, en qué punto de la barra cae un clic y adónde llegan los saltos de 5 segundos. Pruebas del streaming sin internet: las cuentas de bloques, a quién le toca cada bloque, la ventana, el lector esperando bloques que llegan de a poco, adelantar, una descarga que falla y la cancelación. Una prueba con `#[ignore]` abre la canción de prueba por streaming de verdad (`cargo test -- --ignored`).
 
 ### Arreglado
 - Ya no aparece "audio stream error: Buffer underrun/overrun occurred." en la terminal. En `cargo run`, Symphonia decodificaba sin optimizar y el audio no alcanzaba a llegar a la tarjeta de sonido. Ahora las dependencias se compilan con `opt-level = 2` también en debug, como en ytm-rs. Los errores de la tarjeta de sonido pasan por el registro y los cortes de un instante solo se ven con `RUST_LOG=yourust=debug`.
@@ -32,4 +34,3 @@ Todos los cambios de yourust quedan anotados aquí.
 - `gpui_platform` necesita las features `wayland` y `x11`. Sin ellas, la app arranca sin pantalla y nunca abre la ventana.
 - En Fedora hacen falta `libxkbcommon-x11-devel` (para compilar) y `alsa-lib-devel` (para el audio).
 - Wikimedia responde 429 si el User-Agent no dice dónde encontrar la app; por eso lleva el enlace al repo.
-- Por ahora la canción se baja entera antes de sonar (hasta 100 MB). La descarga por bloques, para que empiece al tiro, llega en la etapa 3.

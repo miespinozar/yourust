@@ -31,7 +31,7 @@ rodio = { version = "0.22", default-features = false, features = [
 ] }
 
 # HTTP sin async: más liviano que reqwest + tokio (lo que usa ytm-rs).
-# Cada descarga corre en su propio hilo.
+# El streaming usa unos pocos hilos que piden bloques en paralelo (stream.rs).
 ureq = "3.6"
 
 # Las dependencias van optimizadas también en `cargo run`.
