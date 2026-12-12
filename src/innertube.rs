@@ -10,7 +10,7 @@
 // Ojo: esto se rompe de vez en cuando, porque YouTube cambia sus clientes. Es parte
 // del juego (ver la memoria del proyecto): cuando pase, mirar qué cambió yt-dlp.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
@@ -63,13 +63,16 @@ pub struct Audio {
 
 impl Audio {
     /// googlevideo quiere los rangos como `&range=` en la URL y el mismo
-    /// navegador con el que se pidió /player
-    pub fn fuente(self) -> Fuente {
+    /// navegador con el que se pidió /player. Si rechaza la URL a mitad de
+    /// canción, se le pide una nueva a /player para el mismo video.
+    pub fn fuente(self, video_id: &str) -> Fuente {
+        let video_id = video_id.to_owned();
         Fuente {
             url: self.url,
             tamano: Some(self.tamano),
             rango: Rango::Parametro,
             agente: AGENTE_VISIONOS,
+            renovar: Some(Arc::new(move || audio_de(&video_id).map(|audio| audio.url))),
         }
     }
 }

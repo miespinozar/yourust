@@ -20,8 +20,8 @@ use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 
 use crate::cache::{self, DatosCancion};
 use crate::cancion::Origen;
-use crate::innertube;
 use crate::stream::{self, Compartido, Fuente, Lector};
+use crate::{innertube, red};
 
 /// Cada cuánto el motor revisa la posición si no le llegan órdenes
 const PULSO: Duration = Duration::from_millis(100);
@@ -865,6 +865,8 @@ impl Motor {
     }
 
     fn fallar(&mut self, error: String) {
+        // Sin URLs: el error se ve en pantalla y queda en el registro
+        let error = red::sin_urls(&error);
         log::error!("audio: {error}");
         if let Ok(mut guardado) = self
             .estado
@@ -939,7 +941,7 @@ fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
             let audio = innertube::audio_de(video_id)?;
             let duracion = audio.duracion;
             let sonoridad_db = audio.sonoridad_db;
-            (audio.fuente(), duracion, false, sonoridad_db)
+            (audio.fuente(video_id), duracion, false, sonoridad_db)
         }
     };
 

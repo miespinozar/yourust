@@ -13,8 +13,9 @@
 //   alrededor de donde se lee.
 // - Cuando se cierra el lector (otra canción), los trabajadores paran solos.
 
+use std::fmt;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
@@ -38,6 +39,10 @@ const TRABAJADORES: usize = 4;
 /// Intentos por bloque antes de rendirse. Cada uno espera un poco más
 /// (medio minuto en total): alcanza para aguantar un corte de internet.
 const REINTENTOS: u32 = 6;
+
+/// Cuántas veces se pide una URL nueva por canción cuando googlevideo la rechaza
+/// (como ytm-rs). Si las nuevas también se rechazan, la canción falla.
+const RENOVACIONES: u32 = 2;
 
 /// Una canción preparada (que todavía no suena) baja solo esto: unos 10 s de audio,
 /// lo justo para que suene altiro al darle play sin quitarle velocidad a la que suena
@@ -315,6 +320,9 @@ pub enum Rango {
     Parametro,
 }
 
+/// Pide una URL nueva para el mismo audio (en YouTube: otra vuelta a /player)
+pub type Renovar = Arc<dyn Fn() -> anyhow::Result<String> + Send + Sync>;
+
 /// De dónde sale el audio
 pub struct Fuente {
     pub url: String,
@@ -324,6 +332,9 @@ pub struct Fuente {
     pub rango: Rango,
     /// El User-Agent con el que hay que pedirlo
     pub agente: &'static str,
+    /// Cómo conseguir una URL nueva si el servidor rechaza la que hay (403).
+    /// Las URLs de googlevideo caducan, y a veces YouTube las rechaza a mitad de canción.
+    pub renovar: Option<Renovar>,
 }
 
 impl Fuente {
@@ -334,6 +345,7 @@ impl Fuente {
             tamano: None,
             rango: Rango::Cabecera,
             agente: red::AGENTE,
+            renovar: None,
         }
     }
 }
@@ -355,7 +367,10 @@ pub fn abrir(fuente: Fuente, preparar: bool) -> anyhow::Result<Lector> {
                 .len(),
         );
     }
-    let url = fuente.url;
+    let direccion = Arc::new(Direccion {
+        url: Mutex::new((fuente.url, 0)),
+        renovar: fuente.renovar,
+    });
     let rango = fuente.rango;
     let agente = fuente.agente;
 
@@ -363,11 +378,11 @@ pub fn abrir(fuente: Fuente, preparar: bool) -> anyhow::Result<Lector> {
     let lector = Lector::nuevo(compartido.clone());
 
     for numero in 0..TRABAJADORES {
-        let url = url.clone();
+        let direccion = direccion.clone();
         let compartido = compartido.clone();
         thread::Builder::new()
             .name(format!("bloques-{numero}"))
-            .spawn(move || trabajar(agente, &url, rango, &compartido))
+            .spawn(move || trabajar(agente, &direccion, rango, &compartido))
             .context("no se pudo crear un hilo de descarga")?;
     }
 
@@ -415,11 +430,64 @@ fn total_de_content_range(valor: &str) -> Option<u64> {
         .ok()
 }
 
+// ---- La URL, compartida entre los trabajadores ---------------------------------
+
+/// La URL que usan los trabajadores de una canción, con su versión
+/// (0 la original, 1 la primera renovada…), como el `UrlSlot` de ytm-rs
+struct Direccion {
+    url: Mutex<(String, u32)>,
+    renovar: Option<Renovar>,
+}
+
+impl Direccion {
+    /// La URL actual y su versión
+    fn actual(&self) -> (String, u32) {
+        self.url
+            .lock()
+            .unwrap_or_else(|envenenado| envenenado.into_inner())
+            .clone()
+    }
+
+    /// El servidor rechazó la URL `version`. Si nadie la ha renovado todavía, la renueva
+    /// (los demás trabajadores esperan en el candado). `true` si hay una URL nueva para
+    /// reintentar; `false` si no se puede o ya se renovó `RENOVACIONES` veces.
+    fn renovar(&self, version: u32) -> bool {
+        let mut url = self
+            .url
+            .lock()
+            .unwrap_or_else(|envenenado| envenenado.into_inner());
+        if url.1 != version {
+            // Otro trabajador ya la renovó mientras tanto
+            return true;
+        }
+        let Some(renovar) = &self.renovar else {
+            return false;
+        };
+        if version >= RENOVACIONES {
+            return false;
+        }
+        match renovar() {
+            Ok(nueva) => {
+                log::warn!("el servidor rechazó la URL (403): se pidió una nueva");
+                *url = (nueva, version + 1);
+                true
+            }
+            Err(error) => {
+                log::warn!(
+                    "no se pudo renovar la URL: {}",
+                    red::sin_urls(&format!("{error:#}"))
+                );
+                false
+            }
+        }
+    }
+}
+
 // ---- Trabajadores --------------------------------------------------------------
 
-/// Un hilo que baja bloques hasta que no quede nada (o se cancele)
+/// Un hilo que baja bloques hasta que no quede nada (o se cancele).
 /// `agente`: el User-Agent con el que hay que pedirle al servidor
-fn trabajar(agente: &str, url: &str, rango: Rango, compartido: &Compartido) {
+fn trabajar(agente: &str, direccion: &Direccion, rango: Rango, compartido: &Compartido) {
     loop {
         // Esperar turno
         let bloque = {
@@ -446,7 +514,8 @@ fn trabajar(agente: &str, url: &str, rango: Rango, compartido: &Compartido) {
         // Bajarlo, con reintentos
         let mut intento = 0;
         loop {
-            match pedir_rango(agente, url, rango, desde, hasta) {
+            let (url, version) = direccion.actual();
+            match pedir_o_simular(agente, &url, version, rango, bloque, desde, hasta) {
                 Ok(datos) => {
                     compartido
                         .candado()
@@ -456,9 +525,14 @@ fn trabajar(agente: &str, url: &str, rango: Rango, compartido: &Compartido) {
                         .notify_all();
                     break;
                 }
-                Err(error) if intento < REINTENTOS => {
+                // Rechazada (403): con una URL nueva se sigue donde iba, sin gastar intentos
+                Err(error) if es_rechazo(&error) && direccion.renovar(version) => {}
+                Err(error) if intento < REINTENTOS && !es_rechazo(&error) => {
                     intento += 1;
-                    log::warn!("bloque {bloque}: {error:#} (intento {intento})");
+                    log::warn!(
+                        "bloque {bloque}: {} (intento {intento})",
+                        red::sin_urls(&format!("{error:#}"))
+                    );
                     thread::sleep(Duration::from_millis(400 * u64::from(intento * intento)));
 
                     // Si mientras tanto se cerró la canción, no seguir
@@ -469,12 +543,105 @@ fn trabajar(agente: &str, url: &str, rango: Rango, compartido: &Compartido) {
                     }
                 }
                 Err(error) => {
-                    compartido.fallar(format!("bloque {bloque}: {error:#}"));
+                    // La falla simulada es solo para la primera canción que la pisa
+                    FALLA_EN.store(usize::MAX, Ordering::Relaxed);
+                    let renovaciones = direccion
+                        .actual()
+                        .1;
+                    let detalle = if es_rechazo(&error) {
+                        format!(" (después de {renovaciones} URL nuevas)")
+                    } else {
+                        String::new()
+                    };
+                    compartido.fallar(red::sin_urls(&format!(
+                        "bloque {bloque}: {error:#}{detalle}"
+                    )));
                     return;
                 }
             }
         }
     }
+}
+
+/// Si el error es un rechazo del servidor (HTTP 403), de verdad o simulado
+fn es_rechazo(error: &anyhow::Error) -> bool {
+    error.is::<RechazoSimulado>()
+        || matches!(
+            error.downcast_ref::<ureq::Error>(),
+            Some(ureq::Error::StatusCode(403))
+        )
+}
+
+// ---- Fallas simuladas, para probar a mano --------------------------------------
+//
+// Como los YTM_STREAM_FAIL y YTM_STREAM_REFUSE de ytm-rs:
+//   YOURUST_FALLA_EN=4     desde el bloque 4 la descarga falla, como si se cortara
+//                          internet (solo la primera canción; las siguientes andan)
+//   YOURUST_403_EN=4       desde el bloque 4 googlevideo "rechaza" la URL, como hace
+//                          YouTube a veces: se pide una nueva y se sigue
+//   YOURUST_403_SIEMPRE=1  junto con la anterior, rechaza también las URLs nuevas,
+//                          para ver cómo se rinde la canción
+// El bloque 0 son los primeros 64 KB; cada uno después son 256 KB (unos 15 s a 128 kbps).
+
+static FALLA_EN: AtomicUsize = AtomicUsize::new(usize::MAX);
+static RECHAZO_EN: AtomicUsize = AtomicUsize::new(usize::MAX);
+static RECHAZO_SIEMPRE: AtomicBool = AtomicBool::new(false);
+
+/// Lee las variables de las fallas simuladas. Se llama una vez al abrir la app.
+pub fn leer_fallas_simuladas() {
+    let numero = |nombre: &str| {
+        std::env::var(nombre)
+            .ok()
+            .and_then(|valor| {
+                valor
+                    .trim()
+                    .parse::<usize>()
+                    .ok()
+            })
+    };
+    if let Some(bloque) = numero("YOURUST_FALLA_EN") {
+        log::warn!("prueba: la primera descarga va a fallar desde el bloque {bloque}");
+        FALLA_EN.store(bloque, Ordering::Relaxed);
+    }
+    if let Some(bloque) = numero("YOURUST_403_EN") {
+        log::warn!("prueba: googlevideo va a rechazar la URL desde el bloque {bloque}");
+        RECHAZO_EN.store(bloque, Ordering::Relaxed);
+    }
+    if numero("YOURUST_403_SIEMPRE").is_some_and(|valor| valor != 0) {
+        RECHAZO_SIEMPRE.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Lo que responde googlevideo a un rango que no quiere servir, pero de mentira
+#[derive(Debug)]
+struct RechazoSimulado;
+
+impl fmt::Display for RechazoSimulado {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("http status: 403 (simulado con YOURUST_403_EN)")
+    }
+}
+
+impl std::error::Error for RechazoSimulado {}
+
+/// Pide el rango, o finge una falla si así lo piden las variables de prueba
+fn pedir_o_simular(
+    agente: &str,
+    url: &str,
+    version: u32,
+    rango: Rango,
+    bloque: usize,
+    desde: u64,
+    hasta: u64,
+) -> anyhow::Result<Arc<[u8]>> {
+    if bloque >= FALLA_EN.load(Ordering::Relaxed) {
+        anyhow::bail!("se cortó internet (simulado con YOURUST_FALLA_EN)");
+    }
+    let rechazar = version == 0 || RECHAZO_SIEMPRE.load(Ordering::Relaxed);
+    if rechazar && bloque >= RECHAZO_EN.load(Ordering::Relaxed) {
+        return Err(anyhow::Error::new(RechazoSimulado));
+    }
+    pedir_rango(agente, url, rango, desde, hasta)
 }
 
 /// Pide los bytes `desde`..=`hasta`
@@ -875,6 +1042,62 @@ mod pruebas {
         hilo.join()
             .unwrap();
         assert_eq!(byte, [7]);
+    }
+
+    // -- URL nueva ante un rechazo --
+
+    fn direccion(renovar: Option<Renovar>) -> Direccion {
+        Direccion {
+            url: Mutex::new(("https://vieja".into(), 0)),
+            renovar,
+        }
+    }
+
+    #[test]
+    fn un_rechazo_pide_una_url_nueva() {
+        let direccion = direccion(Some(Arc::new(|| Ok("https://nueva".into()))));
+        assert!(direccion.renovar(0));
+        assert_eq!(direccion.actual(), ("https://nueva".into(), 1));
+    }
+
+    #[test]
+    fn si_otro_ya_la_renovo_no_se_pide_de_nuevo() {
+        let pedidas = Arc::new(AtomicUsize::new(0));
+        let contador = pedidas.clone();
+        let direccion = direccion(Some(Arc::new(move || {
+            contador.fetch_add(1, Ordering::Relaxed);
+            Ok("https://nueva".into())
+        })));
+
+        // Dos trabajadores tenían la versión 0: solo el primero la renueva
+        assert!(direccion.renovar(0));
+        assert!(direccion.renovar(0));
+        assert_eq!(pedidas.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn despues_de_dos_renovaciones_se_rinde() {
+        let direccion = direccion(Some(Arc::new(|| Ok("https://otra".into()))));
+        assert!(direccion.renovar(0));
+        assert!(direccion.renovar(1));
+        assert!(!direccion.renovar(2));
+    }
+
+    #[test]
+    fn sin_forma_de_renovar_se_rinde_altiro() {
+        assert!(!direccion(None).renovar(0));
+    }
+
+    #[test]
+    fn se_reconocen_los_rechazos() {
+        assert!(es_rechazo(&anyhow::Error::new(RechazoSimulado)));
+        assert!(es_rechazo(&anyhow::Error::new(ureq::Error::StatusCode(
+            403
+        ))));
+        assert!(!es_rechazo(&anyhow::Error::new(ureq::Error::StatusCode(
+            404
+        ))));
+        assert!(!es_rechazo(&anyhow::anyhow!("otra cosa")));
     }
 
     // -- Ventana de los archivos grandes --
