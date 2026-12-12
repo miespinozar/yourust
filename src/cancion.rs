@@ -21,6 +21,14 @@ pub struct Cancion {
 }
 
 impl Cancion {
+    /// El ID del video, si es de YouTube (sirve para su portada)
+    pub fn video_id(&self) -> Option<&str> {
+        match &self.origen {
+            Origen::YouTube(id) => Some(id),
+            Origen::Url(_) => None,
+        }
+    }
+
     /// Gymnopédie No. 1 de Erik Satie, en OGG con FLAC adentro (6.5 MB).
     /// Está en Wikimedia Commons con licencia CC0 (dominio público).
     pub fn gymnopedie() -> Self {

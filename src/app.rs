@@ -4,15 +4,17 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Bounds, Context, IntoElement, Pixels, Render, Window, div, prelude::*};
+use gpui::{Bounds, Context, Image, IntoElement, Pixels, Render, Window, div, prelude::*};
 
 use crate::audio::{Audio, Fase};
 use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::enlace::{self, Enlace};
 use crate::iconos::Icono;
+use crate::portadas::{self, Portadas};
 use crate::tema;
 use crate::vistas::barra_reproductor::Deslizador;
 use crate::vistas::{barra_lateral, barra_reproductor, barra_titulo, contenido, marco};
@@ -74,6 +76,8 @@ pub struct Yourust {
     pub cola: Cola,
     /// Un mensaje para mostrar abajo del título (cargando el álbum, un link raro…)
     pub aviso: Option<String>,
+    /// Las portadas que ya llegaron (ver portadas.rs)
+    pub portadas: Portadas,
     /// Dónde quedó dibujada cada barra en la pantalla, para saber
     /// a qué punto de la barra corresponde un clic (ver `deslizador`)
     pub limites_progreso: Rc<Cell<Bounds<Pixels>>>,
@@ -95,6 +99,7 @@ impl Yourust {
             audio,
             cola: Cola::de_una(Cancion::gymnopedie()),
             aviso: None,
+            portadas: Portadas::default(),
             limites_progreso: Rc::default(),
             limites_volumen: Rc::default(),
         };
@@ -135,6 +140,7 @@ impl Yourust {
                         );
                         app.cola = cola;
                         app.aviso = None;
+                        app.pedir_portadas(cx);
                     }
                     Err(error) => {
                         log::error!("no se pudo cargar el link: {error}");
@@ -171,6 +177,47 @@ impl Yourust {
             Fase::Detenido | Fase::Error => self.tocar_actual(),
         }
         cx.notify();
+    }
+
+    /// Manda a bajar, en segundo plano, las portadas de la cola que falten
+    fn pedir_portadas(&mut self, cx: &mut Context<Self>) {
+        let faltan: Vec<String> = self
+            .cola
+            .canciones
+            .iter()
+            .filter_map(|cancion| cancion.video_id())
+            .filter(|video_id| {
+                self.portadas
+                    .empezar(video_id)
+            })
+            .map(str::to_owned)
+            .collect();
+
+        for video_id in faltan {
+            let tarea = cx.background_spawn({
+                let video_id = video_id.clone();
+                async move { portadas::bajar(&video_id) }
+            });
+            cx.spawn(async move |vista, cx| {
+                let resultado = tarea.await;
+                let _ = vista.update(cx, |app, cx| {
+                    app.portadas
+                        .terminar(&video_id, resultado);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// La portada de una canción, si ya llegó
+    pub fn portada_de(&self, cancion: &Cancion) -> Option<Arc<Image>> {
+        cancion
+            .video_id()
+            .and_then(|video_id| {
+                self.portadas
+                    .de(video_id)
+            })
     }
 
     /// Hace sonar la canción actual de la cola desde el principio

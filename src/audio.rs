@@ -836,3 +836,25 @@ mod pruebas {
         assert_eq!(estado.volumen(), 0.35);
     }
 }
+
+#[cfg(test)]
+mod medicion_temporal {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    #[ignore]
+    fn medir_cuanto_demora_abrir() {
+        for vuelta in 1..=2 {
+            let t = Instant::now();
+            let audio = innertube::audio_de("dW0oA3Yx7Qk").unwrap();
+            let t_player = t.elapsed();
+            let lector = stream::abrir(audio.fuente()).unwrap();
+            let t_stream = t.elapsed();
+            let dec = decodificar(lector, false).unwrap();
+            let t_dec = t.elapsed();
+            drop(dec);
+            eprintln!("vuelta {vuelta}: youtube {t_player:?} | stream {t_stream:?} | decodificador {t_dec:?}");
+        }
+    }
+}

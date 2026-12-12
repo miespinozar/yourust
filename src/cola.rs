@@ -7,6 +7,8 @@ use crate::innertube;
 
 #[derive(Default)]
 pub struct Cola {
+    /// Qué es, si vino de un álbum o playlist: "Álbum", "EP"…
+    pub tipo: Option<String>,
     /// El nombre del álbum o playlist, si vino de uno
     pub titulo: Option<String>,
     pub canciones: Vec<Cancion>,
@@ -18,6 +20,7 @@ impl Cola {
     /// Una cola con una sola canción
     pub fn de_una(cancion: Cancion) -> Self {
         Self {
+            tipo: None,
             titulo: None,
             canciones: vec![cancion],
             actual: 0,
@@ -45,6 +48,7 @@ impl Cola {
                     .unwrap_or(0);
 
                 Ok(Self {
+                    tipo: album.tipo,
                     titulo: Some(album.titulo),
                     canciones: album.canciones,
                     actual,
@@ -129,7 +133,8 @@ mod pruebas {
 
     fn cola_de_tres() -> Cola {
         Cola {
-            titulo: Some("Álbum".into()),
+            tipo: Some("Álbum".into()),
+            titulo: Some("Prueba".into()),
             canciones: vec![
                 cancion("uno"),
                 cancion("dos"),
