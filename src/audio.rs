@@ -20,6 +20,7 @@ use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 
 use crate::cache::{self, DatosCancion};
 use crate::cancion::Origen;
+use crate::limitador::{Limitado, SUBIDA_MAXIMA_DB};
 use crate::opus::Opus;
 use crate::stream::{self, Compartido, Fuente, Lector};
 use crate::{innertube, red};
@@ -41,9 +42,9 @@ const VOLUMEN_INICIAL: f32 = 0.6;
 //   así que con una barra lineal casi todo el cambio queda en la puntita de abajo y el
 //   resto suena casi igual de fuerte. Elevando al cubo, la mitad de la barra son −18 dB.
 // - Normalización: YouTube dice qué tan fuerte suena cada canción comparada con su
-//   objetivo (−14 LUFS). Las que vienen más fuertes se bajan para que no griten más que
-//   el resto. ytm-rs además sube hasta 6 dB las más bajitas, pero eso necesita un
-//   limitador para que los peaks no se saturen, y todavía no tenemos uno.
+//   objetivo (−14 LUFS). Las que vienen más fuertes se bajan y las más bajitas se suben
+//   (hasta 6 dB), para que todas suenen parejo. Al subir, los picos se saturarían: por
+//   eso la normalización va junto al limitador (ver limitador.rs), y la barra después.
 
 /// Lo que de verdad multiplica al audio para una posición de la barra (0.0 a 1.0)
 fn curva(barra: f32) -> f32 {
@@ -52,12 +53,16 @@ fn curva(barra: f32) -> f32 {
         .powi(3)
 }
 
-/// Cuánto bajar una canción según su sonoridad (dB sobre el objetivo de YouTube).
-/// Sin el dato, o si ya viene bajita, se deja como está.
+/// Por cuánto multiplicar una canción según su sonoridad (dB sobre el objetivo de
+/// YouTube): las fuertes se bajan y las bajitas se suben, hasta `SUBIDA_MAXIMA_DB`.
+/// Sin el dato se deja como está.
 fn normalizacion(sonoridad_db: Option<f32>) -> f32 {
     match sonoridad_db {
-        Some(db) if db > 0.0 => 10f32.powf(-db / 20.0),
-        _ => 1.0,
+        Some(db) => {
+            let cambio_db = (-db).min(SUBIDA_MAXIMA_DB);
+            10f32.powf(cambio_db / 20.0)
+        }
+        None => 1.0,
     }
 }
 
@@ -636,7 +641,7 @@ impl Motor {
         self.normalizacion = normalizacion(sonoridad_db);
         if let Some(db) = sonoridad_db {
             log::info!(
-                "sonoridad: {db:+.1} dB sobre el objetivo, se toca a {:.0} %",
+                "sonoridad: {db:+.1} dB sobre el objetivo, se toca al {:.0} %",
                 self.normalizacion * 100.0
             );
         }
@@ -665,12 +670,13 @@ impl Motor {
             .poner_fase(Fase::Sonando);
     }
 
-    /// Lo que se le pasa a rodio: la barra con su curva, por la normalización
+    /// El volumen del Player: la barra con su curva. La normalización no va aquí
+    /// sino antes, junto al limitador (ver `nuevo_player`).
     fn ganancia(&self) -> f32 {
         curva(
             self.estado
                 .volumen(),
-        ) * self.normalizacion
+        )
     }
 
     /// Un Player nuevo con el volumen actual (y en pausa si se pide)
@@ -683,7 +689,8 @@ impl Motor {
         if en_pausa {
             player.pause();
         }
-        player.append(decodificador);
+        // Primero la normalización y el limitador; el volumen de la barra, después
+        player.append(Limitado::new(decodificador, self.normalizacion));
         Some(player)
     }
 
@@ -1223,12 +1230,19 @@ mod pruebas {
     }
 
     #[test]
-    fn la_normalizacion_solo_baja_las_fuertes() {
+    fn la_normalizacion_baja_las_fuertes() {
         // 6 dB más fuerte que el objetivo: a la mitad, más o menos
         assert!((normalizacion(Some(6.0)) - 0.501).abs() < 0.001);
-        // Las bajitas y las sin dato quedan igual
-        assert_eq!(normalizacion(Some(-4.0)), 1.0);
         assert_eq!(normalizacion(None), 1.0);
+        assert_eq!(normalizacion(Some(0.0)), 1.0);
+    }
+
+    #[test]
+    fn la_normalizacion_sube_las_bajitas_hasta_6_db() {
+        // 4 dB más bajita: sube 4 dB (unas 1,58 veces)
+        assert!((normalizacion(Some(-4.0)) - 1.585).abs() < 0.001);
+        // 10 dB más bajita: sube solo 6 dB (el doble, más o menos)
+        assert!((normalizacion(Some(-10.0)) - 1.995).abs() < 0.001);
     }
 
     #[test]
