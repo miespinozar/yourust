@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use rodio::cpal::StreamError;
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 
+use crate::cache::{self, DatosCancion};
 use crate::cancion::Origen;
 use crate::innertube;
 use crate::stream::{self, Compartido, Fuente, Lector};
@@ -247,6 +248,7 @@ impl Audio {
             preparando: None,
             boleto: 0,
             tocar_al_preparar: false,
+            por_guardar: None,
         };
 
         thread::Builder::new()
@@ -344,6 +346,8 @@ struct Motor {
     boleto: u64,
     /// Le dieron play a la que se está preparando: tocarla apenas llegue
     tocar_al_preparar: bool,
+    /// La canción que suena, para guardarla en la caché apenas termine de bajar
+    por_guardar: Option<(String, Arc<Compartido>, DatosCancion)>,
 }
 
 impl Motor {
@@ -542,6 +546,9 @@ impl Motor {
         {
             player.stop();
         }
+        // Si la anterior alcanzó a bajar entera, guardarla antes de soltarla
+        self.guardar_si_bajo_entera();
+        self.por_guardar = None;
         // Soltar la descarga vieja: al cerrarse su lector, sus trabajadores paran
         self.compartido = None;
         self.estado
@@ -613,7 +620,17 @@ impl Motor {
             duracion: duracion_de_respaldo,
             buscable,
             sonoridad_db,
+            guardar_como,
         } = abierta;
+
+        // Cuando termine de bajar, guardarla para la próxima vez
+        self.por_guardar = guardar_como.map(|video_id| {
+            let datos = DatosCancion {
+                duracion: duracion_de_respaldo,
+                sonoridad_db,
+            };
+            (video_id, compartido.clone(), datos)
+        });
 
         self.normalizacion = normalizacion(sonoridad_db);
         if let Some(db) = sonoridad_db {
@@ -783,6 +800,8 @@ impl Motor {
 
     /// Actualiza la posición y se da cuenta cuando la canción terminó
     fn revisar_avance(&mut self) {
+        self.guardar_si_bajo_entera();
+
         let Some(player) = &self.player else { return };
 
         if player.empty() {
@@ -819,6 +838,30 @@ impl Motor {
         self.estado
             .posicion_ms
             .store(posicion.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Si la canción que suena ya bajó entera, la guarda en la caché (en otro hilo:
+    /// escribir unos MB no debe trabar el motor)
+    fn guardar_si_bajo_entera(&mut self) {
+        let lista = self
+            .por_guardar
+            .as_ref()
+            .is_some_and(|(_, compartido, _)| compartido.esta_completo());
+        if !lista {
+            return;
+        }
+        let Some((video_id, compartido, datos)) = self
+            .por_guardar
+            .take()
+        else {
+            return;
+        };
+        let Some(audio) = compartido.completo() else {
+            return;
+        };
+        let _ = thread::Builder::new()
+            .name("guardar-cancion".into())
+            .spawn(move || cache::guardar_cancion(&video_id, &audio, &datos));
     }
 
     fn fallar(&mut self, error: String) {
@@ -858,12 +901,37 @@ struct Abierta {
     buscable: bool,
     /// Qué tan fuerte suena, según YouTube (para la normalización)
     sonoridad_db: Option<f32>,
+    /// El video con el que guardarla en la caché cuando termine de bajar
+    /// (`None` si vino de la caché o no es de YouTube)
+    guardar_como: Option<String>,
 }
 
 /// Averigua de dónde sale el audio, empieza el streaming y prepara el decodificador.
 /// Corre en su propio hilo: espera a YouTube (si es de YouTube) y al primer bloque.
 /// `preparar`: es para dejarla lista sin que suene (baja solo su cabeza).
 fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
+    // ¿Ya sonó entera antes? Sale del disco, sin preguntarle nada a YouTube
+    if let Origen::YouTube(video_id) = origen
+        && let Some((audio, datos)) = cache::cancion(video_id)
+    {
+        log::info!("{video_id} sale de la caché, sin internet");
+        let lector = stream::desde_memoria(&audio);
+        let compartido = lector
+            .compartido()
+            .clone();
+        // Está entera, así que recorrer el MP4 es instantáneo: parte pudiendo adelantar
+        let decodificador = decodificar(lector, true)
+            .map_err(|error| anyhow::anyhow!("no se pudo leer el audio guardado: {error}"))?;
+        return Ok(Abierta {
+            decodificador,
+            compartido,
+            duracion: datos.duracion,
+            buscable: true,
+            sonoridad_db: datos.sonoridad_db,
+            guardar_como: None,
+        });
+    }
+
     // De YouTube llega un MP4: parte sin adelantar. Lo demás (OGG) parte pudiendo.
     let (fuente, duracion, buscable, sonoridad_db) = match origen {
         Origen::Url(url) => (Fuente::directa(url), None, true, None),
@@ -882,12 +950,17 @@ fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
     let decodificador = decodificar(lector, buscable)
         .map_err(|error| anyhow::anyhow!("no se pudo leer el audio: {error}"))?;
 
+    let guardar_como = match origen {
+        Origen::YouTube(video_id) => Some(video_id.clone()),
+        Origen::Url(_) => None,
+    };
     Ok(Abierta {
         decodificador,
         compartido,
         duracion,
         buscable,
         sonoridad_db,
+        guardar_como,
     })
 }
 
@@ -970,6 +1043,48 @@ mod pruebas {
                 .is_some(),
             "no sonó después de adelantar"
         );
+    }
+
+    #[test]
+    #[ignore]
+    fn una_cancion_que_bajo_entera_vuelve_desde_la_cache() {
+        let origen = Origen::YouTube("jNQXAC9IVRw".into());
+        let abierta = abrir_cancion(&origen, false).expect("no se abrió");
+
+        // Esperar a que baje entera (es un video de 19 s, pesa poco)
+        let compartido = abierta
+            .compartido
+            .clone();
+        for _ in 0..200 {
+            if compartido.esta_completo() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let audio = compartido
+            .completo()
+            .expect("no bajó entera");
+        let datos = DatosCancion {
+            duracion: abierta.duracion,
+            sonoridad_db: abierta.sonoridad_db,
+        };
+        cache::guardar_cancion("jNQXAC9IVRw", &audio, &datos);
+
+        // La segunda vez sale del disco: ya puede adelantar y no se vuelve a guardar
+        let otra_vez = abrir_cancion(&origen, false).expect("no se abrió desde la caché");
+        let vino_de_la_cache = otra_vez.buscable
+            && otra_vez
+                .guardar_como
+                .is_none();
+        let misma_duracion = otra_vez.duracion == abierta.duracion;
+
+        // Borrarla, para que las otras pruebas con internet sigan probando la red
+        if let Some(carpeta) = cache::carpeta(cache::CANCIONES) {
+            let _ = std::fs::remove_file(carpeta.join("jNQXAC9IVRw.audio"));
+            let _ = std::fs::remove_file(carpeta.join("jNQXAC9IVRw.json"));
+        }
+        assert!(vino_de_la_cache);
+        assert!(misma_duracion);
     }
 
     #[test]
