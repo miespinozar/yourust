@@ -5,10 +5,10 @@
 // - lee cómo va (fase, posición, duración) en `Estado`, con números atómicos,
 //   así dibujar la barra de progreso nunca espera al audio.
 //
-// La descarga de cada canción corre en otro hilo más, para que el motor
-// siga respondiendo (pausa, volumen) mientras baja el archivo.
+// Abrir cada canción (preguntar su tamaño, esperar el primer bloque y preparar
+// el decodificador) corre en otro hilo, para que el motor siga respondiendo
+// mientras tanto. Los bloques llegan por streaming (ver stream.rs).
 
-use std::io::Cursor;
 use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -18,20 +18,10 @@ use std::time::Duration;
 use rodio::cpal::StreamError;
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 
+use crate::stream::{self, Compartido, Lector};
+
 /// Cada cuánto el motor revisa la posición si no le llegan órdenes
 const PULSO: Duration = Duration::from_millis(100);
-
-/// Tope de una descarga, para que un archivo enorme no se coma la RAM
-/// (todavía se baja entero; la descarga por bloques llega en la etapa 3)
-const MAXIMO_DESCARGA: u64 = 100 * 1024 * 1024;
-
-/// Wikimedia pide un User-Agent que diga quiénes somos y dónde encontrarnos;
-/// sin el enlace al repo responde 429 (demasiadas solicitudes)
-const AGENTE: &str = concat!(
-    "yourust/",
-    env!("CARGO_PKG_VERSION"),
-    " (https://github.com/miespinozar/yourust)"
-);
 
 // ---- Estado compartido con la interfaz ----------------------------------------
 
@@ -140,14 +130,16 @@ enum Orden {
     /// Saltar a este punto de la canción
     Adelantar(Duration),
 
-    // Estas dos las manda el hilo de descarga, no la interfaz.
+    // Estas dos las manda el hilo que abre la canción, no la interfaz.
     // `generacion` dice de qué "Reproducir" vienen: si mientras tanto se pidió
-    // otra canción, la descarga vieja llega tarde y se ignora.
-    Descargada {
+    // otra canción, la vieja llega tarde y se ignora (y al botarla, su descarga para).
+    Lista {
         generacion: u64,
-        datos: Vec<u8>,
+        /// En una caja, porque el decodificador es grande y la orden viaja por el canal
+        decodificador: Box<Decoder<Lector>>,
+        compartido: Arc<Compartido>,
     },
-    DescargaFallida {
+    NoSeAbrio {
         generacion: u64,
         error: String,
     },
@@ -175,6 +167,7 @@ impl Audio {
             estado: estado.clone(),
             salida: None,
             player: None,
+            compartido: None,
             generacion: 0,
             adelanto: None,
         };
@@ -235,7 +228,9 @@ struct Motor {
     salida: Option<MixerDeviceSink>,
     /// La canción actual
     player: Option<Player>,
-    /// Sube con cada "Reproducir" (ver `Orden::Descargada`)
+    /// Su descarga, para enterarse si falla a mitad de canción
+    compartido: Option<Arc<Compartido>>,
+    /// Sube con cada "Reproducir" (ver `Orden::Lista`)
     generacion: u64,
     /// El último "Adelantar" que llegó y todavía no se aplica.
     /// Al arrastrar la barra llegan decenas por segundo: solo vale el último.
@@ -295,12 +290,16 @@ impl Motor {
                 }
             }
             Orden::Adelantar(posicion) => self.adelanto = Some(posicion),
-            Orden::Descargada { generacion, datos } => {
+            Orden::Lista {
+                generacion,
+                decodificador,
+                compartido,
+            } => {
                 if generacion == self.generacion {
-                    self.tocar(datos);
+                    self.tocar(*decodificador, compartido);
                 }
             }
-            Orden::DescargaFallida { generacion, error } => {
+            Orden::NoSeAbrio { generacion, error } => {
                 if generacion == self.generacion {
                     self.fallar(error);
                 }
@@ -308,7 +307,7 @@ impl Motor {
         }
     }
 
-    /// Corta lo que suena y manda a bajar la canción nueva
+    /// Corta lo que suena y manda a abrir la canción nueva
     fn empezar_descarga(&mut self, url: String) {
         self.generacion += 1;
         let generacion = self.generacion;
@@ -320,6 +319,8 @@ impl Motor {
         {
             player.stop();
         }
+        // Soltar la descarga vieja: al cerrarse su lector, sus trabajadores paran
+        self.compartido = None;
         self.estado
             .posicion_ms
             .store(0, Ordering::Relaxed);
@@ -333,36 +334,31 @@ impl Motor {
             .buzon
             .clone();
         thread::Builder::new()
-            .name("descarga".into())
+            .name("abrir-cancion".into())
             .spawn(move || {
-                let orden = match descargar(&url) {
-                    Ok(datos) => Orden::Descargada { generacion, datos },
-                    Err(error) => Orden::DescargaFallida {
+                let orden = match abrir_cancion(&url) {
+                    Ok((decodificador, compartido)) => Orden::Lista {
+                        generacion,
+                        decodificador: Box::new(decodificador),
+                        compartido,
+                    },
+                    Err(error) => Orden::NoSeAbrio {
                         generacion,
                         error: format!("{error:#}"),
                     },
                 };
                 let _ = buzon.send(orden);
             })
-            .expect("no se pudo crear el hilo de descarga");
+            .expect("no se pudo crear el hilo para abrir la canción");
     }
 
-    /// La canción ya bajó: decodificarla y hacerla sonar
-    fn tocar(&mut self, datos: Vec<u8>) {
+    /// La canción ya está abierta (llegó su primer bloque): hacerla sonar
+    fn tocar(&mut self, decodificador: Decoder<Lector>, compartido: Arc<Compartido>) {
         if let Err(error) = self.abrir_salida() {
             self.fallar(format!("no se pudo abrir la tarjeta de sonido: {error:#}"));
             return;
         }
         let Some(salida) = &self.salida else { return };
-
-        let largo = datos.len() as u64;
-        let decodificador = match decodificar(datos) {
-            Ok(decodificador) => decodificador,
-            Err(error) => {
-                self.fallar(format!("no se pudo leer el audio: {error}"));
-                return;
-            }
-        };
 
         let duracion = decodificador
             .total_duration()
@@ -379,9 +375,10 @@ impl Motor {
         player.append(decodificador);
 
         self.player = Some(player);
+        log::info!("sonando ({} KB, {:?})", compartido.total / 1024, duracion);
+        self.compartido = Some(compartido);
         self.estado
             .poner_fase(Fase::Sonando);
-        log::info!("sonando ({} KB, {:?})", largo / 1024, duracion);
     }
 
     /// Salta al último punto pedido, si hay uno
@@ -422,10 +419,20 @@ impl Motor {
         let Some(player) = &self.player else { return };
 
         if player.empty() {
-            // Terminó: queda detenido al final (la cola llega más adelante)
             self.player = None;
-            self.estado
-                .poner_fase(Fase::Detenido);
+            // Si la descarga falló a mitad de canción, el decodificador
+            // se detiene ahí: avisar el error en vez de hacer como que terminó
+            let error = self
+                .compartido
+                .take()
+                .and_then(|compartido| compartido.error());
+            match error {
+                Some(error) => self.fallar(error),
+                // Terminó: queda detenido al final (la cola llega más adelante)
+                None => self
+                    .estado
+                    .poner_fase(Fase::Detenido),
+            }
             return;
         }
 
@@ -464,27 +471,28 @@ fn avisar_error_de_salida(error: StreamError) {
     }
 }
 
-// ---- Descarga y decodificación ------------------------------------------------
+// ---- Abrir y decodificar ------------------------------------------------------
 
-/// Baja el archivo completo a memoria. Corre en su propio hilo.
-fn descargar(url: &str) -> anyhow::Result<Vec<u8>> {
-    let mut respuesta = ureq::get(url)
-        .header("User-Agent", AGENTE)
-        .call()?;
-    let datos = respuesta
-        .body_mut()
-        .with_config()
-        .limit(MAXIMO_DESCARGA)
-        .read_to_vec()?;
-    Ok(datos)
+/// Empieza el streaming de `url` y prepara su decodificador.
+/// Corre en su propio hilo: espera a que llegue el primer bloque.
+fn abrir_cancion(url: &str) -> anyhow::Result<(Decoder<Lector>, Arc<Compartido>)> {
+    let lector = stream::abrir(url)?;
+    let compartido = lector
+        .compartido()
+        .clone();
+    let decodificador = decodificar(lector)
+        .map_err(|error| anyhow::anyhow!("no se pudo leer el audio: {error}"))?;
+    Ok((decodificador, compartido))
 }
 
-/// Prepara el decodificador de Symphonia (vía rodio) para un archivo en memoria.
+/// Prepara el decodificador de Symphonia (vía rodio) sobre el lector del streaming.
 /// Con el largo y "seekable", rodio sabe la duración y se puede adelantar.
-fn decodificar(datos: Vec<u8>) -> Result<Decoder<Cursor<Vec<u8>>>, rodio::decoder::DecoderError> {
-    let largo = datos.len() as u64;
+fn decodificar(lector: Lector) -> Result<Decoder<Lector>, rodio::decoder::DecoderError> {
+    let largo = lector
+        .compartido()
+        .total;
     Decoder::builder()
-        .with_data(Cursor::new(datos))
+        .with_data(lector)
         .with_byte_len(largo)
         .with_seekable(true)
         .build()
@@ -518,10 +526,9 @@ mod pruebas {
     /// Para correrla: `cargo test -- --ignored`
     #[test]
     #[ignore]
-    fn la_cancion_de_prueba_baja_y_se_puede_leer() {
+    fn la_cancion_de_prueba_se_abre_por_streaming() {
         let cancion = crate::cancion::Cancion::prueba();
-        let datos = descargar(&cancion.url).expect("no bajó");
-        let decodificador = decodificar(datos).expect("no se pudo leer");
+        let (decodificador, _) = abrir_cancion(&cancion.url).expect("no se abrió");
 
         // Gymnopédie No. 1 dura un poco más de 3 minutos
         let duracion = decodificador
