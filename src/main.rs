@@ -34,6 +34,9 @@ fn main() {
         .parse_default_env()
         .init();
 
+    // Fallas de mentira para probar a mano (ver stream.rs), si se pidieron
+    stream::leer_fallas_simuladas();
+
     // Los íconos van dentro del ejecutable (ver iconos.rs)
     application()
         .with_assets(Recursos)

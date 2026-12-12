@@ -11,6 +11,9 @@
 //   canciones/       el audio de las canciones que ya sonaron enteras (hasta TOPE_CANCIONES)
 //
 // Cuando una carpeta pasa su tope, se borra primero lo que hace más tiempo no se usa.
+//
+// Para probar sin tocar la caché de verdad: YOURUST_CACHE=/otra/carpeta cargo run
+// (como el YTM_DATA_DIR de ytm-rs).
 
 use std::fs::{self, File};
 use std::path::PathBuf;
@@ -36,9 +39,13 @@ const VERSION_CANCIONES: u64 = 1;
 /// La carpeta de la caché, o una subcarpeta (se crea si no existe).
 /// `None` si el sistema no tiene una.
 pub fn carpeta(subcarpeta: &str) -> Option<PathBuf> {
-    let carpeta = ProjectDirs::from("cl", "mati", "yourust")?
-        .cache_dir()
-        .join(subcarpeta);
+    let base = match std::env::var_os("YOURUST_CACHE") {
+        Some(otra) if !otra.is_empty() => PathBuf::from(otra),
+        _ => ProjectDirs::from("cl", "mati", "yourust")?
+            .cache_dir()
+            .to_path_buf(),
+    };
+    let carpeta = base.join(subcarpeta);
     fs::create_dir_all(&carpeta).ok()?;
     Some(carpeta)
 }

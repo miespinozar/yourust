@@ -45,3 +45,45 @@ pub fn cliente() -> &'static ureq::Agent {
             .into()
     })
 }
+
+/// Cambia cada URL de un texto por `<url>`. Las de googlevideo llevan la IP de
+/// quien escucha y firmas, y los errores terminan en el registro (que alguien
+/// podría pegar en un issue del repo público). ytm-rs hace lo mismo.
+pub fn sin_urls(texto: &str) -> String {
+    texto
+        .split(' ')
+        .map(|palabra| {
+            match palabra
+                .find("https://")
+                .or_else(|| palabra.find("http://"))
+            {
+                // Lo de antes de la URL se queda (por ejemplo "(" o "url=")
+                Some(desde) => format!("{}<url>", &palabra[..desde]),
+                None => palabra.to_owned(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// ---- Pruebas -------------------------------------------------------------------
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn las_urls_no_llegan_al_registro() {
+        assert_eq!(
+            sin_urls(
+                "no se pudo conectar a https://rr3---sn-abc.googlevideo.com/videoplayback?ip=1.2.3.4&sig=xyz: tiempo"
+            ),
+            "no se pudo conectar a <url> tiempo"
+        );
+        assert_eq!(
+            sin_urls("falló (url=http://x.com/a) otra vez"),
+            "falló (url=<url> otra vez"
+        );
+        assert_eq!(sin_urls("sin nada raro"), "sin nada raro");
+    }
+}
