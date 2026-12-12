@@ -25,6 +25,36 @@ use crate::stream::{self, Compartido, Fuente, Lector};
 /// Cada cuánto el motor revisa la posición si no le llegan órdenes
 const PULSO: Duration = Duration::from_millis(100);
 
+/// Dónde parte la barra de volumen. Con la curva cúbica son unos −13 dB.
+const VOLUMEN_INICIAL: f32 = 0.6;
+
+// ---- Volumen ------------------------------------------------------------------
+//
+// Dos cosas, las mismas que ytm-rs:
+// - Curva cúbica (la de PulseAudio): el oído escucha el volumen en forma logarítmica,
+//   así que con una barra lineal casi todo el cambio queda en la puntita de abajo y el
+//   resto suena casi igual de fuerte. Elevando al cubo, la mitad de la barra son −18 dB.
+// - Normalización: YouTube dice qué tan fuerte suena cada canción comparada con su
+//   objetivo (−14 LUFS). Las que vienen más fuertes se bajan para que no griten más que
+//   el resto. ytm-rs además sube hasta 6 dB las más bajitas, pero eso necesita un
+//   limitador para que los peaks no se saturen, y todavía no tenemos uno.
+
+/// Lo que de verdad multiplica al audio para una posición de la barra (0.0 a 1.0)
+fn curva(barra: f32) -> f32 {
+    barra
+        .clamp(0.0, 1.0)
+        .powi(3)
+}
+
+/// Cuánto bajar una canción según su sonoridad (dB sobre el objetivo de YouTube).
+/// Sin el dato, o si ya viene bajita, se deja como está.
+fn normalizacion(sonoridad_db: Option<f32>) -> f32 {
+    match sonoridad_db {
+        Some(db) if db > 0.0 => 10f32.powf(-db / 20.0),
+        _ => 1.0,
+    }
+}
+
 // ---- Estado compartido con la interfaz ----------------------------------------
 
 /// En qué anda el reproductor
@@ -180,7 +210,7 @@ impl Audio {
     /// con la primera canción.
     pub fn iniciar() -> Self {
         let (ordenes, recibidas) = channel();
-        let estado = Arc::new(Estado::nuevo(0.7));
+        let estado = Arc::new(Estado::nuevo(VOLUMEN_INICIAL));
 
         let motor = Motor {
             recibidas,
@@ -195,6 +225,7 @@ impl Audio {
             abriendo_buscable: false,
             esperando_buscable: None,
             desfase: Duration::ZERO,
+            normalizacion: 1.0,
         };
 
         thread::Builder::new()
@@ -277,6 +308,8 @@ struct Motor {
     /// Cuánto se adelantó el decodificador antes de empezar a sonar:
     /// el Player cuenta desde 0, así que la posición real es esto más lo suyo
     desfase: Duration,
+    /// Cuánto se baja la canción actual por la normalización (ver `normalizacion`)
+    normalizacion: f32,
 }
 
 impl Motor {
@@ -328,7 +361,7 @@ impl Motor {
                     .volumen
                     .store(volumen.to_bits(), Ordering::Relaxed);
                 if let Some(player) = &self.player {
-                    player.set_volume(volumen);
+                    player.set_volume(self.ganancia());
                 }
             }
             Orden::Adelantar(posicion) => self.adelanto = Some(posicion),
@@ -419,7 +452,16 @@ impl Motor {
             compartido,
             duracion: duracion_de_respaldo,
             buscable,
+            sonoridad_db,
         } = abierta;
+
+        self.normalizacion = normalizacion(sonoridad_db);
+        if let Some(db) = sonoridad_db {
+            log::info!(
+                "sonoridad: {db:+.1} dB sobre el objetivo, se toca a {:.0} %",
+                self.normalizacion * 100.0
+            );
+        }
 
         if let Err(error) = self.abrir_salida() {
             self.fallar(format!("no se pudo abrir la tarjeta de sonido: {error:#}"));
@@ -445,16 +487,21 @@ impl Motor {
             .poner_fase(Fase::Sonando);
     }
 
+    /// Lo que se le pasa a rodio: la barra con su curva, por la normalización
+    fn ganancia(&self) -> f32 {
+        curva(
+            self.estado
+                .volumen(),
+        ) * self.normalizacion
+    }
+
     /// Un Player nuevo con el volumen actual (y en pausa si se pide)
     fn nuevo_player(&self, decodificador: Decoder<Lector>, en_pausa: bool) -> Option<Player> {
         let salida = self
             .salida
             .as_ref()?;
         let player = Player::connect_new(salida.mixer());
-        player.set_volume(
-            self.estado
-                .volumen(),
-        );
+        player.set_volume(self.ganancia());
         if en_pausa {
             player.pause();
         }
@@ -649,18 +696,21 @@ struct Abierta {
     duracion: Option<Duration>,
     /// Si el decodificador ya puede adelantar (ver el comentario del motor)
     buscable: bool,
+    /// Qué tan fuerte suena, según YouTube (para la normalización)
+    sonoridad_db: Option<f32>,
 }
 
 /// Averigua de dónde sale el audio, empieza el streaming y prepara el decodificador.
 /// Corre en su propio hilo: espera a YouTube (si es de YouTube) y al primer bloque.
 fn abrir_cancion(origen: &Origen) -> anyhow::Result<Abierta> {
     // De YouTube llega un MP4: parte sin adelantar. Lo demás (OGG) parte pudiendo.
-    let (fuente, duracion, buscable) = match origen {
-        Origen::Url(url) => (Fuente::directa(url), None, true),
+    let (fuente, duracion, buscable, sonoridad_db) = match origen {
+        Origen::Url(url) => (Fuente::directa(url), None, true, None),
         Origen::YouTube(video_id) => {
             let audio = innertube::audio_de(video_id)?;
             let duracion = audio.duracion;
-            (audio.fuente(), duracion, false)
+            let sonoridad_db = audio.sonoridad_db;
+            (audio.fuente(), duracion, false, sonoridad_db)
         }
     };
 
@@ -676,6 +726,7 @@ fn abrir_cancion(origen: &Origen) -> anyhow::Result<Abierta> {
         compartido,
         duracion,
         buscable,
+        sonoridad_db,
     })
 }
 
@@ -757,6 +808,26 @@ mod pruebas {
                 .is_some(),
             "no sonó después de adelantar"
         );
+    }
+
+    #[test]
+    fn la_curva_reparte_el_volumen_como_el_oido() {
+        assert_eq!(curva(0.0), 0.0);
+        assert_eq!(curva(1.0), 1.0);
+        // La mitad de la barra: 1/8 de amplitud, unos −18 dB
+        assert_eq!(curva(0.5), 0.125);
+        // Fuera de rango queda en los bordes
+        assert_eq!(curva(1.5), 1.0);
+        assert_eq!(curva(-1.0), 0.0);
+    }
+
+    #[test]
+    fn la_normalizacion_solo_baja_las_fuertes() {
+        // 6 dB más fuerte que el objetivo: a la mitad, más o menos
+        assert!((normalizacion(Some(6.0)) - 0.501).abs() < 0.001);
+        // Las bajitas y las sin dato quedan igual
+        assert_eq!(normalizacion(Some(-4.0)), 1.0);
+        assert_eq!(normalizacion(None), 1.0);
     }
 
     #[test]
