@@ -20,6 +20,7 @@ use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 
 use crate::cache::{self, DatosCancion};
 use crate::cancion::Origen;
+use crate::opus::Opus;
 use crate::stream::{self, Compartido, Fuente, Lector};
 use crate::{innertube, red};
 
@@ -673,7 +674,7 @@ impl Motor {
     }
 
     /// Un Player nuevo con el volumen actual (y en pausa si se pide)
-    fn nuevo_player(&self, decodificador: Decoder<Lector>, en_pausa: bool) -> Option<Player> {
+    fn nuevo_player(&self, decodificador: Pista, en_pausa: bool) -> Option<Player> {
         let salida = self
             .salida
             .as_ref()?;
@@ -758,7 +759,7 @@ impl Motor {
             .fase()
             == Fase::Pausado;
 
-        let Some(nuevo) = self.nuevo_player(decodificador, en_pausa) else {
+        let Some(nuevo) = self.nuevo_player(Pista::Rodio(decodificador), en_pausa) else {
             return;
         };
         // El viejo se detiene y suelta su lector
@@ -893,9 +894,69 @@ fn avisar_error_de_salida(error: StreamError) {
 
 // ---- Abrir y decodificar ------------------------------------------------------
 
+/// Lo que suena: el decodificador de rodio (AAC, OGG, MP3) o el de Opus.
+/// Como el `TrackDecoder` de ytm-rs: el Player recibe cualquiera de los dos.
+pub enum Pista {
+    Rodio(Decoder<Lector>),
+    Opus(Box<Opus>),
+}
+
+impl Iterator for Pista {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        match self {
+            Pista::Rodio(decodificador) => decodificador.next(),
+            Pista::Opus(decodificador) => decodificador.next(),
+        }
+    }
+}
+
+impl Source for Pista {
+    fn current_span_len(&self) -> Option<usize> {
+        match self {
+            Pista::Rodio(decodificador) => decodificador.current_span_len(),
+            Pista::Opus(decodificador) => decodificador.current_span_len(),
+        }
+    }
+
+    fn channels(&self) -> rodio::ChannelCount {
+        match self {
+            Pista::Rodio(decodificador) => decodificador.channels(),
+            Pista::Opus(decodificador) => decodificador.channels(),
+        }
+    }
+
+    fn sample_rate(&self) -> rodio::SampleRate {
+        match self {
+            Pista::Rodio(decodificador) => decodificador.sample_rate(),
+            Pista::Opus(decodificador) => decodificador.sample_rate(),
+        }
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        match self {
+            Pista::Rodio(decodificador) => decodificador.total_duration(),
+            Pista::Opus(decodificador) => decodificador.total_duration(),
+        }
+    }
+
+    fn try_seek(&mut self, posicion: Duration) -> Result<(), rodio::source::SeekError> {
+        match self {
+            Pista::Rodio(decodificador) => decodificador.try_seek(posicion),
+            Pista::Opus(decodificador) => decodificador.try_seek(posicion),
+        }
+    }
+}
+
+/// Todo archivo WebM (Matroska) empieza con estos 4 bytes
+const INICIO_WEBM: [u8; 4] = [
+    0x1A, 0x45, 0xDF, 0xA3,
+];
+
 /// Una canción lista para sonar
 struct Abierta {
-    decodificador: Decoder<Lector>,
+    decodificador: Pista,
     compartido: Arc<Compartido>,
     /// Lo que dice YouTube que dura, por si el archivo no lo trae
     duracion: Option<Duration>,
@@ -917,13 +978,13 @@ fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
         && let Some((audio, datos)) = cache::cancion(video_id)
     {
         log::info!("{video_id} sale de la caché, sin internet");
+        let opus = audio.starts_with(&INICIO_WEBM);
         let lector = stream::desde_memoria(&audio);
         let compartido = lector
             .compartido()
             .clone();
-        // Está entera, así que recorrer el MP4 es instantáneo: parte pudiendo adelantar
-        let decodificador = decodificar(lector, true)
-            .map_err(|error| anyhow::anyhow!("no se pudo leer el audio guardado: {error}"))?;
+        // Está entera, así que hasta el MP4 parte pudiendo adelantar
+        let decodificador = abrir_pista(lector, opus, true, datos.duracion)?;
         return Ok(Abierta {
             decodificador,
             compartido,
@@ -934,23 +995,28 @@ fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
         });
     }
 
-    // De YouTube llega un MP4: parte sin adelantar. Lo demás (OGG) parte pudiendo.
-    let (fuente, duracion, buscable, sonoridad_db) = match origen {
-        Origen::Url(url) => (Fuente::directa(url), None, true, None),
+    // Un MP4 parte sin adelantar (ver el comentario del motor);
+    // el WebM/Opus y el OGG adelantan barato y parten pudiendo.
+    let (fuente, duracion, opus, sonoridad_db) = match origen {
+        Origen::Url(url) => (Fuente::directa(url), None, false, None),
         Origen::YouTube(video_id) => {
             let audio = innertube::audio_de(video_id)?;
             let duracion = audio.duracion;
             let sonoridad_db = audio.sonoridad_db;
-            (audio.fuente(video_id), duracion, false, sonoridad_db)
+            let opus = audio.opus;
+            (audio.fuente(video_id), duracion, opus, sonoridad_db)
         }
+    };
+    let buscable = match origen {
+        Origen::Url(_) => true,
+        Origen::YouTube(_) => opus,
     };
 
     let lector = stream::abrir(fuente, preparar)?;
     let compartido = lector
         .compartido()
         .clone();
-    let decodificador = decodificar(lector, buscable)
-        .map_err(|error| anyhow::anyhow!("no se pudo leer el audio: {error}"))?;
+    let decodificador = abrir_pista(lector, opus, buscable, duracion)?;
 
     let guardar_como = match origen {
         Origen::YouTube(video_id) => Some(video_id.clone()),
@@ -964,6 +1030,21 @@ fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
         sonoridad_db,
         guardar_como,
     })
+}
+
+/// El decodificador que corresponde: el de Opus para un WebM, o el de rodio para lo demás
+fn abrir_pista(
+    lector: Lector,
+    opus: bool,
+    buscable: bool,
+    duracion: Option<Duration>,
+) -> anyhow::Result<Pista> {
+    if opus {
+        return Ok(Pista::Opus(Box::new(Opus::new(lector, duracion)?)));
+    }
+    let decodificador = decodificar(lector, buscable)
+        .map_err(|error| anyhow::anyhow!("no se pudo leer el audio: {error}"))?;
+    Ok(Pista::Rodio(decodificador))
 }
 
 /// Prepara el decodificador de Symphonia (vía rodio) sobre un lector del streaming.
@@ -1033,18 +1114,59 @@ mod pruebas {
             .expect("YouTube no dijo la duración");
         assert!(duracion > Duration::from_secs(10), "duró {duracion:?}");
 
-        // El segundo decodificador, el que adelanta
-        let mut buscable =
-            decodificar(Lector::otro(&abierta.compartido), true).expect("no se abrió el buscable");
-        buscable
+        // Opus adelanta de una; un MP4 necesita el segundo decodificador
+        let mut pista = if abierta.buscable {
+            abierta.decodificador
+        } else {
+            let segundo = decodificar(Lector::otro(&abierta.compartido), true)
+                .expect("no se abrió el buscable");
+            Pista::Rodio(segundo)
+        };
+        pista
             .try_seek(Duration::from_secs(10))
             .expect("no adelantó");
         assert!(
-            buscable
+            pista
                 .next()
                 .is_some(),
             "no sonó después de adelantar"
         );
+    }
+
+    /// Usa internet. Revisa que de verdad llegue Opus y que suene: que el decodificador
+    /// entregue muestras que no sean puro silencio.
+    #[test]
+    #[ignore]
+    fn youtube_suena_en_opus() {
+        let abierta =
+            abrir_cancion(&Origen::YouTube("jNQXAC9IVRw".into()), false).expect("no se abrió");
+        let Pista::Opus(mut opus) = abierta.decodificador else {
+            panic!("no llegó Opus");
+        };
+        assert_eq!(
+            opus.sample_rate()
+                .get(),
+            48_000
+        );
+
+        // Un segundo de audio (48 000 por canal)
+        let canales = usize::from(
+            opus.channels()
+                .get(),
+        );
+        let muestras: Vec<f32> = opus
+            .by_ref()
+            .take(48_000 * canales)
+            .collect();
+        assert_eq!(
+            muestras.len(),
+            48_000 * canales,
+            "se cortó antes de un segundo"
+        );
+        let suena = muestras
+            .iter()
+            .any(|muestra| muestra.abs() > 0.01);
+        assert!(suena, "puro silencio");
     }
 
     #[test]
