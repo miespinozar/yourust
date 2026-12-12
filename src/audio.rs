@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rodio::cpal::StreamError;
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
@@ -24,6 +24,10 @@ use crate::stream::{self, Compartido, Fuente, Lector};
 
 /// Cada cuánto el motor revisa la posición si no le llegan órdenes
 const PULSO: Duration = Duration::from_millis(100);
+
+/// Una canción preparada hace más de esto se bota: su URL de googlevideo
+/// caduca en unas horas y podría no servir al darle play
+const PREPARADA_DURA: Duration = Duration::from_secs(3600);
 
 /// Dónde parte la barra de volumen. Con la curva cúbica son unos −13 dB.
 const VOLUMEN_INICIAL: f32 = 0.6;
@@ -163,6 +167,9 @@ impl Estado {
 enum Orden {
     /// Abrir y tocar esta canción (corta lo que estaba sonando)
     Reproducir(Origen),
+    /// Dejar lista esta canción, sin que suene, para que al darle play parta altiro
+    /// (la primera de la cola, o la siguiente mientras suena una)
+    Preparar(Origen),
     Pausar,
     Seguir,
     /// De 0.0 a 1.0
@@ -192,6 +199,16 @@ enum Orden {
     },
     NoBuscable {
         generacion: u64,
+        error: String,
+    },
+    /// Una canción preparada quedó lista. `boleto` dice de qué "Preparar" viene:
+    /// si mientras tanto se pidió preparar otra, esta llega tarde y se bota.
+    Preparada {
+        boleto: u64,
+        abierta: Box<Abierta>,
+    },
+    NoSePreparo {
+        boleto: u64,
         error: String,
     },
 }
@@ -226,6 +243,10 @@ impl Audio {
             esperando_buscable: None,
             desfase: Duration::ZERO,
             normalizacion: 1.0,
+            preparada: None,
+            preparando: None,
+            boleto: 0,
+            tocar_al_preparar: false,
         };
 
         thread::Builder::new()
@@ -234,6 +255,11 @@ impl Audio {
             .expect("no se pudo crear el hilo de audio");
 
         Self { ordenes, estado }
+    }
+
+    /// Deja lista una canción sin que suene (ver `Orden::Preparar`)
+    pub fn preparar(&self, origen: &Origen) {
+        self.mandar(Orden::Preparar(origen.clone()));
     }
 
     pub fn reproducir(&self, origen: &Origen) {
@@ -310,6 +336,14 @@ struct Motor {
     desfase: Duration,
     /// Cuánto se baja la canción actual por la normalización (ver `normalizacion`)
     normalizacion: f32,
+    /// La canción preparada que está lista: de dónde es, ella y cuándo se preparó
+    preparada: Option<(Origen, Abierta, Instant)>,
+    /// La que se está preparando ahora, con su boleto
+    preparando: Option<(Origen, u64)>,
+    /// Sube con cada "Preparar" (ver `Orden::Preparada`)
+    boleto: u64,
+    /// Le dieron play a la que se está preparando: tocarla apenas llegue
+    tocar_al_preparar: bool,
 }
 
 impl Motor {
@@ -394,6 +428,101 @@ impl Motor {
                     self.esperando_buscable = None;
                 }
             }
+            Orden::Preparar(origen) => self.preparar(origen),
+            Orden::Preparada { boleto, abierta } => self.llego_preparada(boleto, *abierta),
+            Orden::NoSePreparo { boleto, error } => {
+                if self
+                    .preparando
+                    .as_ref()
+                    .is_some_and(|(_, esperado)| *esperado == boleto)
+                {
+                    self.preparando = None;
+                    if std::mem::take(&mut self.tocar_al_preparar) {
+                        // Le habían dado play: que se vea el error
+                        self.fallar(error);
+                    } else {
+                        log::warn!("no se pudo preparar la canción: {error}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Manda a preparar una canción en otro hilo (si no está ya lista o en camino)
+    fn preparar(&mut self, origen: Origen) {
+        let ya_lista = self
+            .preparada
+            .as_ref()
+            .is_some_and(|(lista, _, _)| *lista == origen);
+        let ya_en_camino = self
+            .preparando
+            .as_ref()
+            .is_some_and(|(en_camino, _)| *en_camino == origen);
+        if ya_lista || ya_en_camino {
+            return;
+        }
+
+        // La preparada anterior ya no sirve: al botarla, su descarga para
+        self.preparada = None;
+        self.tocar_al_preparar = false;
+        self.boleto += 1;
+        let boleto = self.boleto;
+        self.preparando = Some((origen.clone(), boleto));
+
+        // La tarjeta de sonido también se deja abierta de una vez
+        self.calentar_salida();
+
+        let buzon = self
+            .buzon
+            .clone();
+        thread::Builder::new()
+            .name("preparar-cancion".into())
+            .spawn(move || {
+                let orden = match abrir_cancion(&origen, true) {
+                    Ok(abierta) => Orden::Preparada {
+                        boleto,
+                        abierta: Box::new(abierta),
+                    },
+                    Err(error) => Orden::NoSePreparo {
+                        boleto,
+                        error: format!("{error:#}"),
+                    },
+                };
+                let _ = buzon.send(orden);
+            })
+            .expect("no se pudo crear el hilo para preparar la canción");
+    }
+
+    /// Llegó una canción preparada: queda guardada, o suena si ya le habían dado play
+    fn llego_preparada(&mut self, boleto: u64, abierta: Abierta) {
+        let Some((origen, esperado)) = self
+            .preparando
+            .take()
+        else {
+            return;
+        };
+        if esperado != boleto {
+            // Llegó tarde: se pidió preparar otra. Vuelve a quedar la que se espera.
+            self.preparando = Some((origen, esperado));
+            return;
+        }
+
+        log::info!("canción preparada");
+        if std::mem::take(&mut self.tocar_al_preparar) {
+            abierta
+                .compartido
+                .soltar();
+            self.tocar(abierta);
+        } else {
+            self.preparada = Some((origen, abierta, Instant::now()));
+        }
+    }
+
+    /// Abre la tarjeta de sonido por adelantado (como el `Warm` de ytm-rs).
+    /// Si falla, no importa aquí: `tocar` lo vuelve a intentar y avisa.
+    fn calentar_salida(&mut self) {
+        if let Err(error) = self.abrir_salida() {
+            log::warn!("no se pudo abrir la tarjeta de sonido todavía: {error:#}");
         }
     }
 
@@ -424,13 +553,44 @@ impl Motor {
         self.estado
             .poner_fase(Fase::Cargando);
 
+        // ¿Ya estaba preparada? Suena altiro. Si la preparada era otra (o muy vieja),
+        // igual sale de su lugar: se bota y su descarga para.
+        if let Some((preparada, abierta, cuando)) = self
+            .preparada
+            .take()
+            && preparada == origen
+            && cuando.elapsed() < PREPARADA_DURA
+        {
+            log::info!("suena la canción preparada");
+            abierta
+                .compartido
+                .soltar();
+            self.tocar(abierta);
+            return;
+        }
+
+        // ¿Se está preparando? Esperarla en vez de bajarla dos veces
+        if self
+            .preparando
+            .as_ref()
+            .is_some_and(|(en_camino, _)| *en_camino == origen)
+        {
+            self.tocar_al_preparar = true;
+            return;
+        }
+        self.preparando = None;
+        self.tocar_al_preparar = false;
+
+        // La tarjeta se abre mientras el audio viene en camino, no después
+        self.calentar_salida();
+
         let buzon = self
             .buzon
             .clone();
         thread::Builder::new()
             .name("abrir-cancion".into())
             .spawn(move || {
-                let orden = match abrir_cancion(&origen) {
+                let orden = match abrir_cancion(&origen, false) {
                     Ok(abierta) => Orden::Lista {
                         generacion,
                         abierta: Box::new(abierta),
@@ -702,7 +862,8 @@ struct Abierta {
 
 /// Averigua de dónde sale el audio, empieza el streaming y prepara el decodificador.
 /// Corre en su propio hilo: espera a YouTube (si es de YouTube) y al primer bloque.
-fn abrir_cancion(origen: &Origen) -> anyhow::Result<Abierta> {
+/// `preparar`: es para dejarla lista sin que suene (baja solo su cabeza).
+fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
     // De YouTube llega un MP4: parte sin adelantar. Lo demás (OGG) parte pudiendo.
     let (fuente, duracion, buscable, sonoridad_db) = match origen {
         Origen::Url(url) => (Fuente::directa(url), None, true, None),
@@ -714,7 +875,7 @@ fn abrir_cancion(origen: &Origen) -> anyhow::Result<Abierta> {
         }
     };
 
-    let lector = stream::abrir(fuente)?;
+    let lector = stream::abrir(fuente, preparar)?;
     let compartido = lector
         .compartido()
         .clone();
@@ -777,7 +938,7 @@ mod pruebas {
     #[ignore]
     fn la_gymnopedie_se_abre_por_streaming() {
         let cancion = crate::cancion::Cancion::gymnopedie();
-        let abierta = abrir_cancion(&cancion.origen).expect("no se abrió");
+        let abierta = abrir_cancion(&cancion.origen, false).expect("no se abrió");
 
         // Gymnopédie No. 1 dura un poco más de 3 minutos
         let duracion = abierta
@@ -790,7 +951,8 @@ mod pruebas {
     #[test]
     #[ignore]
     fn un_video_de_youtube_se_abre_y_se_puede_adelantar() {
-        let abierta = abrir_cancion(&Origen::YouTube("jNQXAC9IVRw".into())).expect("no se abrió");
+        let abierta =
+            abrir_cancion(&Origen::YouTube("jNQXAC9IVRw".into()), false).expect("no se abrió");
         let duracion = abierta
             .duracion
             .expect("YouTube no dijo la duración");

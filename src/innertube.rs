@@ -11,13 +11,14 @@
 // del juego (ver la memoria del proyecto): cuando pase, mirar qué cambió yt-dlp.
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context as _, bail};
 use serde_json::{Value, json};
 
 use crate::cancion::{Cancion, Origen};
 use crate::stream::{Fuente, Rango};
+use crate::{cache, red};
 
 // ---- El cliente visionOS -------------------------------------------------------
 
@@ -75,18 +76,18 @@ impl Audio {
 
 /// Pregunta a YouTube por el audio del video `video_id`
 pub fn audio_de(video_id: &str) -> anyhow::Result<Audio> {
-    let agente = nuevo_agente();
-    let visitante = visitante(&agente)?;
-    let respuesta = reproductor(&agente, video_id, &visitante)?;
+    let agente = red::cliente();
+    let visitante = visitante(agente)?;
+    let respuesta = reproductor(agente, video_id, &visitante)?;
     elegir_audio(&respuesta)
         .with_context(|| format!("{video_id}: YouTube no mandó audio que sepamos tocar"))
 }
 
 /// El título, el artista y la duración de un video suelto (salen del mismo /player)
 pub fn cancion(video_id: &str) -> anyhow::Result<Cancion> {
-    let agente = nuevo_agente();
-    let visitante = visitante(&agente)?;
-    let respuesta = reproductor(&agente, video_id, &visitante)?;
+    let agente = red::cliente();
+    let visitante = visitante(agente)?;
+    let respuesta = reproductor(agente, video_id, &visitante)?;
     Ok(cancion_de_detalles(video_id, &respuesta["videoDetails"]))
 }
 
@@ -124,7 +125,7 @@ pub fn lista(lista_id: &str) -> anyhow::Result<Lista> {
         "racyCheckOk": true,
     });
 
-    let respuesta: Value = nuevo_agente()
+    let respuesta: Value = red::cliente()
         .post("https://youtubei.googleapis.com/youtubei/v1/next?prettyPrint=false")
         .header("User-Agent", AGENTE_VR)
         .header("X-YouTube-Client-Name", "28")
@@ -248,31 +249,49 @@ fn leer_duracion(texto: &str) -> Option<Duration> {
     Some(Duration::from_secs(segundos))
 }
 
-/// Un cliente HTTP con tope de tiempo, para las preguntas a YouTube
-fn nuevo_agente() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(20)))
-        .build()
-        .into()
-}
-
 // ---- El "visitante" ------------------------------------------------------------
 
-/// El último visitante que se consiguió y cuándo
-static VISITANTE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+/// El último visitante que se consiguió y cuándo (segundos desde 1970)
+static VISITANTE: Mutex<Option<(String, u64)>> = Mutex::new(None);
+
+/// Dónde se guarda en la caché, para que sobreviva a cerrar la app (como en ytm-rs)
+const ARCHIVO_VISITANTE: &str = "visitante.json";
+
+/// Deja listo el visitante en segundo plano, al abrir la app, para que la primera
+/// canción no tenga que esperar la página de music.youtube.com
+pub fn precalentar() {
+    if let Err(error) = visitante(red::cliente()) {
+        log::warn!("no se pudo precalentar YouTube: {error:#}");
+    }
+}
 
 /// YouTube identifica a quien no tiene sesión con un "visitorData", que viene
-/// en la página de music.youtube.com. Se guarda un día para no bajarla cada vez.
+/// en la página de music.youtube.com (unos 690 KB). Se guarda un día: primero en
+/// memoria y también en la caché del disco, así al reabrir la app ya está.
 fn visitante(agente: &ureq::Agent) -> anyhow::Result<String> {
     let mut guardado = VISITANTE
         .lock()
         .unwrap_or_else(|envenenado| envenenado.into_inner());
+    let ahora = cache::ahora();
+
+    // 1. En memoria
     if let Some((visitante, cuando)) = guardado.as_ref()
-        && cuando.elapsed() < VISITANTE_DURA
+        && sigue_vigente(*cuando, ahora)
     {
         return Ok(visitante.clone());
     }
 
+    // 2. En el disco
+    if let Some((visitante, cuando)) =
+        cache::leer(ARCHIVO_VISITANTE).and_then(|texto| leer_visitante(&texto))
+        && sigue_vigente(cuando, ahora)
+    {
+        log::info!("visitante de YouTube sacado de la caché");
+        *guardado = Some((visitante.clone(), cuando));
+        return Ok(visitante);
+    }
+
+    // 3. Bajar la página
     let pagina = agente
         .get("https://music.youtube.com")
         .header("User-Agent", AGENTE_WEB)
@@ -289,8 +308,27 @@ fn visitante(agente: &ureq::Agent) -> anyhow::Result<String> {
         .context("music.youtube.com no trajo el VISITOR_DATA")?
         .to_owned();
 
-    *guardado = Some((visitante.clone(), Instant::now()));
+    cache::guardar(ARCHIVO_VISITANTE, &escribir_visitante(&visitante, ahora));
+    *guardado = Some((visitante.clone(), ahora));
     Ok(visitante)
+}
+
+/// Si algo guardado en `cuando` todavía sirve `ahora` (dura un día)
+fn sigue_vigente(cuando: u64, ahora: u64) -> bool {
+    ahora.saturating_sub(cuando) < VISITANTE_DURA.as_secs()
+}
+
+/// El archivo de la caché: {"visitante": "…", "guardado": 1765500000}
+fn escribir_visitante(visitante: &str, cuando: u64) -> String {
+    json!({ "visitante": visitante, "guardado": cuando }).to_string()
+}
+
+/// Lo contrario. Si el archivo no se entiende, es como si no estuviera.
+fn leer_visitante(texto: &str) -> Option<(String, u64)> {
+    let valor: Value = serde_json::from_str(texto).ok()?;
+    let visitante = valor["visitante"].as_str()?;
+    let cuando = valor["guardado"].as_u64()?;
+    (!visitante.is_empty()).then(|| (visitante.to_owned(), cuando))
 }
 
 /// El texto entre `antes` y `despues`
@@ -521,6 +559,33 @@ mod pruebas {
         );
         assert_eq!(separar_tipo("Sin tipo"), (None, "Sin tipo".into()));
         assert_eq!(separar_tipo("Álbum: "), (None, "Álbum: ".into()));
+    }
+
+    #[test]
+    fn el_visitante_se_guarda_y_se_lee_igual() {
+        let texto = escribir_visitante("Cgt4eXo%3D", 1_765_500_000);
+        assert_eq!(
+            leer_visitante(&texto),
+            Some(("Cgt4eXo%3D".into(), 1_765_500_000))
+        );
+    }
+
+    #[test]
+    fn un_archivo_raro_cuenta_como_que_no_estaba() {
+        assert_eq!(leer_visitante(""), None);
+        assert_eq!(leer_visitante("{basura"), None);
+        assert_eq!(leer_visitante(r#"{"visitante": "", "guardado": 1}"#), None);
+        assert_eq!(leer_visitante(r#"{"visitante": "x"}"#), None);
+    }
+
+    #[test]
+    fn el_visitante_dura_un_dia() {
+        let dia = 24 * 3600;
+        assert!(sigue_vigente(1000, 1000));
+        assert!(sigue_vigente(1000, 1000 + dia - 1));
+        assert!(!sigue_vigente(1000, 1000 + dia));
+        // Si el reloj anduvo para atrás, no se rompe
+        assert!(sigue_vigente(5000, 1000));
     }
 
     #[test]

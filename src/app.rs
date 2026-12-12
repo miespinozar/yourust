@@ -14,6 +14,7 @@ use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::enlace::{self, Enlace};
 use crate::iconos::Icono;
+use crate::innertube;
 use crate::portadas::{self, Portadas};
 use crate::tema;
 use crate::vistas::barra_reproductor::Deslizador;
@@ -104,6 +105,11 @@ impl Yourust {
             limites_volumen: Rc::default(),
         };
 
+        // Dejar listo lo de YouTube mientras se mira la app (como ytm-rs):
+        // así la primera canción no espera la página de music.youtube.com
+        cx.background_spawn(async { innertube::precalentar() })
+            .detach();
+
         // Si vino un link, cargar su álbum o canción (si no, queda la Gymnopédie)
         if let Ok(texto) = std::env::var(VARIABLE_ENLACE)
             && !texto
@@ -141,6 +147,8 @@ impl Yourust {
                         app.cola = cola;
                         app.aviso = None;
                         app.pedir_portadas(cx);
+                        // Dejar lista la primera, para que al darle play suene altiro
+                        app.preparar_actual();
                     }
                     Err(error) => {
                         log::error!("no se pudo cargar el link: {error}");
@@ -220,7 +228,8 @@ impl Yourust {
             })
     }
 
-    /// Hace sonar la canción actual de la cola desde el principio
+    /// Hace sonar la canción actual de la cola desde el principio,
+    /// y deja preparada la siguiente para que el cambio sea instantáneo
     fn tocar_actual(&mut self) {
         if let Some(cancion) = self
             .cola
@@ -228,6 +237,24 @@ impl Yourust {
         {
             self.audio
                 .reproducir(&cancion.origen);
+        }
+        if let Some(siguiente) = self
+            .cola
+            .siguiente()
+        {
+            self.audio
+                .preparar(&siguiente.origen);
+        }
+    }
+
+    /// Deja lista la canción actual sin que suene (al cargar la cola)
+    fn preparar_actual(&mut self) {
+        if let Some(cancion) = self
+            .cola
+            .actual()
+        {
+            self.audio
+                .preparar(&cancion.origen);
         }
     }
 

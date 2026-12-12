@@ -62,6 +62,12 @@ impl Cola {
             .get(self.actual)
     }
 
+    /// La que viene después de la actual, si hay
+    pub fn siguiente(&self) -> Option<&Cancion> {
+        self.canciones
+            .get(self.actual + 1)
+    }
+
     pub fn hay_siguiente(&self) -> bool {
         self.actual + 1
             < self
@@ -175,6 +181,23 @@ mod pruebas {
         let cola = cola_de_tres();
         assert_eq!(posicion_de(&cola.canciones, "dos"), Some(1));
         assert_eq!(posicion_de(&cola.canciones, "cuatro"), None);
+    }
+
+    #[test]
+    fn la_siguiente_es_la_de_despues() {
+        let mut cola = cola_de_tres();
+        assert_eq!(
+            cola.siguiente()
+                .map(|c| c
+                    .titulo
+                    .as_str()),
+            Some("dos")
+        );
+        cola.actual = 2;
+        assert!(
+            cola.siguiente()
+                .is_none()
+        );
     }
 
     #[test]
