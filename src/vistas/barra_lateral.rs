@@ -61,7 +61,7 @@ fn boton_pagina(pagina: Pagina, activa: bool, cx: &Context<Yourust>) -> impl Int
         })
         .cursor_pointer()
         // Al hacer clic, cambia de página
-        .on_click(cx.listener(move |app, _, _, cx| app.ir_a(pagina, cx)))
+        .on_click(cx.listener(move |app, _, window, cx| app.ir_a(pagina, window, cx)))
         // Contenido
         .child(
             pagina

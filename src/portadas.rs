@@ -3,9 +3,12 @@
 // (así al reabrir la app aparecen sin internet). Si una falla, se reintenta
 // pasados 30 s, como en ytm-rs.
 //
-// YouTube no manda la carátula cuadrada a quien no tiene sesión, pero sí la miniatura
-// del video: para las canciones de un álbum es la carátula al centro de un cuadro 16:9.
-// Recortando el centro (ObjectFit::Cover en un cuadrado) queda la carátula justa.
+// Cada portada tiene una clave (el ID del video, o la lista de un álbum) y una URL:
+// - La búsqueda trae la carátula cuadrada de verdad (googleusercontent), que se pide
+//   del tamaño que se va a mostrar.
+// - Las canciones de un álbum (de /next) no la traen, pero sí está la miniatura del
+//   video: la carátula al centro de un cuadro 16:9. Recortando el centro
+//   (ObjectFit::Cover en un cuadrado) queda la carátula justa.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -14,12 +17,67 @@ use std::time::{Duration, Instant};
 use anyhow::ensure;
 use gpui::{Image, ImageFormat};
 
+use crate::cancion::Cancion;
+use crate::innertube::Album;
 use crate::{cache, red};
 
-/// La miniatura mediana (320×180): recortada al centro da 180×180,
+/// La miniatura mediana del video (320×180): recortada al centro da 180×180,
 /// suficiente para el reproductor y la cabecera de la cola
-fn url_de(video_id: &str) -> String {
+fn miniatura(video_id: &str) -> String {
     format!("https://i.ytimg.com/vi/{video_id}/mqdefault.jpg")
+}
+
+/// El tamaño (en píxeles) con que se piden las carátulas cuadradas
+const LADO: u32 = 226;
+
+/// Las carátulas de googleusercontent traen su tamaño al final ("=w60-h60-l90-rj"):
+/// se cambia por el que se quiere. "-rj" pide que llegue en JPEG.
+fn agrandar(url: &str, lado: u32) -> String {
+    match url.rfind('=') {
+        Some(igual) if url[igual + 1..].starts_with('w') => {
+            format!("{}=w{lado}-h{lado}-l90-rj", &url[..igual])
+        }
+        _ => url.to_owned(),
+    }
+}
+
+/// La clave y la URL de la portada de una canción
+pub fn de_cancion(cancion: &Cancion) -> Option<(String, String)> {
+    let video_id = cancion.video_id()?;
+    let url = match &cancion.portada {
+        Some(cuadrada) => agrandar(cuadrada, LADO),
+        None => miniatura(video_id),
+    };
+    Some((video_id.to_owned(), url))
+}
+
+/// La clave y la URL de la portada de un álbum
+pub fn de_album(album: &Album) -> Option<(String, String)> {
+    let url = agrandar(
+        album
+            .portada
+            .as_deref()?,
+        LADO,
+    );
+    Some((
+        album
+            .lista
+            .clone(),
+        url,
+    ))
+}
+
+/// Qué formato tiene una imagen, mirando sus primeros bytes
+fn formato(bytes: &[u8]) -> ImageFormat {
+    if bytes.starts_with(b"\x89PNG") {
+        ImageFormat::Png
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        ImageFormat::Webp
+    } else if bytes.starts_with(b"GIF8") {
+        ImageFormat::Gif
+    } else {
+        ImageFormat::Jpeg
+    }
 }
 
 /// Tope de una portada (las miniaturas pesan unos 20 KB)
@@ -40,16 +98,16 @@ enum Portada {
 
 #[derive(Default)]
 pub struct Portadas {
-    /// Por ID de video
+    /// Por clave (el ID del video, o la lista del álbum)
     guardadas: HashMap<String, Portada>,
 }
 
 impl Portadas {
-    /// La portada del video, si ya llegó
-    pub fn de(&self, video_id: &str) -> Option<Arc<Image>> {
+    /// La portada con esa clave, si ya llegó
+    pub fn de(&self, clave: &str) -> Option<Arc<Image>> {
         match self
             .guardadas
-            .get(video_id)
+            .get(clave)
         {
             Some(Portada::Lista(imagen)) => Some(imagen.clone()),
             _ => None,
@@ -58,10 +116,10 @@ impl Portadas {
 
     /// Anota que se va a bajar. `false` si ya está, si va en camino,
     /// o si falló hace poco.
-    pub fn empezar(&mut self, video_id: &str) -> bool {
+    pub fn empezar(&mut self, clave: &str) -> bool {
         let pedir = match self
             .guardadas
-            .get(video_id)
+            .get(clave)
         {
             None => true,
             Some(Portada::Fallo(cuando)) => cuando.elapsed() >= REINTENTAR,
@@ -71,36 +129,36 @@ impl Portadas {
             return false;
         }
         self.guardadas
-            .insert(video_id.to_owned(), Portada::Bajando);
+            .insert(clave.to_owned(), Portada::Bajando);
         true
     }
 
     /// Guarda lo que llegó (o que falló)
-    pub fn terminar(&mut self, video_id: &str, resultado: anyhow::Result<Arc<Image>>) {
+    pub fn terminar(&mut self, clave: &str, resultado: anyhow::Result<Arc<Image>>) {
         let portada = match resultado {
             Ok(imagen) => Portada::Lista(imagen),
             Err(error) => {
-                log::warn!("portada de {video_id}: {error:#}");
+                log::warn!("portada de {clave}: {error:#}");
                 Portada::Fallo(Instant::now())
             }
         };
         self.guardadas
-            .insert(video_id.to_owned(), portada);
+            .insert(clave.to_owned(), portada);
     }
 }
 
-/// La portada de un video: de la caché del disco si está, si no de internet
+/// Una portada: de la caché del disco si está, si no de internet
 /// (y queda guardada). Se llama en segundo plano.
-pub fn bajar(video_id: &str) -> anyhow::Result<Arc<Image>> {
-    let nombre = format!("{video_id}.jpg");
+pub fn bajar(clave: &str, url: &str) -> anyhow::Result<Arc<Image>> {
+    let nombre = format!("{clave}.jpg");
     if let Some(bytes) = cache::leer_bytes(cache::PORTADAS, &nombre)
         && !bytes.is_empty()
     {
-        return Ok(Arc::new(Image::from_bytes(ImageFormat::Jpeg, bytes)));
+        return Ok(Arc::new(Image::from_bytes(formato(&bytes), bytes)));
     }
 
     let bytes = red::cliente()
-        .get(url_de(video_id))
+        .get(url)
         .call()?
         .body_mut()
         .with_config()
@@ -110,7 +168,7 @@ pub fn bajar(video_id: &str) -> anyhow::Result<Arc<Image>> {
     if bytes.len() <= MAXIMO_EN_DISCO {
         cache::guardar_bytes(cache::PORTADAS, &nombre, &bytes);
     }
-    Ok(Arc::new(Image::from_bytes(ImageFormat::Jpeg, bytes)))
+    Ok(Arc::new(Image::from_bytes(formato(&bytes), bytes)))
 }
 
 // ---- Pruebas -------------------------------------------------------------------
@@ -122,8 +180,33 @@ mod pruebas {
     #[test]
     fn la_url_es_la_miniatura_mediana() {
         assert_eq!(
-            url_de("N_o44QYm2wE"),
+            miniatura("N_o44QYm2wE"),
             "https://i.ytimg.com/vi/N_o44QYm2wE/mqdefault.jpg"
+        );
+    }
+
+    #[test]
+    fn las_caratulas_se_piden_del_tamano_que_se_muestran() {
+        assert_eq!(
+            agrandar("https://yt3.googleusercontent.com/abc=w60-h60-l90-rj", 226),
+            "https://yt3.googleusercontent.com/abc=w226-h226-l90-rj"
+        );
+        // Una URL sin tamaño queda igual
+        assert_eq!(
+            agrandar("https://i.ytimg.com/vi/x/mqdefault.jpg", 226),
+            "https://i.ytimg.com/vi/x/mqdefault.jpg"
+        );
+    }
+
+    #[test]
+    fn se_reconoce_el_formato_por_los_primeros_bytes() {
+        assert_eq!(formato(b"\x89PNG\r\n"), ImageFormat::Png);
+        assert_eq!(formato(b"RIFF\0\0\0\0WEBPVP8"), ImageFormat::Webp);
+        assert_eq!(
+            formato(&[
+                0xFF, 0xD8, 0xFF
+            ]),
+            ImageFormat::Jpeg
         );
     }
 
@@ -182,7 +265,7 @@ mod pruebas {
     #[test]
     #[ignore]
     fn youtube_entrega_la_portada() {
-        let imagen = bajar("N_o44QYm2wE").expect("no bajó");
+        let imagen = bajar("prueba-N_o44QYm2wE", &miniatura("N_o44QYm2wE")).expect("no bajó");
         // Un JPEG empieza con FF D8
         assert_eq!(
             &imagen.bytes[..2],

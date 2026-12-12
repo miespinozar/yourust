@@ -6980,6 +6980,7 @@ dependencies = [
  "rusty-opus",
  "serde_json",
  "symphonia",
+ "unicode-segmentation",
  "ureq",
 ]
 

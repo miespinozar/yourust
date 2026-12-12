@@ -17,6 +17,11 @@ pub struct Cancion {
     pub artista: String,
     /// Lo que dura, si se sabe antes de tocarla (para mostrarlo en la cola)
     pub duracion: Option<Duration>,
+    /// El álbum, si se sabe (lo trae la búsqueda)
+    pub album: Option<String>,
+    /// La portada cuadrada, si se sabe (la trae la búsqueda). Si no, se usa
+    /// la miniatura del video recortada al centro (ver portadas.rs)
+    pub portada: Option<String>,
     pub origen: Origen,
 }
 
@@ -36,6 +41,8 @@ impl Cancion {
             titulo: "Gymnopédie No. 1".into(),
             artista: "Erik Satie · canción de prueba".into(),
             duracion: Some(Duration::from_secs(205)),
+            album: None,
+            portada: None,
             origen: Origen::Url(
                 "https://upload.wikimedia.org/wikipedia/commons/b/b7/Gymnopedie_No._1..ogg".into(),
             ),

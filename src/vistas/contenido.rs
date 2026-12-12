@@ -1,4 +1,5 @@
-// Contenido de la página actual. En Inicio va la cola de verdad;
+// Contenido de la página actual. En Inicio va la cola de verdad y en Buscar
+// la búsqueda;
 // lo demás son datos de mentira, para ver cómo queda el diseño
 // antes de conectarlo a YouTube Music.
 
@@ -6,7 +7,7 @@ use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px};
 
 use crate::app::{Pagina, Yourust};
 use crate::tema;
-use crate::vistas::cola;
+use crate::vistas::{buscar, cola};
 
 pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
@@ -33,6 +34,10 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .when(app.pagina == Pagina::Inicio, |contenido| {
             contenido.child(cola::dibujar(app, cx))
         })
+        // En Buscar, la caja y los resultados
+        .when(app.pagina == Pagina::Buscar, |contenido| {
+            contenido.child(buscar::dibujar(app, cx))
+        })
         // Secciones según la página
         .children(match app.pagina {
             Pagina::Inicio => vec![
@@ -40,6 +45,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 seccion("Selección rápida"),
                 seccion("Tus mixes"),
             ],
+            Pagina::Buscar => vec![],
             Pagina::Explorar => vec![
                 seccion("Nuevos lanzamientos"),
                 seccion("Rankings"),

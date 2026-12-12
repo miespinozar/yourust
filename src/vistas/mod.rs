@@ -3,6 +3,8 @@
 pub mod barra_lateral;
 pub mod barra_reproductor;
 pub mod barra_titulo;
+pub mod buscar;
+pub mod caja_texto;
 pub mod cola;
 pub mod contenido;
 pub mod marco;
