@@ -8,6 +8,7 @@ mod cola;
 mod enlace;
 mod iconos;
 mod innertube;
+mod portadas;
 mod stream;
 mod tema;
 mod vistas;

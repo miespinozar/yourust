@@ -6,3 +6,4 @@ pub mod barra_titulo;
 pub mod cola;
 pub mod contenido;
 pub mod marco;
+pub mod portada;

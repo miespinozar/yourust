@@ -92,6 +92,8 @@ pub fn cancion(video_id: &str) -> anyhow::Result<Cancion> {
 
 /// Un álbum o playlist: su nombre y sus canciones
 pub struct Lista {
+    /// Qué es, si YouTube lo dice: "Álbum", "EP", "Sencillo"…
+    pub tipo: Option<String>,
     pub titulo: String,
     pub canciones: Vec<Cancion>,
 }
@@ -142,10 +144,11 @@ const AGENTE_VR: &str =
 /// Saca el nombre y las canciones de la respuesta de /next
 fn leer_lista(respuesta: &Value) -> Option<Lista> {
     let lista = &respuesta["contents"]["singleColumnWatchNextResults"]["playlist"]["playlist"];
-    let titulo = lista["title"]
-        .as_str()
-        .unwrap_or("Lista")
-        .to_owned();
+    let (tipo, titulo) = separar_tipo(
+        lista["title"]
+            .as_str()
+            .unwrap_or("Lista"),
+    );
 
     let canciones = lista["contents"]
         .as_array()?
@@ -165,7 +168,35 @@ fn leer_lista(respuesta: &Value) -> Option<Lista> {
         })
         .collect();
 
-    Some(Lista { titulo, canciones })
+    Some(Lista {
+        tipo,
+        titulo,
+        canciones,
+    })
+}
+
+/// YouTube manda "Álbum: BERSERKERS". Se separa en el tipo ("Álbum") y el nombre,
+/// pero solo si lo de antes de ": " es una sola palabra: así una playlist que se
+/// llame "Lo mejor del rock: los 80" no pierde su nombre. (Una que se llame
+/// "Rock: los 80" sí se separaría; es raro y solo cambia cómo se ve.)
+fn separar_tipo(titulo: &str) -> (Option<String>, String) {
+    match titulo.split_once(": ") {
+        Some((tipo, nombre))
+            if !tipo.is_empty()
+                && !tipo.contains(char::is_whitespace)
+                && !nombre
+                    .trim()
+                    .is_empty() =>
+        {
+            (
+                Some(tipo.to_owned()),
+                nombre
+                    .trim()
+                    .to_owned(),
+            )
+        }
+        _ => (None, titulo.to_owned()),
+    }
 }
 
 /// El título y el artista de `videoDetails` (en la respuesta de /player)
@@ -452,7 +483,13 @@ mod pruebas {
         });
 
         let lista = leer_lista(&respuesta).unwrap();
-        assert_eq!(lista.titulo, "Álbum: BERSERKERS");
+        assert_eq!(
+            lista
+                .tipo
+                .as_deref(),
+            Some("Álbum")
+        );
+        assert_eq!(lista.titulo, "BERSERKERS");
         assert_eq!(
             lista
                 .canciones
@@ -465,6 +502,25 @@ mod pruebas {
         assert_eq!(cancion.artista, "岸田教団&THE明星ロケッツ");
         assert_eq!(cancion.duracion, Some(Duration::from_secs(206)));
         assert_eq!(cancion.origen, Origen::YouTube("N_o44QYm2wE".into()));
+    }
+
+    #[test]
+    fn el_tipo_se_separa_del_nombre() {
+        assert_eq!(
+            separar_tipo("Álbum: BERSERKERS"),
+            (Some("Álbum".into()), "BERSERKERS".into())
+        );
+        assert_eq!(
+            separar_tipo("EP: Algo: con dos puntos"),
+            (Some("EP".into()), "Algo: con dos puntos".into())
+        );
+        // Lo de antes tiene espacios: es parte del nombre
+        assert_eq!(
+            separar_tipo("Lo mejor del rock: los 80"),
+            (None, "Lo mejor del rock: los 80".into())
+        );
+        assert_eq!(separar_tipo("Sin tipo"), (None, "Sin tipo".into()));
+        assert_eq!(separar_tipo("Álbum: "), (None, "Álbum: ".into()));
     }
 
     #[test]

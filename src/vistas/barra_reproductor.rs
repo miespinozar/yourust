@@ -14,6 +14,7 @@ use crate::app::Yourust;
 use crate::audio::Fase;
 use crate::iconos::Icono;
 use crate::tema;
+use crate::vistas::portada;
 
 /// Cuántos segundos saltan los botones -5 / +5
 const SALTO: i64 = 5;
@@ -49,6 +50,11 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
 
 /// Izquierda: portada chica, título y artista
 fn cancion_actual(app: &Yourust) -> impl IntoElement {
+    let portada_actual = app
+        .cola
+        .actual()
+        .and_then(|cancion| app.portada_de(cancion));
+
     let (titulo, artista) = match app
         .cola
         .actual()
@@ -86,12 +92,7 @@ fn cancion_actual(app: &Yourust) -> impl IntoElement {
         .items_center()
         .gap_3()
         // Portada
-        .child(
-            div()
-                .size(px(48.0))
-                .rounded_md()
-                .bg(tema::superficie()),
-        )
+        .child(portada::dibujar(portada_actual, 48.0))
         // Textos
         .child(
             div()
