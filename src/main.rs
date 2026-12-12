@@ -2,6 +2,8 @@
 // Este archivo solo abre la ventana; la app en sí está en app.rs.
 
 mod app;
+mod audio;
+mod cancion;
 mod iconos;
 mod tema;
 mod vistas;

@@ -15,10 +15,13 @@ use gpui::{AssetSource, Rgba, SharedString, Svg, prelude::*, px, svg};
 pub enum Icono {
     // Reproductor
     Play,
-    #[allow(dead_code)] // se usa en la etapa 2, cuando el audio funcione
     Pausa,
     Anterior,
     Siguiente,
+    /// Flecha en círculo hacia atrás (botón -5 s)
+    Retroceder,
+    /// Flecha en círculo hacia adelante (botón +5 s)
+    Avanzar,
     Volumen,
     // Barra lateral
     Inicio,
@@ -39,6 +42,8 @@ impl Icono {
             Icono::Pausa => "iconos/pause.svg",
             Icono::Anterior => "iconos/skip-back.svg",
             Icono::Siguiente => "iconos/skip-forward.svg",
+            Icono::Retroceder => "iconos/rotate-ccw.svg",
+            Icono::Avanzar => "iconos/rotate-cw.svg",
             Icono::Volumen => "iconos/volume-2.svg",
             Icono::Inicio => "iconos/house.svg",
             Icono::Explorar => "iconos/compass.svg",
@@ -79,6 +84,14 @@ const ARCHIVOS: &[(&str, &[u8])] = &[
     (
         "iconos/skip-forward.svg",
         include_bytes!("../assets/iconos/skip-forward.svg"),
+    ),
+    (
+        "iconos/rotate-ccw.svg",
+        include_bytes!("../assets/iconos/rotate-ccw.svg"),
+    ),
+    (
+        "iconos/rotate-cw.svg",
+        include_bytes!("../assets/iconos/rotate-cw.svg"),
     ),
     (
         "iconos/volume-2.svg",
