@@ -55,6 +55,9 @@ pub struct Audio {
     pub tamano: u64,
     /// Lo que YouTube dice que dura (el MP4 a veces no lo trae)
     pub duracion: Option<Duration>,
+    /// Qué tan fuerte suena, en dB sobre el objetivo de YouTube (−14 LUFS).
+    /// Positivo: más fuerte que el promedio. Lo usa la normalización (audio.rs).
+    pub sonoridad_db: Option<f32>,
 }
 
 impl Audio {
@@ -340,6 +343,7 @@ fn elegir_audio(respuesta: &Value) -> Option<Audio> {
                             .ok()
                     })
                     .map(Duration::from_millis),
+                sonoridad_db: sonoridad(respuesta, formato),
             };
             log::info!(
                 "YouTube: itag {itag}, {} kbps, {} KB",
@@ -351,6 +355,23 @@ fn elegir_audio(respuesta: &Value) -> Option<Audio> {
             );
             Some(audio)
         })
+}
+
+/// Qué tan fuerte suena el formato, en dB sobre el objetivo de YouTube.
+/// Viene en el formato; si no, se calcula con lo de toda la canción
+/// (`playerConfig.audioConfig`), como hace ytm-rs.
+fn sonoridad(respuesta: &Value, formato: &Value) -> Option<f32> {
+    if let Some(db) = formato["loudnessDb"].as_f64() {
+        return Some(db as f32);
+    }
+    let audio = &respuesta["playerConfig"]["audioConfig"];
+    let cancion = audio["trackAbsoluteLoudnessLkfs"]
+        .as_f64()
+        .or_else(|| audio["perceptualLoudnessDb"].as_f64())?;
+    let objetivo = audio["loudnessTargetLkfs"]
+        .as_f64()
+        .unwrap_or(-14.0);
+    Some((cancion - objetivo) as f32)
 }
 
 /// El formato `itag` en el idioma original. Los videos doblados traen cada itag
@@ -470,6 +491,21 @@ mod pruebas {
             Some("a & b".into())
         );
         assert_eq!(texto(&json!({})), None);
+    }
+
+    #[test]
+    fn la_sonoridad_sale_del_formato_o_de_toda_la_cancion() {
+        let formato = json!({ "loudnessDb": 3.5 });
+        assert_eq!(sonoridad(&json!({}), &formato), Some(3.5));
+
+        // Sin el dato en el formato: -9 LKFS contra el objetivo de -14 = 5 dB más fuerte
+        let respuesta = json!({ "playerConfig": { "audioConfig": {
+            "trackAbsoluteLoudnessLkfs": -9.0,
+            "loudnessTargetLkfs": -14.0
+        } } });
+        assert_eq!(sonoridad(&respuesta, &json!({})), Some(5.0));
+
+        assert_eq!(sonoridad(&json!({}), &json!({})), None);
     }
 
     #[test]
