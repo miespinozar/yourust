@@ -3,12 +3,14 @@
 
 mod app;
 mod audio;
+mod cache;
 mod cancion;
 mod cola;
 mod enlace;
 mod iconos;
 mod innertube;
 mod portadas;
+mod red;
 mod stream;
 mod tema;
 mod vistas;

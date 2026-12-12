@@ -7,10 +7,11 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::ensure;
 use gpui::{Image, ImageFormat};
+
+use crate::red;
 
 /// La miniatura mediana (320×180): recortada al centro da 180×180,
 /// suficiente para el reproductor y la cabecera de la cola
@@ -75,11 +76,7 @@ impl Portadas {
 
 /// Baja la portada de un video. Usa internet: se llama en segundo plano.
 pub fn bajar(video_id: &str) -> anyhow::Result<Arc<Image>> {
-    let agente: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(15)))
-        .build()
-        .into();
-    let bytes = agente
+    let bytes = red::cliente()
         .get(url_de(video_id))
         .call()?
         .body_mut()

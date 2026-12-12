@@ -38,6 +38,7 @@ ureq = { version = "3.6", features = ["json"] }
 
 # Las respuestas de YouTube (InnerTube) vienen en JSON
 serde_json = "1"
+directories = "6"
 
 # Las dependencias van optimizadas también en `cargo run`.
 # Sin esto, Symphonia decodifica tan lento que la tarjeta de sonido se queda

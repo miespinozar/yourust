@@ -21,6 +21,8 @@ use std::time::Duration;
 
 use anyhow::{Context as _, ensure};
 
+use crate::red;
+
 // ---- Ajustes (los mismos números que ytm-rs) -----------------------------------
 
 /// Tamaño de cada bloque
@@ -37,9 +39,9 @@ const TRABAJADORES: usize = 4;
 /// (medio minuto en total): alcanza para aguantar un corte de internet.
 const REINTENTOS: u32 = 6;
 
-/// Una respuesta que no manda nada en este tiempo está muerta.
-/// Una lenta que sigue mandando está bien, aunque el bloque se demore.
-const SIN_DATOS: Duration = Duration::from_secs(20);
+/// Una canción preparada (que todavía no suena) baja solo esto: unos 10 s de audio,
+/// lo justo para que suene altiro al darle play sin quitarle velocidad a la que suena
+const CABEZA: usize = 2;
 
 /// Los archivos más grandes que esto (unos 20 minutos a 256 kbps) no se guardan enteros:
 /// solo se mantienen `ADELANTE` bloques hacia adelante (unos 5 minutos) y `ATRAS` hacia
@@ -47,14 +49,6 @@ const SIN_DATOS: Duration = Duration::from_secs(20);
 const VENTANA_DESDE: u64 = 40 * 1024 * 1024;
 const ADELANTE: usize = 40;
 const ATRAS: usize = 8;
-
-/// Wikimedia pide un User-Agent que diga quiénes somos y dónde encontrarnos;
-/// sin el enlace al repo responde 429 (demasiadas solicitudes)
-pub const AGENTE: &str = concat!(
-    "yourust/",
-    env!("CARGO_PKG_VERSION"),
-    " (https://github.com/miespinozar/yourust)"
-);
 
 // ---- Cuentas de bloques --------------------------------------------------------
 
@@ -117,6 +111,9 @@ struct Dentro {
     error: Option<String>,
     /// Archivo grande: solo se guarda una ventana (ver `VENTANA_DESDE`)
     con_ventana: bool,
+    /// Hasta qué bloque (sin incluirlo) se puede bajar. Una canción preparada
+    /// parte en `CABEZA`; al darle play se suelta (ver `Compartido::soltar`).
+    limite: usize,
 }
 
 impl Dentro {
@@ -130,6 +127,7 @@ impl Dentro {
             cancelado: false,
             error: None,
             con_ventana: total > VENTANA_DESDE,
+            limite: cantidad,
         }
     }
 
@@ -169,7 +167,7 @@ impl Dentro {
                 continue;
             }
             falta_alguno = true;
-            if self.en_ventana(bloque) {
+            if bloque < self.limite && self.en_ventana(bloque) {
                 self.en_camino[bloque] = true;
                 return Turno::Bloque(bloque);
             }
@@ -233,6 +231,17 @@ impl Compartido {
         })
     }
 
+    /// La canción preparada empieza a sonar: ya puede bajarse entera
+    pub fn soltar(&self) {
+        let mut dentro = self.candado();
+        dentro.limite = dentro
+            .bloques
+            .len();
+        drop(dentro);
+        self.aviso
+            .notify_all();
+    }
+
     /// Por qué falló la descarga, si falló
     pub fn error(&self) -> Option<String> {
         self.candado()
@@ -286,33 +295,41 @@ impl Fuente {
             url: url.to_owned(),
             tamano: None,
             rango: Rango::Cabecera,
-            agente: AGENTE,
+            agente: red::AGENTE,
         }
     }
 }
 
 /// Empieza a bajar `fuente` y devuelve el lector para el decodificador.
-/// Los bloques se piden en segundo plano.
-pub fn abrir(fuente: Fuente) -> anyhow::Result<Lector> {
-    let agente = nuevo_agente(fuente.agente);
+/// Los bloques se piden en segundo plano. `preparar`: es una canción que todavía
+/// no suena, y baja solo su cabeza (ver `CABEZA`) hasta que se le da play.
+pub fn abrir(fuente: Fuente, preparar: bool) -> anyhow::Result<Lector> {
     let total = match fuente.tamano {
         Some(tamano) => tamano,
-        None => medir(&agente, &fuente.url)?,
+        None => medir(&fuente)?,
     };
     let compartido = Compartido::nuevo(total);
+    if preparar {
+        let mut dentro = compartido.candado();
+        dentro.limite = CABEZA.min(
+            dentro
+                .bloques
+                .len(),
+        );
+    }
     let url = fuente.url;
     let rango = fuente.rango;
+    let agente = fuente.agente;
 
     // El lector se crea antes que los trabajadores, así nunca parten sin nadie leyendo
     let lector = Lector::nuevo(compartido.clone());
 
     for numero in 0..TRABAJADORES {
-        let agente = agente.clone();
         let url = url.clone();
         let compartido = compartido.clone();
         thread::Builder::new()
             .name(format!("bloques-{numero}"))
-            .spawn(move || trabajar(&agente, &url, rango, &compartido))
+            .spawn(move || trabajar(agente, &url, rango, &compartido))
             .context("no se pudo crear un hilo de descarga")?;
     }
 
@@ -324,22 +341,12 @@ pub fn abrir(fuente: Fuente) -> anyhow::Result<Lector> {
     Ok(lector)
 }
 
-/// Un cliente HTTP para todos los trabajadores de una canción:
-/// así reusan las conexiones en vez de abrir una por bloque
-fn nuevo_agente(agente: &'static str) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .user_agent(agente)
-        .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_per_read(Some(SIN_DATOS))
-        .build()
-        .into()
-}
-
 /// Pregunta el tamaño del archivo pidiendo solo su primer byte.
 /// De paso confirma que el servidor acepta pedidos por rangos.
-fn medir(agente: &ureq::Agent, url: &str) -> anyhow::Result<u64> {
-    let respuesta = agente
-        .get(url)
+fn medir(fuente: &Fuente) -> anyhow::Result<u64> {
+    let respuesta = red::cliente()
+        .get(&fuente.url)
+        .header("User-Agent", fuente.agente)
         .header("Range", "bytes=0-0")
         .call()?;
     ensure!(
@@ -373,7 +380,8 @@ fn total_de_content_range(valor: &str) -> Option<u64> {
 // ---- Trabajadores --------------------------------------------------------------
 
 /// Un hilo que baja bloques hasta que no quede nada (o se cancele)
-fn trabajar(agente: &ureq::Agent, url: &str, rango: Rango, compartido: &Compartido) {
+/// `agente`: el User-Agent con el que hay que pedirle al servidor
+fn trabajar(agente: &str, url: &str, rango: Rango, compartido: &Compartido) {
     loop {
         // Esperar turno
         let bloque = {
@@ -433,7 +441,7 @@ fn trabajar(agente: &ureq::Agent, url: &str, rango: Rango, compartido: &Comparti
 
 /// Pide los bytes `desde`..=`hasta`
 fn pedir_rango(
-    agente: &ureq::Agent,
+    agente: &str,
     url: &str,
     rango: Rango,
     desde: u64,
@@ -441,8 +449,9 @@ fn pedir_rango(
 ) -> anyhow::Result<Arc<[u8]>> {
     let mut respuesta = match rango {
         Rango::Cabecera => {
-            let respuesta = agente
+            let respuesta = red::cliente()
                 .get(url)
+                .header("User-Agent", agente)
                 .header("Range", format!("bytes={desde}-{hasta}"))
                 .call()?;
             ensure!(
@@ -451,8 +460,9 @@ fn pedir_rango(
             );
             respuesta
         }
-        Rango::Parametro => agente
+        Rango::Parametro => red::cliente()
             .get(format!("{url}&range={desde}-{hasta}"))
+            .header("User-Agent", agente)
             .call()?,
     };
 
@@ -519,6 +529,14 @@ impl Lector {
 
         // Avisar a los trabajadores desde dónde se está leyendo
         dentro.quiere = bloque;
+        // Una canción preparada baja solo su cabeza, pero si el decodificador
+        // necesita algo más para abrirse (por ejemplo el final), se lo deja bajar
+        if bloque >= dentro.limite {
+            dentro.limite = bloque + 1;
+            self.compartido
+                .aviso
+                .notify_all();
+        }
         if bloque != self.bloque {
             self.bloque = bloque;
             let numero = self.numero;
@@ -714,6 +732,78 @@ mod pruebas {
         let mut dentro = Dentro::nuevo(PRIMERO * 4);
         dentro.cancelado = true;
         assert_eq!(dentro.tomar(), Turno::Terminar);
+    }
+
+    // -- Canciones preparadas --
+
+    #[test]
+    fn una_preparada_baja_solo_la_cabeza() {
+        let mut dentro = Dentro::nuevo(PRIMERO + BLOQUE * 10);
+        dentro.limite = CABEZA;
+        for bloque in 0..CABEZA {
+            assert_eq!(dentro.tomar(), Turno::Bloque(bloque));
+        }
+        // Lo demás espera a que se le dé play
+        assert_eq!(dentro.tomar(), Turno::Esperar);
+    }
+
+    #[test]
+    fn al_soltarla_baja_el_resto() {
+        let compartido = Compartido::nuevo(PRIMERO + BLOQUE * 10);
+        compartido
+            .candado()
+            .limite = CABEZA;
+        compartido.soltar();
+        let mut dentro = compartido.candado();
+        dentro.quiere = 5;
+        assert_eq!(dentro.tomar(), Turno::Bloque(5));
+    }
+
+    #[test]
+    fn si_el_decodificador_necesita_mas_se_lo_deja_bajar() {
+        let total = PRIMERO + BLOQUE * 10;
+        let compartido = Compartido::nuevo(total);
+        compartido
+            .candado()
+            .limite = CABEZA;
+        let mut lector = Lector::nuevo(compartido.clone());
+
+        // El decodificador quiere leer el final: el límite sube hasta ahí
+        let hilo = {
+            let compartido = compartido.clone();
+            thread::spawn(move || {
+                // Espera a que el lector pida el último bloque y se lo entrega
+                loop {
+                    let mut dentro = compartido.candado();
+                    if dentro.limite > CABEZA {
+                        let ultimo = dentro
+                            .bloques
+                            .len()
+                            - 1;
+                        assert_eq!(dentro.tomar(), Turno::Bloque(ultimo));
+                        let largo = (total - inicio_de(ultimo)) as usize;
+                        dentro.guardar(ultimo, vec![7; largo].into());
+                        drop(dentro);
+                        compartido
+                            .aviso
+                            .notify_all();
+                        return;
+                    }
+                    drop(dentro);
+                    thread::sleep(Duration::from_millis(5));
+                }
+            })
+        };
+        lector
+            .seek(SeekFrom::End(-1))
+            .unwrap();
+        let mut byte = [0u8; 1];
+        lector
+            .read_exact(&mut byte)
+            .unwrap();
+        hilo.join()
+            .unwrap();
+        assert_eq!(byte, [7]);
     }
 
     // -- Ventana de los archivos grandes --
