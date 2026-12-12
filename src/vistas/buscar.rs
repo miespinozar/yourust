@@ -1,0 +1,308 @@
+// La página Buscar: la caja de texto y, abajo, lo que encontró YouTube Music.
+// Un clic en una canción la hace sonar; en un álbum, lo carga en la cola y suena.
+
+use gpui::{Context, FontWeight, IntoElement, MouseButton, div, prelude::*, px};
+
+use crate::app::{Busqueda, Yourust};
+use crate::audio::Fase;
+use crate::cancion::Cancion;
+use crate::iconos::Icono;
+use crate::innertube::Album;
+use crate::tema;
+use crate::vistas::barra_reproductor::formatear_tiempo;
+use crate::vistas::portada;
+
+/// Tamaño de la portada de cada canción en la lista
+const PORTADA_FILA: f32 = 44.0;
+
+/// Tamaño de las tarjetas de los álbumes
+const TARJETA: f32 = 160.0;
+
+pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_8()
+        .child(caja(app, cx))
+        .child(resultados(app, cx))
+}
+
+/// La caja con la lupa. Un clic en cualquier parte de ella (no solo en el texto)
+/// deja el cursor adentro.
+fn caja(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+    div()
+        .id("caja-de-busqueda")
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|app, _, window, cx| app.enfocar_busqueda(window, cx)),
+        )
+        .cursor_text()
+        .max_w(px(640.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .px_4()
+        .py_3()
+        .rounded_lg()
+        .bg(tema::superficie())
+        .border_1()
+        .border_color(tema::borde())
+        .child(Icono::Buscar.dibujar(20.0, tema::texto_suave()))
+        .child(
+            app.caja
+                .clone(),
+        )
+}
+
+/// Lo de abajo de la caja, según en qué ande la búsqueda
+fn resultados(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+    let contenido = div()
+        .flex()
+        .flex_col()
+        .gap_8();
+
+    match &app.busqueda {
+        Busqueda::Nada => contenido.child(mensaje(
+            "Escribe y aprieta Enter. También puedes pegar el link de un álbum o una canción de YouTube.",
+        )),
+        Busqueda::Buscando(texto) => contenido.child(mensaje(&format!("Buscando «{texto}»…"))),
+        Busqueda::Error(error) => contenido.child(mensaje(&format!("No se pudo buscar: {error}"))),
+        Busqueda::Lista { texto, resultados } => {
+            if resultados
+                .canciones
+                .is_empty()
+                && resultados
+                    .albumes
+                    .is_empty()
+            {
+                return contenido.child(mensaje(&format!("No se encontró nada para «{texto}».")));
+            }
+            contenido
+                .when(
+                    !resultados
+                        .canciones
+                        .is_empty(),
+                    |contenido| contenido.child(seccion_canciones(app, &resultados.canciones, cx)),
+                )
+                .when(
+                    !resultados
+                        .albumes
+                        .is_empty(),
+                    |contenido| contenido.child(seccion_albumes(app, &resultados.albumes, cx)),
+                )
+        }
+    }
+}
+
+fn mensaje(texto: &str) -> impl IntoElement {
+    div()
+        .text_color(tema::texto_suave())
+        .child(texto.to_owned())
+}
+
+fn titulo_de_seccion(texto: &'static str) -> impl IntoElement {
+    div()
+        .text_xl()
+        .font_weight(FontWeight::BOLD)
+        .child(texto)
+}
+
+// ---- Canciones ----
+
+fn seccion_canciones(
+    app: &Yourust,
+    canciones: &[Cancion],
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
+    // La que suena ahora, para marcarla si está entre los resultados
+    let sonando = app
+        .cola
+        .actual()
+        .and_then(Cancion::video_id)
+        .filter(|_| {
+            matches!(
+                app.audio
+                    .estado
+                    .fase(),
+                Fase::Sonando | Fase::Pausado | Fase::Cargando
+            )
+        });
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(titulo_de_seccion("Canciones"))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .children(
+                    canciones
+                        .iter()
+                        .enumerate()
+                        .map(|(indice, cancion)| {
+                            let es_la_que_suena =
+                                sonando.is_some() && cancion.video_id() == sonando;
+                            fila_cancion(app, indice, cancion, es_la_que_suena, cx)
+                        }),
+                ),
+        )
+}
+
+/// Una canción: portada, título, "artista • álbum" y duración
+fn fila_cancion(
+    app: &Yourust,
+    indice: usize,
+    cancion: &Cancion,
+    es_la_que_suena: bool,
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
+    let detalle = match &cancion.album {
+        Some(album) => format!("{} • {album}", cancion.artista),
+        None => cancion
+            .artista
+            .clone(),
+    };
+    let color_titulo = if es_la_que_suena {
+        tema::acento()
+    } else {
+        tema::texto()
+    };
+
+    div()
+        .id(("resultado-cancion", indice))
+        // Tamaño y orden: portada | textos | duración
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_4()
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .hover(|estilo| estilo.bg(tema::superficie_hover()))
+        .cursor_pointer()
+        .on_click(cx.listener(move |app, _, _, cx| app.tocar_resultado(indice, cx)))
+        .child(portada::dibujar(app.portada_de(cancion), PORTADA_FILA))
+        // Título y detalle
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color_titulo)
+                        .child(
+                            cancion
+                                .titulo
+                                .clone(),
+                        ),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_sm()
+                        .text_color(tema::texto_suave())
+                        .child(detalle),
+                ),
+        )
+        // Duración
+        .child(
+            div()
+                .text_sm()
+                .text_color(tema::texto_suave())
+                .child(
+                    cancion
+                        .duracion
+                        .map(formatear_tiempo)
+                        .unwrap_or_default(),
+                ),
+        )
+}
+
+// ---- Álbumes ----
+
+fn seccion_albumes(app: &Yourust, albumes: &[Album], cx: &Context<Yourust>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(titulo_de_seccion("Álbumes"))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_6()
+                .children(
+                    albumes
+                        .iter()
+                        .enumerate()
+                        .map(|(indice, album)| tarjeta_album(app, indice, album, cx)),
+                ),
+        )
+}
+
+/// Un álbum: portada, título y "Álbum • 2024" / artista
+fn tarjeta_album(
+    app: &Yourust,
+    indice: usize,
+    album: &Album,
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
+    let tipo_y_anio = match &album.anio {
+        Some(anio) => format!("{} • {anio}", album.tipo),
+        None => album
+            .tipo
+            .clone(),
+    };
+
+    div()
+        .id(("resultado-album", indice))
+        .w(px(TARJETA))
+        .flex()
+        .flex_col()
+        .gap_2()
+        .rounded_lg()
+        .cursor_pointer()
+        .opacity(0.95)
+        .hover(|estilo| estilo.opacity(1.0))
+        .on_click(cx.listener(move |app, _, _, cx| app.abrir_album(indice, cx)))
+        .child(portada::dibujar(app.portada_de_album(album), TARJETA))
+        // Título
+        .child(
+            div()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(
+                    album
+                        .titulo
+                        .clone(),
+                ),
+        )
+        // Artista
+        .child(
+            div()
+                .truncate()
+                .text_sm()
+                .text_color(tema::texto_suave())
+                .child(
+                    album
+                        .artista
+                        .clone(),
+                ),
+        )
+        // Tipo y año
+        .child(
+            div()
+                .truncate()
+                .text_sm()
+                .text_color(tema::texto_suave())
+                .child(tipo_y_anio),
+        )
+}

@@ -1,6 +1,6 @@
 // InnerTube: la API interna de YouTube, la que usan sus propias apps.
-// Aquí se usa para tres cosas: la URL del audio de un video, los datos de un video
-// (título, artista) y las canciones de un álbum o playlist.
+// Aquí se usa para cuatro cosas: la URL del audio de un video, los datos de un video
+// (título, artista), las canciones de un álbum o playlist, y buscar.
 //
 // Igual que ytm-rs, se le pregunta a /player haciéndose pasar por el cliente de
 // visionOS (Apple Vision). Hoy ese cliente recibe URLs sin cifrar que no necesitan
@@ -170,6 +170,8 @@ fn leer_lista(respuesta: &Value) -> Option<Lista> {
                 titulo: texto(&video["title"])?,
                 artista: texto(&video["shortBylineText"]).unwrap_or_default(),
                 duracion: texto(&video["lengthText"]).and_then(|duracion| leer_duracion(&duracion)),
+                album: None,
+                portada: None,
                 origen: Origen::YouTube(
                     video["videoId"]
                         .as_str()?
@@ -229,6 +231,8 @@ fn cancion_de_detalles(video_id: &str, detalles: &Value) -> Cancion {
                     .ok()
             })
             .map(Duration::from_secs),
+        album: None,
+        portada: None,
         origen: Origen::YouTube(video_id.to_owned()),
     }
 }
@@ -257,6 +261,186 @@ fn leer_duracion(texto: &str) -> Option<Duration> {
                 .ok()?;
     }
     Some(Duration::from_secs(segundos))
+}
+
+// ---- Buscar --------------------------------------------------------------------
+
+/// Un álbum (o EP, o sencillo) que salió en la búsqueda
+#[derive(Clone, Debug, PartialEq)]
+pub struct Album {
+    pub titulo: String,
+    /// "Álbum", "EP", "Sencillo"…
+    pub tipo: String,
+    pub artista: String,
+    pub anio: Option<String>,
+    /// La lista `OLAK5uy_…` con sus canciones (la que ya sabemos tocar con `lista`)
+    pub lista: String,
+    pub portada: Option<String>,
+}
+
+/// Lo que encontró una búsqueda
+#[derive(Default)]
+pub struct Resultados {
+    pub canciones: Vec<Cancion>,
+    pub albumes: Vec<Album>,
+}
+
+/// La versión del cliente web de YouTube Music. ytm-rs la saca de la página y usa esta
+/// si no puede; YouTube acepta versiones de hace meses, así que basta con actualizarla
+/// de vez en cuando (la página la trae en "INNERTUBE_CLIENT_VERSION").
+const VERSION_WEB: &str = "1.20261006.10.00";
+
+/// Los filtros de búsqueda de YouTube Music (los mismos de ytm-rs)
+const SOLO_CANCIONES: &str = "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
+const SOLO_ALBUMES: &str = "EgWKAQIYAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
+
+/// Busca en YouTube Music: canciones y álbumes, las dos preguntas a la vez
+pub fn buscar(texto: &str) -> anyhow::Result<Resultados> {
+    let agente = red::cliente();
+    let visitante = visitante(agente)?;
+
+    let (canciones, albumes) = std::thread::scope(|hilos| {
+        let canciones = hilos.spawn(|| pedir_busqueda(agente, &visitante, texto, SOLO_CANCIONES));
+        let albumes = hilos.spawn(|| pedir_busqueda(agente, &visitante, texto, SOLO_ALBUMES));
+        (canciones.join(), albumes.join())
+    });
+    let canciones =
+        canciones.map_err(|_| anyhow::anyhow!("se cayó la búsqueda de canciones"))??;
+    let albumes = albumes.map_err(|_| anyhow::anyhow!("se cayó la búsqueda de álbumes"))??;
+
+    Ok(Resultados {
+        canciones: filas(&canciones)
+            .filter_map(leer_cancion)
+            .collect(),
+        albumes: filas(&albumes)
+            .filter_map(leer_album)
+            .collect(),
+    })
+}
+
+/// Una búsqueda con un filtro, como el cliente web de YouTube Music
+fn pedir_busqueda(
+    agente: &ureq::Agent,
+    visitante: &str,
+    texto: &str,
+    filtro: &str,
+) -> anyhow::Result<Value> {
+    let cuerpo = json!({
+        "context": {
+            "client": {
+                "clientName": "WEB_REMIX",
+                "clientVersion": VERSION_WEB,
+                "platform": "DESKTOP",
+                "visitorData": visitante,
+                "hl": "es",
+                "gl": "CL",
+            }
+        },
+        "query": texto,
+        "params": filtro,
+    });
+    let respuesta: Value = agente
+        .post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+        .header("User-Agent", AGENTE_WEB)
+        .header("X-Goog-Visitor-Id", visitante)
+        .header("Origin", "https://music.youtube.com")
+        .send_json(&cuerpo)
+        .context("YouTube Music no respondió a la búsqueda")?
+        .body_mut()
+        .with_config()
+        .limit(10 * 1024 * 1024)
+        .read_json()?;
+    Ok(respuesta)
+}
+
+/// Las filas de resultados (cada una un `musicResponsiveListItemRenderer`)
+fn filas(respuesta: &Value) -> impl Iterator<Item = &Value> {
+    respuesta["contents"]["tabbedSearchResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"]
+        ["contents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|seccion| seccion["musicShelfRenderer"]["contents"].as_array())
+        .flatten()
+        .map(|fila| &fila["musicResponsiveListItemRenderer"])
+        .filter(|fila| !fila.is_null())
+}
+
+/// Las columnas de texto de una fila. La segunda viene como "artista • álbum • 3:26"
+/// y se devuelve separada en sus partes.
+fn columnas(fila: &Value) -> (Option<String>, Vec<String>) {
+    let columna = |numero: usize| {
+        &fila["flexColumns"][numero]["musicResponsiveListItemFlexColumnRenderer"]["text"]
+    };
+    let titulo = texto(columna(0));
+    let partes = texto(columna(1))
+        .map(|detalle| {
+            detalle
+                .split(" • ")
+                .map(|parte| {
+                    parte
+                        .trim()
+                        .to_owned()
+                })
+                .filter(|parte| !parte.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    (titulo, partes)
+}
+
+/// La portada más grande que trae una fila
+fn portada_de_fila(fila: &Value) -> Option<String> {
+    fila["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"]
+        .as_array()?
+        .last()?["url"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// Una canción de la búsqueda: "artista • álbum • 3:26" (a veces sin álbum)
+fn leer_cancion(fila: &Value) -> Option<Cancion> {
+    let video_id = fila["playlistItemData"]["videoId"].as_str()?;
+    let (titulo, partes) = columnas(fila);
+    let duracion = partes
+        .last()
+        .and_then(|ultima| leer_duracion(ultima));
+    let album = (partes.len() >= 3).then(|| partes[1].clone());
+
+    Some(Cancion {
+        titulo: titulo?,
+        artista: partes
+            .first()
+            .cloned()
+            .unwrap_or_default(),
+        duracion,
+        album,
+        portada: portada_de_fila(fila),
+        origen: Origen::YouTube(video_id.to_owned()),
+    })
+}
+
+/// Un álbum de la búsqueda: "Álbum • artista • 2024"
+fn leer_album(fila: &Value) -> Option<Album> {
+    let lista =
+        fila["overlay"]["musicItemThumbnailOverlayRenderer"]["content"]["musicPlayButtonRenderer"]
+            ["playNavigationEndpoint"]["watchPlaylistEndpoint"]["playlistId"]
+            .as_str()?;
+    let (titulo, partes) = columnas(fila);
+    let mut partes = partes.into_iter();
+
+    Some(Album {
+        titulo: titulo?,
+        tipo: partes
+            .next()
+            .unwrap_or_else(|| "Álbum".into()),
+        artista: partes
+            .next()
+            .unwrap_or_default(),
+        anio: partes.next(),
+        lista: lista.to_owned(),
+        portada: portada_de_fila(fila),
+    })
 }
 
 // ---- El "visitante" ------------------------------------------------------------
@@ -614,6 +798,133 @@ mod pruebas {
         assert!(sigue_vigente(5000, 1000));
     }
 
+    /// Una fila de la búsqueda como las manda YouTube Music (recortada)
+    fn fila_de_busqueda(titulo: &str, detalle: &[&str], extra: Value) -> Value {
+        let mut fila = json!({
+            "flexColumns": [
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": titulo }] } } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs":
+                    detalle.iter().map(|parte| json!({ "text": parte })).collect::<Vec<_>>()
+                } } }
+            ],
+            "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [
+                { "url": "https://chica=w60-h60" },
+                { "url": "https://grande=w120-h120" }
+            ] } } }
+        });
+        if let (Some(fila), Some(extra)) = (fila.as_object_mut(), extra.as_object()) {
+            fila.extend(extra.clone());
+        }
+        fila
+    }
+
+    fn respuesta_con(filas: Vec<Value>) -> Value {
+        let contenidos: Vec<Value> = filas
+            .into_iter()
+            .map(|fila| json!({ "musicResponsiveListItemRenderer": fila }))
+            .collect();
+        json!({ "contents": { "tabbedSearchResultsRenderer": { "tabs": [ { "tabRenderer": { "content": {
+            "sectionListRenderer": { "contents": [ { "musicShelfRenderer": { "contents": contenidos } } ] }
+        } } } ] } } })
+    }
+
+    #[test]
+    fn lee_las_canciones_de_la_busqueda() {
+        let respuesta = respuesta_con(vec![
+            fila_de_busqueda(
+                "Eight Beat Berserker",
+                &[
+                    "KISIDA KYODAN & THE AKEBOSI ROCKETS",
+                    " • ",
+                    "BERSERKERS",
+                    " • ",
+                    "3:26",
+                ],
+                json!({ "playlistItemData": { "videoId": "iW3JpwuHEkg" } }),
+            ),
+            // Sin álbum: "artista • duración"
+            fila_de_busqueda(
+                "Suelta",
+                &[
+                    "Alguien", " • ", "2:53",
+                ],
+                json!({ "playlistItemData": { "videoId": "I6xPDRJ30Rk" } }),
+            ),
+            // Sin video: no es una canción, se salta
+            fila_de_busqueda("Rara", &["x"], json!({})),
+        ]);
+
+        let canciones: Vec<Cancion> = filas(&respuesta)
+            .filter_map(leer_cancion)
+            .collect();
+        assert_eq!(canciones.len(), 2);
+
+        let primera = &canciones[0];
+        assert_eq!(primera.titulo, "Eight Beat Berserker");
+        assert_eq!(primera.artista, "KISIDA KYODAN & THE AKEBOSI ROCKETS");
+        assert_eq!(
+            primera
+                .album
+                .as_deref(),
+            Some("BERSERKERS")
+        );
+        assert_eq!(primera.duracion, Some(Duration::from_secs(206)));
+        assert_eq!(
+            primera
+                .portada
+                .as_deref(),
+            Some("https://grande=w120-h120")
+        );
+        assert_eq!(primera.origen, Origen::YouTube("iW3JpwuHEkg".into()));
+
+        assert_eq!(canciones[1].album, None);
+        assert_eq!(canciones[1].duracion, Some(Duration::from_secs(173)));
+    }
+
+    #[test]
+    fn lee_los_albumes_de_la_busqueda() {
+        let tocar = json!({ "overlay": { "musicItemThumbnailOverlayRenderer": { "content": {
+            "musicPlayButtonRenderer": { "playNavigationEndpoint": { "watchPlaylistEndpoint": {
+                "playlistId": "OLAK5uy_ndQHwiHLu5jI33BpuUjKD9u7qupslLm6s"
+            } } }
+        } } } });
+        let respuesta = respuesta_con(vec![
+            fila_de_busqueda(
+                "BERSERKERS",
+                &[
+                    "Álbum",
+                    " • ",
+                    "KISIDA KYODAN & THE AKEBOSI ROCKETS",
+                    " • ",
+                    "2024",
+                ],
+                tocar,
+            ),
+        ]);
+
+        let albumes: Vec<Album> = filas(&respuesta)
+            .filter_map(leer_album)
+            .collect();
+        assert_eq!(
+            albumes,
+            vec![
+                Album {
+                    titulo: "BERSERKERS".into(),
+                    tipo: "Álbum".into(),
+                    artista: "KISIDA KYODAN & THE AKEBOSI ROCKETS".into(),
+                    anio: Some("2024".into()),
+                    lista: "OLAK5uy_ndQHwiHLu5jI33BpuUjKD9u7qupslLm6s".into(),
+                    portada: Some("https://grande=w120-h120".into()),
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn una_respuesta_vacia_no_trae_nada() {
+        assert_eq!(filas(&json!({})).count(), 0);
+    }
+
     #[test]
     fn lee_los_detalles_de_un_video() {
         let detalles = json!({ "title": "Losers", "author": "Alguien", "lengthSeconds": "245" });
@@ -680,6 +991,26 @@ mod pruebas {
             audio
                 .url
                 .starts_with("https://")
+        );
+    }
+
+    /// Usa internet. Buscar el álbum con el que probó Mati lo tiene que encontrar.
+    #[test]
+    #[ignore]
+    fn youtube_music_encuentra_berserkers() {
+        let resultados = buscar("BERSERKERS kishida kyodan").expect("no buscó");
+        assert!(
+            !resultados
+                .canciones
+                .is_empty(),
+            "sin canciones"
+        );
+        assert!(
+            resultados
+                .albumes
+                .iter()
+                .any(|album| album.lista == "OLAK5uy_ndQHwiHLu5jI33BpuUjKD9u7qupslLm6s"),
+            "no apareció el álbum"
         );
     }
 

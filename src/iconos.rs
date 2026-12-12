@@ -25,6 +25,7 @@ pub enum Icono {
     Volumen,
     // Barra lateral
     Inicio,
+    Buscar,
     Explorar,
     Biblioteca,
     // Botones de la ventana
@@ -46,6 +47,7 @@ impl Icono {
             Icono::Avanzar => "iconos/rotate-cw.svg",
             Icono::Volumen => "iconos/volume-2.svg",
             Icono::Inicio => "iconos/house.svg",
+            Icono::Buscar => "iconos/search.svg",
             Icono::Explorar => "iconos/compass.svg",
             Icono::Biblioteca => "iconos/library.svg",
             Icono::Minimizar => "iconos/minus.svg",
@@ -100,6 +102,10 @@ const ARCHIVOS: &[(&str, &[u8])] = &[
     (
         "iconos/house.svg",
         include_bytes!("../assets/iconos/house.svg"),
+    ),
+    (
+        "iconos/search.svg",
+        include_bytes!("../assets/iconos/search.svg"),
     ),
     (
         "iconos/compass.svg",

@@ -66,6 +66,9 @@ fn main() {
             cx.open_window(opciones, |window, cx| cx.new(|cx| Yourust::new(window, cx)))
                 .detach_and_log_err(cx);
 
+            // Las teclas de la caja de texto (borrar, flechas, copiar, pegar, Enter…)
+            cx.bind_keys(vistas::caja_texto::teclas());
+
             cx.activate(true);
         });
 }

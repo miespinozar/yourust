@@ -7,7 +7,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Bounds, Context, Image, IntoElement, Pixels, Render, Window, div, prelude::*};
+use gpui::{
+    Bounds, Context, Entity, Focusable, Image, IntoElement, Pixels, Render, Window, div, prelude::*,
+};
 
 use crate::audio::{Audio, Fase};
 use crate::cache;
@@ -15,10 +17,11 @@ use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::enlace::{self, Enlace};
 use crate::iconos::Icono;
-use crate::innertube;
+use crate::innertube::{self, Album, Resultados};
 use crate::portadas::{self, Portadas};
 use crate::tema;
 use crate::vistas::barra_reproductor::Deslizador;
+use crate::vistas::caja_texto::{CajaTexto, Enviado};
 use crate::vistas::{barra_lateral, barra_reproductor, barra_titulo, contenido, marco};
 
 // ---- Páginas -----------------------------------------------------------------
@@ -27,13 +30,15 @@ use crate::vistas::{barra_lateral, barra_reproductor, barra_titulo, contenido, m
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Pagina {
     Inicio,
+    Buscar,
     Explorar,
     Biblioteca,
 }
 
 impl Pagina {
-    pub const TODAS: [Pagina; 3] = [
+    pub const TODAS: [Pagina; 4] = [
         Pagina::Inicio,
+        Pagina::Buscar,
         Pagina::Explorar,
         Pagina::Biblioteca,
     ];
@@ -41,6 +46,7 @@ impl Pagina {
     pub fn nombre(self) -> &'static str {
         match self {
             Pagina::Inicio => "Inicio",
+            Pagina::Buscar => "Buscar",
             Pagina::Explorar => "Explorar",
             Pagina::Biblioteca => "Biblioteca",
         }
@@ -49,6 +55,7 @@ impl Pagina {
     pub fn icono(self) -> Icono {
         match self {
             Pagina::Inicio => Icono::Inicio,
+            Pagina::Buscar => Icono::Buscar,
             Pagina::Explorar => Icono::Explorar,
             Pagina::Biblioteca => Icono::Biblioteca,
         }
@@ -67,9 +74,24 @@ const PASO_VOLUMEN: f32 = 0.05;
 /// si no, va a la canción de antes (como en casi todos los reproductores)
 const REINICIAR_DESDE: Duration = Duration::from_secs(3);
 
-/// Mientras no exista la búsqueda, el link del álbum o canción se pasa así:
-/// `YOURUST_VIDEO="https://music.youtube.com/playlist?list=…" cargo run`
+/// Para abrir la app con un álbum o canción ya cargado (útil al probar):
+/// `YOURUST_VIDEO="https://music.youtube.com/playlist?list=…" cargo run`.
+/// Lo mismo se puede hacer pegando el link en la búsqueda.
 const VARIABLE_ENLACE: &str = "YOURUST_VIDEO";
+
+/// En qué anda la búsqueda
+pub enum Busqueda {
+    /// Todavía no se busca nada
+    Nada,
+    /// Esperando a YouTube Music
+    Buscando(String),
+    /// Lo que encontró
+    Lista {
+        texto: String,
+        resultados: Resultados,
+    },
+    Error(String),
+}
 
 pub struct Yourust {
     pub pagina: Pagina,
@@ -80,6 +102,9 @@ pub struct Yourust {
     pub aviso: Option<String>,
     /// Las portadas que ya llegaron (ver portadas.rs)
     pub portadas: Portadas,
+    /// La caja de texto de la página Buscar
+    pub caja: Entity<CajaTexto>,
+    pub busqueda: Busqueda,
     /// Dónde quedó dibujada cada barra en la pantalla, para saber
     /// a qué punto de la barra corresponde un clic (ver `deslizador`)
     pub limites_progreso: Rc<Cell<Bounds<Pixels>>>,
@@ -96,12 +121,25 @@ impl Yourust {
         let audio = Audio::iniciar();
         Self::vigilar_audio(&audio, cx);
 
+        // La caja de la búsqueda: al apretar Enter, busca lo que tenga
+        let caja =
+            cx.new(|cx| CajaTexto::new("Busca canciones o álbumes, o pega un link de YouTube", cx));
+        cx.subscribe(&caja, |app, caja, _: &Enviado, cx| {
+            let texto = caja
+                .read(cx)
+                .texto();
+            app.buscar(&texto, cx);
+        })
+        .detach();
+
         let mut app = Self {
             pagina: Pagina::Inicio,
             audio,
             cola: Cola::de_una(Cancion::gymnopedie()),
             aviso: None,
             portadas: Portadas::default(),
+            caja,
+            busqueda: Busqueda::Nada,
             limites_progreso: Rc::default(),
             limites_volumen: Rc::default(),
         };
@@ -125,15 +163,16 @@ impl Yourust {
                 .is_empty()
         {
             match enlace::leer(&texto) {
-                Some(enlace) => app.cargar_enlace(enlace, cx),
+                Some(enlace) => app.cargar_enlace(enlace, false, cx),
                 None => app.aviso = Some(format!("No entendí el link de {VARIABLE_ENLACE}")),
             }
         }
         app
     }
 
-    /// Pregunta a YouTube qué trae el link, en segundo plano, y lo deja en la cola
-    fn cargar_enlace(&mut self, enlace: Enlace, cx: &mut Context<Self>) {
+    /// Pregunta a YouTube qué trae el link, en segundo plano, y lo deja en la cola.
+    /// `tocar`: que empiece a sonar apenas llegue (si no, solo queda preparada).
+    fn cargar_enlace(&mut self, enlace: Enlace, tocar: bool, cx: &mut Context<Self>) {
         self.aviso = Some("Cargando el link…".into());
 
         let tarea = cx.background_spawn(async move {
@@ -155,8 +194,12 @@ impl Yourust {
                         app.cola = cola;
                         app.aviso = None;
                         app.pedir_portadas(cx);
-                        // Dejar lista la primera, para que al darle play suene altiro
-                        app.preparar_actual();
+                        if tocar {
+                            app.tocar_actual();
+                        } else {
+                            // Dejar lista la primera, para que al darle play suene altiro
+                            app.preparar_actual();
+                        }
                     }
                     Err(error) => {
                         log::error!("no se pudo cargar el link: {error}");
@@ -169,9 +212,124 @@ impl Yourust {
         .detach();
     }
 
-    /// Cambia de página y pide redibujar
-    pub fn ir_a(&mut self, pagina: Pagina, cx: &mut Context<Self>) {
+    /// Cambia de página y pide redibujar. En Buscar, el cursor queda en la caja.
+    pub fn ir_a(&mut self, pagina: Pagina, window: &mut Window, cx: &mut Context<Self>) {
         self.pagina = pagina;
+        if pagina == Pagina::Buscar {
+            self.enfocar_busqueda(window, cx);
+        }
+        cx.notify();
+    }
+
+    // ---- Buscar ----
+
+    /// Deja el cursor en la caja de búsqueda
+    pub fn enfocar_busqueda(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let foco = self
+            .caja
+            .focus_handle(cx);
+        window.focus(&foco, cx);
+    }
+
+    /// Busca en YouTube Music, en segundo plano. Si lo que se escribió es un link
+    /// de YouTube, en vez de buscar se abre ese álbum o canción.
+    pub fn buscar(&mut self, texto: &str, cx: &mut Context<Self>) {
+        let texto = texto
+            .trim()
+            .to_owned();
+        if texto.is_empty() {
+            return;
+        }
+
+        // ¿Pegaron un link? (y no es una palabra suelta que parece un ID)
+        if texto.contains("youtu")
+            && let Some(enlace) = enlace::leer(&texto)
+        {
+            self.cargar_enlace(enlace, true, cx);
+            self.pagina = Pagina::Inicio;
+            cx.notify();
+            return;
+        }
+
+        self.busqueda = Busqueda::Buscando(texto.clone());
+        cx.notify();
+
+        let tarea = cx.background_spawn({
+            let texto = texto.clone();
+            async move { innertube::buscar(&texto).map_err(|error| format!("{error:#}")) }
+        });
+        cx.spawn(async move |vista, cx| {
+            let resultado = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                // Si mientras tanto se buscó otra cosa, esta llegó tarde
+                let sigue_siendo_esta =
+                    matches!(&app.busqueda, Busqueda::Buscando(buscando) if *buscando == texto);
+                if !sigue_siendo_esta {
+                    return;
+                }
+                app.busqueda = match resultado {
+                    Ok(resultados) => {
+                        log::info!(
+                            "búsqueda «{texto}»: {} canciones, {} álbumes",
+                            resultados
+                                .canciones
+                                .len(),
+                            resultados
+                                .albumes
+                                .len()
+                        );
+                        Busqueda::Lista { texto, resultados }
+                    }
+                    Err(error) => {
+                        log::error!("no se pudo buscar: {error}");
+                        Busqueda::Error(error)
+                    }
+                };
+                app.pedir_portadas(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Clic en una canción de los resultados: suena sola
+    pub fn tocar_resultado(&mut self, indice: usize, cx: &mut Context<Self>) {
+        let Busqueda::Lista { resultados, .. } = &self.busqueda else {
+            return;
+        };
+        let Some(cancion) = resultados
+            .canciones
+            .get(indice)
+            .cloned()
+        else {
+            return;
+        };
+        self.cola = Cola::de_una(cancion);
+        self.aviso = None;
+        self.tocar_actual();
+        self.pedir_portadas(cx);
+        cx.notify();
+    }
+
+    /// Clic en un álbum de los resultados: se carga en la cola, suena y se va a Inicio
+    pub fn abrir_album(&mut self, indice: usize, cx: &mut Context<Self>) {
+        let Busqueda::Lista { resultados, .. } = &self.busqueda else {
+            return;
+        };
+        let Some(album) = resultados
+            .albumes
+            .get(indice)
+        else {
+            return;
+        };
+        let enlace = Enlace::Lista {
+            lista: album
+                .lista
+                .clone(),
+            desde: None,
+        };
+        self.cargar_enlace(enlace, true, cx);
+        self.pagina = Pagina::Inicio;
         cx.notify();
     }
 
@@ -195,31 +353,46 @@ impl Yourust {
         cx.notify();
     }
 
-    /// Manda a bajar, en segundo plano, las portadas de la cola que falten
-    /// (o que fallaron hace más de 30 s)
+    /// Manda a bajar, en segundo plano, las portadas que falten (o que fallaron
+    /// hace más de 30 s): las de la cola y las de los resultados de la búsqueda
     fn pedir_portadas(&mut self, cx: &mut Context<Self>) {
-        let faltan: Vec<String> = self
+        let mut pedidos: Vec<(String, String)> = self
             .cola
             .canciones
             .iter()
-            .filter_map(|cancion| cancion.video_id())
-            .filter(|video_id| {
-                self.portadas
-                    .empezar(video_id)
-            })
-            .map(str::to_owned)
+            .filter_map(portadas::de_cancion)
             .collect();
+        if let Busqueda::Lista { resultados, .. } = &self.busqueda {
+            pedidos.extend(
+                resultados
+                    .canciones
+                    .iter()
+                    .filter_map(portadas::de_cancion),
+            );
+            pedidos.extend(
+                resultados
+                    .albumes
+                    .iter()
+                    .filter_map(portadas::de_album),
+            );
+        }
 
-        for video_id in faltan {
+        for (clave, url) in pedidos {
+            if !self
+                .portadas
+                .empezar(&clave)
+            {
+                continue;
+            }
             let tarea = cx.background_spawn({
-                let video_id = video_id.clone();
-                async move { portadas::bajar(&video_id) }
+                let clave = clave.clone();
+                async move { portadas::bajar(&clave, &url) }
             });
             cx.spawn(async move |vista, cx| {
                 let resultado = tarea.await;
                 let _ = vista.update(cx, |app, cx| {
                     app.portadas
-                        .terminar(&video_id, resultado);
+                        .terminar(&clave, resultado);
                     cx.notify();
                 });
             })
@@ -235,6 +408,12 @@ impl Yourust {
                 self.portadas
                     .de(video_id)
             })
+    }
+
+    /// La portada de un álbum de la búsqueda, si ya llegó
+    pub fn portada_de_album(&self, album: &Album) -> Option<Arc<Image>> {
+        self.portadas
+            .de(&album.lista)
     }
 
     /// Hace sonar la canción actual de la cola desde el principio,

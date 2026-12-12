@@ -252,6 +252,8 @@ mod pruebas {
             titulo: "x".into(),
             artista: "y".into(),
             duracion: segundos.map(Duration::from_secs),
+            album: None,
+            portada: None,
             origen: Origen::YouTube("x".into()),
         }
     }

@@ -133,6 +133,8 @@ mod pruebas {
             titulo: id.into(),
             artista: "alguien".into(),
             duracion: None,
+            album: None,
+            portada: None,
             origen: Origen::YouTube(id.into()),
         }
     }
