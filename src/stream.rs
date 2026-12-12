@@ -50,7 +50,7 @@ const ATRAS: usize = 8;
 
 /// Wikimedia pide un User-Agent que diga quiénes somos y dónde encontrarnos;
 /// sin el enlace al repo responde 429 (demasiadas solicitudes)
-const AGENTE: &str = concat!(
+pub const AGENTE: &str = concat!(
     "yourust/",
     env!("CARGO_PKG_VERSION"),
     " (https://github.com/miespinozar/yourust)"
@@ -259,23 +259,60 @@ impl Compartido {
 
 // ---- Abrir una canción ---------------------------------------------------------
 
-/// Empieza a bajar `url` y devuelve el lector para el decodificador.
-/// Primero pregunta el tamaño; los bloques se piden en segundo plano.
-pub fn abrir(url: &str) -> anyhow::Result<Lector> {
-    let agente = nuevo_agente();
-    let total = medir(&agente, url)?;
+/// Cómo se le piden los pedazos al servidor
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rango {
+    /// La cabecera HTTP `Range: bytes=a-b` (responde 206). La entiende casi cualquier servidor.
+    Cabecera,
+    /// `&range=a-b` al final de la URL (responde 200). Es lo que usa googlevideo.
+    Parametro,
+}
+
+/// De dónde sale el audio
+pub struct Fuente {
+    pub url: String,
+    /// El tamaño en bytes, si ya se sabe (YouTube lo dice en /player).
+    /// Si no, se pregunta antes de empezar.
+    pub tamano: Option<u64>,
+    pub rango: Rango,
+    /// El User-Agent con el que hay que pedirlo
+    pub agente: &'static str,
+}
+
+impl Fuente {
+    /// Un archivo en cualquier servidor que acepte la cabecera `Range`
+    pub fn directa(url: &str) -> Self {
+        Self {
+            url: url.to_owned(),
+            tamano: None,
+            rango: Rango::Cabecera,
+            agente: AGENTE,
+        }
+    }
+}
+
+/// Empieza a bajar `fuente` y devuelve el lector para el decodificador.
+/// Los bloques se piden en segundo plano.
+pub fn abrir(fuente: Fuente) -> anyhow::Result<Lector> {
+    let agente = nuevo_agente(fuente.agente);
+    let total = match fuente.tamano {
+        Some(tamano) => tamano,
+        None => medir(&agente, &fuente.url)?,
+    };
     let compartido = Compartido::nuevo(total);
+    let url = fuente.url;
+    let rango = fuente.rango;
 
     // El lector se crea antes que los trabajadores, así nunca parten sin nadie leyendo
     let lector = Lector::nuevo(compartido.clone());
 
     for numero in 0..TRABAJADORES {
         let agente = agente.clone();
-        let url = url.to_owned();
+        let url = url.clone();
         let compartido = compartido.clone();
         thread::Builder::new()
             .name(format!("bloques-{numero}"))
-            .spawn(move || trabajar(&agente, &url, &compartido))
+            .spawn(move || trabajar(&agente, &url, rango, &compartido))
             .context("no se pudo crear un hilo de descarga")?;
     }
 
@@ -289,9 +326,9 @@ pub fn abrir(url: &str) -> anyhow::Result<Lector> {
 
 /// Un cliente HTTP para todos los trabajadores de una canción:
 /// así reusan las conexiones en vez de abrir una por bloque
-fn nuevo_agente() -> ureq::Agent {
+fn nuevo_agente(agente: &'static str) -> ureq::Agent {
     ureq::Agent::config_builder()
-        .user_agent(AGENTE)
+        .user_agent(agente)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_per_read(Some(SIN_DATOS))
         .build()
@@ -336,7 +373,7 @@ fn total_de_content_range(valor: &str) -> Option<u64> {
 // ---- Trabajadores --------------------------------------------------------------
 
 /// Un hilo que baja bloques hasta que no quede nada (o se cancele)
-fn trabajar(agente: &ureq::Agent, url: &str, compartido: &Compartido) {
+fn trabajar(agente: &ureq::Agent, url: &str, rango: Rango, compartido: &Compartido) {
     loop {
         // Esperar turno
         let bloque = {
@@ -363,7 +400,7 @@ fn trabajar(agente: &ureq::Agent, url: &str, compartido: &Compartido) {
         // Bajarlo, con reintentos
         let mut intento = 0;
         loop {
-            match pedir_rango(agente, url, desde, hasta) {
+            match pedir_rango(agente, url, rango, desde, hasta) {
                 Ok(datos) => {
                     compartido
                         .candado()
@@ -398,17 +435,26 @@ fn trabajar(agente: &ureq::Agent, url: &str, compartido: &Compartido) {
 fn pedir_rango(
     agente: &ureq::Agent,
     url: &str,
+    rango: Rango,
     desde: u64,
     hasta: u64,
 ) -> anyhow::Result<Arc<[u8]>> {
-    let mut respuesta = agente
-        .get(url)
-        .header("Range", format!("bytes={desde}-{hasta}"))
-        .call()?;
-    ensure!(
-        respuesta.status() == 206,
-        "el servidor mandó el archivo entero en vez del pedazo"
-    );
+    let mut respuesta = match rango {
+        Rango::Cabecera => {
+            let respuesta = agente
+                .get(url)
+                .header("Range", format!("bytes={desde}-{hasta}"))
+                .call()?;
+            ensure!(
+                respuesta.status() == 206,
+                "el servidor mandó el archivo entero en vez del pedazo"
+            );
+            respuesta
+        }
+        Rango::Parametro => agente
+            .get(format!("{url}&range={desde}-{hasta}"))
+            .call()?,
+    };
 
     let largo = hasta - desde + 1;
     let datos = respuesta
@@ -438,6 +484,12 @@ pub struct Lector {
 }
 
 impl Lector {
+    /// Un lector más sobre una descarga que ya va. El motor lo usa para abrir un
+    /// segundo decodificador (uno que sí puede adelantar) sin bajar todo de nuevo.
+    pub fn otro(compartido: &Arc<Compartido>) -> Self {
+        Self::nuevo(compartido.clone())
+    }
+
     fn nuevo(compartido: Arc<Compartido>) -> Self {
         static SIGUIENTE: AtomicU64 = AtomicU64::new(0);
         let numero = SIGUIENTE.fetch_add(1, Ordering::Relaxed);

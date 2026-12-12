@@ -113,7 +113,7 @@ impl Yourust {
                     .cancion
                     .get_or_insert_with(Cancion::prueba);
                 self.audio
-                    .reproducir(&cancion.url);
+                    .reproducir(&cancion.origen);
             }
         }
         cx.notify();
