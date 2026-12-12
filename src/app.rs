@@ -1,5 +1,6 @@
 // Vista principal: arma la ventana con sus tres partes
-// (barra lateral, contenido y reproductor) y guarda en qué página estamos.
+// (barra lateral, contenido y reproductor) y guarda en qué página estamos
+// y qué hay en la cola.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -9,6 +10,8 @@ use gpui::{Bounds, Context, IntoElement, Pixels, Render, Window, div, prelude::*
 
 use crate::audio::{Audio, Fase};
 use crate::cancion::Cancion;
+use crate::cola::Cola;
+use crate::enlace::{self, Enlace};
 use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::barra_reproductor::Deslizador;
@@ -56,11 +59,21 @@ const REFRESCO: Duration = Duration::from_millis(200);
 /// Cuánto sube o baja el volumen cada paso de la ruedita del mouse
 const PASO_VOLUMEN: f32 = 0.05;
 
+/// "Anterior" vuelve al inicio de la canción si ya pasó este tiempo;
+/// si no, va a la canción de antes (como en casi todos los reproductores)
+const REINICIAR_DESDE: Duration = Duration::from_secs(3);
+
+/// Mientras no exista la búsqueda, el link del álbum o canción se pasa así:
+/// `YOURUST_VIDEO="https://music.youtube.com/playlist?list=…" cargo run`
+const VARIABLE_ENLACE: &str = "YOURUST_VIDEO";
+
 pub struct Yourust {
     pub pagina: Pagina,
     pub audio: Audio,
-    /// La canción del reproductor (la última que se pidió)
-    pub cancion: Option<Cancion>,
+    /// Las canciones por tocar y cuál suena
+    pub cola: Cola,
+    /// Un mensaje para mostrar abajo del título (cargando el álbum, un link raro…)
+    pub aviso: Option<String>,
     /// Dónde quedó dibujada cada barra en la pantalla, para saber
     /// a qué punto de la barra corresponde un clic (ver `deslizador`)
     pub limites_progreso: Rc<Cell<Bounds<Pixels>>>,
@@ -77,13 +90,61 @@ impl Yourust {
         let audio = Audio::iniciar();
         Self::vigilar_audio(&audio, cx);
 
-        Self {
+        let mut app = Self {
             pagina: Pagina::Inicio,
             audio,
-            cancion: None,
+            cola: Cola::de_una(Cancion::gymnopedie()),
+            aviso: None,
             limites_progreso: Rc::default(),
             limites_volumen: Rc::default(),
+        };
+
+        // Si vino un link, cargar su álbum o canción (si no, queda la Gymnopédie)
+        if let Ok(texto) = std::env::var(VARIABLE_ENLACE)
+            && !texto
+                .trim()
+                .is_empty()
+        {
+            match enlace::leer(&texto) {
+                Some(enlace) => app.cargar_enlace(enlace, cx),
+                None => app.aviso = Some(format!("No entendí el link de {VARIABLE_ENLACE}")),
+            }
         }
+        app
+    }
+
+    /// Pregunta a YouTube qué trae el link, en segundo plano, y lo deja en la cola
+    fn cargar_enlace(&mut self, enlace: Enlace, cx: &mut Context<Self>) {
+        self.aviso = Some("Cargando el link…".into());
+
+        let tarea = cx.background_spawn(async move {
+            Cola::desde_enlace(&enlace).map_err(|error| format!("{error:#}"))
+        });
+        cx.spawn(async move |vista, cx| {
+            let resultado = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                match resultado {
+                    Ok(cola) => {
+                        log::info!(
+                            "cola: {} canciones de {}",
+                            cola.canciones
+                                .len(),
+                            cola.titulo
+                                .as_deref()
+                                .unwrap_or("un video")
+                        );
+                        app.cola = cola;
+                        app.aviso = None;
+                    }
+                    Err(error) => {
+                        log::error!("no se pudo cargar el link: {error}");
+                        app.aviso = Some(format!("No se pudo cargar el link: {error}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Cambia de página y pide redibujar
@@ -107,16 +168,67 @@ impl Yourust {
                 .seguir(),
             // Mientras baja, no hacer nada (un segundo clic la bajaría de nuevo)
             Fase::Cargando => {}
-            Fase::Detenido | Fase::Error => {
-                // Sin canción elegida, suena la de prueba
-                let cancion = self
-                    .cancion
-                    .get_or_insert_with(Cancion::prueba);
-                self.audio
-                    .reproducir(&cancion.origen);
-            }
+            Fase::Detenido | Fase::Error => self.tocar_actual(),
         }
         cx.notify();
+    }
+
+    /// Hace sonar la canción actual de la cola desde el principio
+    fn tocar_actual(&mut self) {
+        if let Some(cancion) = self
+            .cola
+            .actual()
+        {
+            self.audio
+                .reproducir(&cancion.origen);
+        }
+    }
+
+    /// Botón siguiente (y lo que pasa cuando una canción termina sola)
+    pub fn siguiente(&mut self, cx: &mut Context<Self>) {
+        if self
+            .cola
+            .avanzar()
+        {
+            self.tocar_actual();
+            cx.notify();
+        }
+    }
+
+    /// Botón anterior: al inicio de la canción si ya va avanzada, si no a la de antes
+    pub fn anterior(&mut self, cx: &mut Context<Self>) {
+        let estado = &self
+            .audio
+            .estado;
+        let hay_cancion = matches!(estado.fase(), Fase::Sonando | Fase::Pausado);
+        let va_avanzada = estado.posicion() > REINICIAR_DESDE;
+
+        if hay_cancion
+            && (va_avanzada
+                || !self
+                    .cola
+                    .hay_anterior())
+        {
+            self.audio
+                .adelantar(Duration::ZERO);
+        } else if self
+            .cola
+            .retroceder()
+        {
+            self.tocar_actual();
+        }
+        cx.notify();
+    }
+
+    /// Clic en una canción de la cola
+    pub fn tocar_numero(&mut self, indice: usize, cx: &mut Context<Self>) {
+        if self
+            .cola
+            .ir_a(indice)
+        {
+            self.tocar_actual();
+            cx.notify();
+        }
     }
 
     /// Clic o arrastre en una barra. `fraccion` va de 0.0 (izquierda) a 1.0 (derecha).
@@ -171,7 +283,8 @@ impl Yourust {
     }
 
     /// Redibuja el reproductor mientras suena (para la barra de progreso)
-    /// y cada vez que cambia de fase (play, pausa, fin, error)
+    /// y cada vez que cambia de fase (play, pausa, fin, error).
+    /// Cuando una canción termina sola, pasa a la siguiente.
     fn vigilar_audio(audio: &Audio, cx: &mut Context<Self>) {
         let estado = audio
             .estado
@@ -179,22 +292,30 @@ impl Yourust {
 
         cx.spawn(async move |vista, cx| {
             let mut fase_anterior = estado.fase();
+            let mut terminadas_vistas = estado.terminadas();
             loop {
                 cx.background_executor()
                     .timer(REFRESCO)
                     .await;
 
                 let fase = estado.fase();
-                if fase == Fase::Sonando || fase != fase_anterior {
+                let terminadas = estado.terminadas();
+                let termino_una = terminadas != terminadas_vistas;
+
+                if fase == Fase::Sonando || fase != fase_anterior || termino_una {
                     // Si la vista ya no existe (se cerró la ventana), terminar
-                    if vista
-                        .update(cx, |_, cx| cx.notify())
-                        .is_err()
-                    {
+                    let seguir = vista.update(cx, |app, cx| {
+                        if termino_una {
+                            app.siguiente(cx);
+                        }
+                        cx.notify();
+                    });
+                    if seguir.is_err() {
                         break;
                     }
                 }
                 fase_anterior = fase;
+                terminadas_vistas = terminadas;
             }
         })
         .detach();
@@ -235,7 +356,7 @@ impl Render for Yourust {
                     .flex_row()
                     .min_h_0()
                     .child(barra_lateral::dibujar(self, cx))
-                    .child(contenido::dibujar(self)),
+                    .child(contenido::dibujar(self, cx)),
             )
             // Reproductor
             .child(barra_reproductor::dibujar(self, cx));

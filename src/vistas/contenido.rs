@@ -1,12 +1,14 @@
-// Contenido de la página actual. Por ahora son datos de mentira,
-// para ver cómo queda el diseño antes de conectarlo a YouTube Music.
+// Contenido de la página actual. En Inicio va la cola de verdad;
+// lo demás son datos de mentira, para ver cómo queda el diseño
+// antes de conectarlo a YouTube Music.
 
-use gpui::{FontWeight, IntoElement, div, prelude::*, px};
+use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px};
 
 use crate::app::{Pagina, Yourust};
 use crate::tema;
+use crate::vistas::cola;
 
-pub fn dibujar(app: &Yourust) -> impl IntoElement {
+pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
         .id("contenido")
         // Ocupa el resto del ancho y hace scroll si no cabe
@@ -27,6 +29,10 @@ pub fn dibujar(app: &Yourust) -> impl IntoElement {
                         .nombre(),
                 ),
         )
+        // En Inicio, primero la cola
+        .when(app.pagina == Pagina::Inicio, |contenido| {
+            contenido.child(cola::dibujar(app, cx))
+        })
         // Secciones según la página
         .children(match app.pagina {
             Pagina::Inicio => vec![

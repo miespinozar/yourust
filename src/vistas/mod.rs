@@ -3,5 +3,6 @@
 pub mod barra_lateral;
 pub mod barra_reproductor;
 pub mod barra_titulo;
+pub mod cola;
 pub mod contenido;
 pub mod marco;
