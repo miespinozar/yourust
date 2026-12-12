@@ -14,7 +14,22 @@ Todos los cambios de yourust quedan anotados aquí.
 - Ícono de la app: una placa de metal roja con el óxido comiéndose los bordes y Ferris al centro (`assets/icono/yourust.svg`; Ferris es de dominio público, el original está en `ferris-original.svg`).
 - `scripts/instalar-icono.sh`: genera el ícono en PNG en todos los tamaños e instala el acceso directo (`assets/yourust.desktop`), para que yourust aparezca en el menú de KDE, el panel y Alt+Tab.
 - Registro de errores y avisos en la terminal con `env_logger`; se ajusta con `RUST_LOG`.
+- Motor de audio (`src/audio.rs`): un hilo propio con un `Player` de rodio. La interfaz le manda órdenes por un canal (reproducir, pausar, seguir, volumen) y lee la fase, la posición y la duración en números atómicos, sin esperar al audio. La tarjeta de sonido se abre recién con la primera canción.
+- Cada canción se baja en su propio hilo con `ureq`, sin async. Las descargas llevan un número de "generación" y, si se pidió otra canción mientras tanto, la vieja se ignora al llegar.
+- Canción de prueba: Gymnopédie No. 1 de Erik Satie (CC0, Wikimedia Commons), en OGG con FLAC adentro.
+- El botón de play funciona: reproduce, pausa y sigue. Muestra el ícono de pausa mientras suena o mientras baja la canción.
+- La barra del reproductor muestra la canción, "Cargando…" o el error, el tiempo transcurrido, la duración, la barra de progreso y el volumen. Se redibuja 5 veces por segundo mientras suena y cada vez que cambia de fase.
+- Barras de progreso y de volumen que se mueven con el mouse: clic para saltar a un punto, o arrastrar (sigue funcionando aunque el mouse se salga de la barra). En el volumen también funciona la ruedita del mouse, de a 5 %. Es un solo deslizador que usan las dos barras.
+- Las barras tienen una bolita roja (el color de acento) en la punta, para ver qué se está agarrando.
+- Botones para retroceder y avanzar 5 segundos a los lados del play (anterior / -5 / play / +5 / siguiente), con los íconos `rotate-ccw` y `rotate-cw` de Lucide y el número al medio. No pasan del inicio ni del final de la canción.
+- Adelantar la canción (`Orden::Adelantar`). Al arrastrar llegan decenas de saltos por segundo, así que el motor los junta y solo aplica el último.
+- Pruebas: formato de tiempo (0:00, 3:07, 1:02:45), fases del motor, volumen, en qué punto de la barra cae un clic y adónde llegan los saltos de 5 segundos. Una prueba con `#[ignore]` baja y decodifica la canción de prueba (`cargo test -- --ignored`).
+
+### Arreglado
+- Ya no aparece "audio stream error: Buffer underrun/overrun occurred." en la terminal. En `cargo run`, Symphonia decodificaba sin optimizar y el audio no alcanzaba a llegar a la tarjeta de sonido. Ahora las dependencias se compilan con `opt-level = 2` también en debug, como en ytm-rs. Los errores de la tarjeta de sonido pasan por el registro y los cortes de un instante solo se ven con `RUST_LOG=yourust=debug`.
 
 ### Notas
 - `gpui_platform` necesita las features `wayland` y `x11`. Sin ellas, la app arranca sin pantalla y nunca abre la ventana.
 - En Fedora hacen falta `libxkbcommon-x11-devel` (para compilar) y `alsa-lib-devel` (para el audio).
+- Wikimedia responde 429 si el User-Agent no dice dónde encontrar la app; por eso lleva el enlace al repo.
+- Por ahora la canción se baja entera antes de sonar (hasta 100 MB). La descarga por bloques, para que empiece al tiro, llega en la etapa 3.

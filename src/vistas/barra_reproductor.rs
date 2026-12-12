@@ -1,12 +1,34 @@
 // Barra del reproductor, abajo de todo: canción actual, controles y volumen.
-// Por ahora es solo diseño; en la etapa 2 se conecta al audio de verdad.
+// Lee el estado del motor de audio (audio.rs) cada vez que se dibuja.
 
-use gpui::{FontWeight, IntoElement, div, prelude::*, px, relative};
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
 
+use gpui::{
+    Bounds, Context, DragMoveEvent, EmptyView, FontWeight, IntoElement, MouseButton,
+    MouseDownEvent, Pixels, Point, ScrollDelta, ScrollEvent, canvas, div, prelude::*, px, relative,
+};
+
+use crate::app::Yourust;
+use crate::audio::Fase;
 use crate::iconos::Icono;
 use crate::tema;
 
-pub fn dibujar() -> impl IntoElement {
+/// Cuántos segundos saltan los botones -5 / +5
+const SALTO: i64 = 5;
+
+/// Tamaño de la bolita de las barras (en píxeles)
+const BOLITA: f32 = 12.0;
+
+/// Las dos barras que se pueden mover con el mouse
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Deslizador {
+    Progreso,
+    Volumen,
+}
+
+pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
         // Tamaño y orden: tres columnas
         .h(px(80.0))
@@ -20,13 +42,36 @@ pub fn dibujar() -> impl IntoElement {
         .bg(tema::fondo_barras())
         .border_t_1()
         .border_color(tema::borde())
-        .child(cancion_actual())
-        .child(controles())
-        .child(volumen())
+        .child(cancion_actual(app))
+        .child(controles(app, cx))
+        .child(volumen(app, cx))
 }
 
 /// Izquierda: portada chica, título y artista
-fn cancion_actual() -> impl IntoElement {
+fn cancion_actual(app: &Yourust) -> impl IntoElement {
+    let (titulo, artista) = match &app.cancion {
+        Some(cancion) => (
+            cancion
+                .titulo
+                .clone(),
+            cancion
+                .artista
+                .clone(),
+        ),
+        None => ("Ninguna canción".into(), "Elige algo para escuchar".into()),
+    };
+
+    // Debajo del título, avisar si está bajando o si falló
+    let artista = match app
+        .audio
+        .estado
+        .fase()
+    {
+        Fase::Cargando => "Cargando…".into(),
+        Fase::Error => "No se pudo reproducir (ver la terminal)".into(),
+        _ => artista,
+    };
+
     div()
         .w(px(280.0))
         .flex()
@@ -50,20 +95,33 @@ fn cancion_actual() -> impl IntoElement {
                     div()
                         .truncate()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Ninguna canción"),
+                        .child(titulo),
                 )
                 .child(
                     div()
                         .truncate()
                         .text_sm()
                         .text_color(tema::texto_suave())
-                        .child("Elige algo para escuchar"),
+                        .child(artista),
                 ),
         )
 }
 
 /// Centro: botones y barra de progreso
-fn controles() -> impl IntoElement {
+fn controles(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+    let estado = &app
+        .audio
+        .estado;
+    let posicion = estado.posicion();
+    let duracion = estado.duracion();
+
+    // Cuánto de la barra va lleno (0.0 a 1.0)
+    let avance = if duracion.is_zero() {
+        0.0
+    } else {
+        (posicion.as_secs_f32() / duracion.as_secs_f32()).min(1.0)
+    };
+
     div()
         .flex_1()
         .max_w(px(560.0))
@@ -78,8 +136,11 @@ fn controles() -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_6()
+                // anterior / -5 / play / +5 / siguiente
                 .child(boton("anterior", Icono::Anterior))
-                .child(boton_play())
+                .child(boton_salto(-SALTO, cx))
+                .child(boton_play(estado.fase(), cx))
+                .child(boton_salto(SALTO, cx))
                 .child(boton("siguiente", Icono::Siguiente)),
         )
         // Barra de progreso
@@ -92,33 +153,64 @@ fn controles() -> impl IntoElement {
                 .gap_2()
                 .text_xs()
                 .text_color(tema::texto_suave())
-                .child("0:00")
-                .child(barra(0.0))
-                .child("0:00"),
+                .child(formatear_tiempo(posicion))
+                .child(deslizador(
+                    Deslizador::Progreso,
+                    avance,
+                    app.limites_progreso
+                        .clone(),
+                    cx,
+                ))
+                .child(formatear_tiempo(duracion)),
         )
 }
 
-/// Derecha: volumen
-fn volumen() -> impl IntoElement {
+/// Derecha: volumen. Se mueve con clic, arrastrando o con la ruedita del mouse.
+fn volumen(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
+        .id("zona-volumen")
         .w(px(280.0))
         .flex()
         .flex_row()
         .items_center()
         .justify_end()
         .gap_2()
+        // Ruedita del mouse: hacia arriba sube, hacia abajo baja
+        .on_scroll(cx.listener(|app, evento: &ScrollEvent, _, cx| {
+            let pasos = match evento.delta {
+                ScrollDelta::Lines(lineas) => lineas.y,
+                // Los touchpad mandan píxeles: unos 20 px por paso
+                ScrollDelta::Pixels(pixeles) => f32::from(pixeles.y) / 20.0,
+            };
+            app.girar_volumen(pasos, cx);
+        }))
         .child(Icono::Volumen.dibujar(20.0, tema::texto_suave()))
         .child(
             div()
                 .w(px(110.0))
-                .child(barra(0.7)),
+                .flex()
+                .child(deslizador(
+                    Deslizador::Volumen,
+                    app.audio
+                        .estado
+                        .volumen(),
+                    app.limites_volumen
+                        .clone(),
+                    cx,
+                )),
         )
 }
 
 // ---- Piezas ------------------------------------------------------------------
 
-/// Botón redondo de play, el más destacado
-fn boton_play() -> impl IntoElement {
+/// Botón redondo de play, el más destacado.
+/// Muestra pausa mientras suena (o mientras baja, porque va a sonar).
+fn boton_play(fase: Fase, cx: &Context<Yourust>) -> impl IntoElement {
+    let icono = match fase {
+        Fase::Sonando | Fase::Cargando => Icono::Pausa,
+        _ => Icono::Play,
+    };
+
     div()
         .id("play")
         .size(px(40.0))
@@ -129,7 +221,8 @@ fn boton_play() -> impl IntoElement {
         .bg(tema::texto())
         .hover(|estilo| estilo.bg(tema::texto_suave()))
         .cursor_pointer()
-        .child(Icono::Play.dibujar(18.0, tema::fondo()))
+        .on_click(cx.listener(|app, _, _, cx| app.play_pausa(cx)))
+        .child(icono.dibujar(18.0, tema::fondo()))
 }
 
 /// Botón simple con un ícono (anterior, siguiente…).
@@ -143,14 +236,127 @@ fn boton(id: &'static str, icono: Icono) -> impl IntoElement {
         .child(icono.dibujar(22.0, tema::texto()))
 }
 
-/// Barra delgada con la parte llena pintada del color de acento.
+/// Botón -5 / +5: la flecha en círculo con el número de segundos al medio.
+/// `segundos` negativo retrocede.
+fn boton_salto(segundos: i64, cx: &Context<Yourust>) -> impl IntoElement {
+    let (id, icono) = if segundos < 0 {
+        ("retroceder", Icono::Retroceder)
+    } else {
+        ("avanzar", Icono::Avanzar)
+    };
+
+    div()
+        .id(id)
+        // El número va encima del ícono, centrado
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .opacity(0.7)
+        .hover(|estilo| estilo.opacity(1.0))
+        .cursor_pointer()
+        .on_click(cx.listener(move |app, _, _, cx| app.saltar(segundos, cx)))
+        .child(icono.dibujar(26.0, tema::texto()))
+        .child(
+            div()
+                .absolute()
+                .text_size(px(9.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(tema::texto())
+                .child(
+                    segundos
+                        .unsigned_abs()
+                        .to_string(),
+                ),
+        )
+}
+
+/// Una barra que se mueve con el mouse: clic para saltar, o arrastrar.
+/// `limites` guarda dónde quedó dibujada, porque el clic de GPUI trae la
+/// posición del mouse en la ventana, pero no dónde está la barra.
+fn deslizador(
+    cual: Deslizador,
+    lleno: f32,
+    limites: Rc<Cell<Bounds<Pixels>>>,
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
+    let id = match cual {
+        Deslizador::Progreso => "deslizador-progreso",
+        Deslizador::Volumen => "deslizador-volumen",
+    };
+    let limites_al_dibujar = limites.clone();
+
+    div()
+        .id(id)
+        // Más alto que la barra, para que sea fácil atinarle con el mouse
+        .flex_1()
+        .h(px(14.0))
+        .flex()
+        .items_center()
+        .relative()
+        .cursor_pointer()
+        .child(barra(lleno))
+        // Anota dónde quedó dibujada la barra (no pinta nada)
+        .child(
+            canvas(
+                move |bounds, _, _| limites_al_dibujar.set(bounds),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+        // Clic: saltar a ese punto
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |app, evento: &MouseDownEvent, _, cx| {
+                let fraccion = fraccion_en(evento.position, limites.get());
+                app.mover_deslizador(cual, fraccion, cx);
+            }),
+        )
+        // Arrastrar: GPUI sigue avisando aunque el mouse salga de la barra.
+        // El "fantasma" que acompaña al mouse va vacío.
+        .on_drag(cual, |_, _, _, cx| cx.new(|_| EmptyView))
+        .on_drag_move(
+            cx.listener(move |app, evento: &DragMoveEvent<Deslizador>, _, cx| {
+                // Los dos deslizadores reciben el arrastre: solo responde el que se tomó
+                if *evento.drag(cx) == cual {
+                    let fraccion = fraccion_en(
+                        evento
+                            .event
+                            .position,
+                        evento.bounds,
+                    );
+                    app.mover_deslizador(cual, fraccion, cx);
+                }
+            }),
+        )
+}
+
+/// En qué parte de la barra cayó el mouse: 0.0 a la izquierda, 1.0 a la derecha
+fn fraccion_en(posicion: Point<Pixels>, limites: Bounds<Pixels>) -> f32 {
+    let ancho = f32::from(
+        limites
+            .size
+            .width,
+    );
+    if ancho <= 0.0 {
+        return 0.0;
+    }
+    let desde_la_izquierda = f32::from(posicion.x - limites.left());
+    (desde_la_izquierda / ancho).clamp(0.0, 1.0)
+}
+
+/// Barra delgada con la parte llena pintada del color de acento
+/// y una bolita en la punta, para ver qué se está agarrando.
 /// `lleno` va de 0.0 a 1.0.
 fn barra(lleno: f32) -> impl IntoElement {
     div()
         .flex_1()
         .h(px(4.0))
+        .relative()
         .rounded_full()
         .bg(tema::superficie_hover())
+        // Parte llena
         .child(
             div()
                 .h_full()
@@ -158,4 +364,81 @@ fn barra(lleno: f32) -> impl IntoElement {
                 .rounded_full()
                 .bg(tema::acento()),
         )
+        // Bolita roja (el acento): centrada en la punta de la parte llena
+        .child(
+            div()
+                .absolute()
+                .left(relative(lleno))
+                .top(px(2.0 - BOLITA / 2.0))
+                .ml(px(-BOLITA / 2.0))
+                .size(px(BOLITA))
+                .rounded_full()
+                .bg(tema::acento())
+                .shadow_sm(),
+        )
+}
+
+/// 0:00, 3:07, 1:02:45…
+fn formatear_tiempo(tiempo: Duration) -> String {
+    let segundos = tiempo.as_secs();
+    let horas = segundos / 3600;
+    let minutos = (segundos / 60) % 60;
+    let segundos = segundos % 60;
+
+    if horas > 0 {
+        format!("{horas}:{minutos:02}:{segundos:02}")
+    } else {
+        format!("{minutos}:{segundos:02}")
+    }
+}
+
+// ---- Pruebas ------------------------------------------------------------------
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn limites_de_prueba() -> Bounds<Pixels> {
+        // Barra de 200 px de ancho que empieza en x = 100
+        Bounds::new(
+            gpui::point(px(100.0), px(50.0)),
+            gpui::size(px(200.0), px(14.0)),
+        )
+    }
+
+    #[test]
+    fn clic_al_medio_es_la_mitad() {
+        let posicion = gpui::point(px(200.0), px(55.0));
+        assert_eq!(fraccion_en(posicion, limites_de_prueba()), 0.5);
+    }
+
+    #[test]
+    fn fuera_de_la_barra_queda_en_los_extremos() {
+        let izquierda = gpui::point(px(10.0), px(55.0));
+        let derecha = gpui::point(px(900.0), px(55.0));
+        assert_eq!(fraccion_en(izquierda, limites_de_prueba()), 0.0);
+        assert_eq!(fraccion_en(derecha, limites_de_prueba()), 1.0);
+    }
+
+    #[test]
+    fn barra_sin_dibujar_no_divide_por_cero() {
+        let posicion = gpui::point(px(10.0), px(10.0));
+        assert_eq!(fraccion_en(posicion, Bounds::default()), 0.0);
+    }
+
+    #[test]
+    fn tiempo_corto() {
+        assert_eq!(formatear_tiempo(Duration::ZERO), "0:00");
+        assert_eq!(formatear_tiempo(Duration::from_secs(187)), "3:07");
+    }
+
+    #[test]
+    fn tiempo_con_horas() {
+        assert_eq!(formatear_tiempo(Duration::from_secs(3765)), "1:02:45");
+    }
+
+    #[test]
+    fn los_milisegundos_no_redondean_hacia_arriba() {
+        assert_eq!(formatear_tiempo(Duration::from_millis(59_999)), "0:59");
+    }
 }

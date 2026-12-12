@@ -18,3 +18,25 @@ anyhow = "1"
 # Registro: muestra en la terminal los errores y avisos (de GPUI y de la app)
 log = "0.4"
 env_logger = "0.11"
+
+# Audio: rodio maneja la tarjeta de sonido (con cpal) y decodifica con Symphonia.
+# Por ahora OGG (con Vorbis o FLAC adentro) y MP3, para el stream de prueba;
+# Opus y AAC llegan con YouTube (Symphonia no trae Opus, ver la etapa 3).
+rodio = { version = "0.22", default-features = false, features = [
+    "playback",
+    "symphonia-mp3",
+    "symphonia-vorbis",
+    "symphonia-flac",
+    "symphonia-ogg",
+] }
+
+# HTTP sin async: más liviano que reqwest + tokio (lo que usa ytm-rs).
+# Cada descarga corre en su propio hilo.
+ureq = "3.6"
+
+# Las dependencias van optimizadas también en `cargo run`.
+# Sin esto, Symphonia decodifica tan lento que la tarjeta de sonido se queda
+# sin audio ("Buffer underrun"). Nuestro código sigue en debug, así que
+# compilar después de un cambio sigue siendo rápido. (ytm-rs hace lo mismo.)
+[profile.dev.package."*"]
+opt-level = 2
