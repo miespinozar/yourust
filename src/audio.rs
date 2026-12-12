@@ -18,7 +18,9 @@ use std::time::Duration;
 use rodio::cpal::StreamError;
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 
-use crate::stream::{self, Compartido, Lector};
+use crate::cancion::Origen;
+use crate::innertube;
+use crate::stream::{self, Compartido, Fuente, Lector};
 
 /// Cada cuánto el motor revisa la posición si no le llegan órdenes
 const PULSO: Duration = Duration::from_millis(100);
@@ -121,8 +123,8 @@ impl Estado {
 // ---- Órdenes ------------------------------------------------------------------
 
 enum Orden {
-    /// Bajar y tocar esta URL (corta lo que estaba sonando)
-    Reproducir(String),
+    /// Abrir y tocar esta canción (corta lo que estaba sonando)
+    Reproducir(Origen),
     Pausar,
     Seguir,
     /// De 0.0 a 1.0
@@ -130,16 +132,27 @@ enum Orden {
     /// Saltar a este punto de la canción
     Adelantar(Duration),
 
-    // Estas dos las manda el hilo que abre la canción, no la interfaz.
+    // Estas las mandan los hilos que abren canciones, no la interfaz.
     // `generacion` dice de qué "Reproducir" vienen: si mientras tanto se pidió
     // otra canción, la vieja llega tarde y se ignora (y al botarla, su descarga para).
+    /// La canción se abrió: ya puede sonar
     Lista {
         generacion: u64,
-        /// En una caja, porque el decodificador es grande y la orden viaja por el canal
-        decodificador: Box<Decoder<Lector>>,
-        compartido: Arc<Compartido>,
+        /// En una caja, porque la canción abierta es grande y la orden viaja por el canal
+        abierta: Box<Abierta>,
     },
     NoSeAbrio {
+        generacion: u64,
+        error: String,
+    },
+    /// Llegó el decodificador que sí puede adelantar, ya puesto en `posicion`
+    /// (ver `Motor::abrir_buscable`)
+    Buscable {
+        generacion: u64,
+        decodificador: Box<Decoder<Lector>>,
+        posicion: Duration,
+    },
+    NoBuscable {
         generacion: u64,
         error: String,
     },
@@ -170,6 +183,10 @@ impl Audio {
             compartido: None,
             generacion: 0,
             adelanto: None,
+            buscable: false,
+            abriendo_buscable: false,
+            esperando_buscable: None,
+            desfase: Duration::ZERO,
         };
 
         thread::Builder::new()
@@ -180,8 +197,8 @@ impl Audio {
         Self { ordenes, estado }
     }
 
-    pub fn reproducir(&self, url: &str) {
-        self.mandar(Orden::Reproducir(url.to_owned()));
+    pub fn reproducir(&self, origen: &Origen) {
+        self.mandar(Orden::Reproducir(origen.clone()));
     }
 
     pub fn pausar(&self) {
@@ -218,10 +235,17 @@ impl Audio {
 }
 
 // ---- El motor (vive en su propio hilo) ----------------------------------------
+//
+// Adelantar, como en ytm-rs: el MP4 de YouTube trae su índice repartido por todo el
+// archivo, así que un decodificador que pueda adelantar tiene que recorrerlo entero
+// antes de sonar. Para que suene altiro, un MP4 parte con uno que no adelanta
+// (los OGG, en cambio, adelantan barato y parten pudiendo).
+// La primera vez que se adelanta, otro hilo abre un segundo decodificador sobre la
+// misma descarga (un lector más) y, cuando está listo, reemplaza al primero.
 
 struct Motor {
     recibidas: Receiver<Orden>,
-    /// Para que los hilos de descarga le avisen al motor
+    /// Para que los hilos que abren canciones le avisen al motor
     buzon: Sender<Orden>,
     estado: Arc<Estado>,
     /// La tarjeta de sonido. Se abre al primer uso y queda abierta.
@@ -229,12 +253,22 @@ struct Motor {
     /// La canción actual
     player: Option<Player>,
     /// Su descarga, para enterarse si falla a mitad de canción
+    /// y para abrirle un segundo decodificador
     compartido: Option<Arc<Compartido>>,
     /// Sube con cada "Reproducir" (ver `Orden::Lista`)
     generacion: u64,
     /// El último "Adelantar" que llegó y todavía no se aplica.
     /// Al arrastrar la barra llegan decenas por segundo: solo vale el último.
     adelanto: Option<Duration>,
+    /// El decodificador que suena ya puede adelantar
+    buscable: bool,
+    /// Un hilo está abriendo el decodificador que puede adelantar
+    abriendo_buscable: bool,
+    /// Adónde se quiere llegar mientras ese decodificador no llega
+    esperando_buscable: Option<Duration>,
+    /// Cuánto se adelantó el decodificador antes de empezar a sonar:
+    /// el Player cuenta desde 0, así que la posición real es esto más lo suyo
+    desfase: Duration,
 }
 
 impl Motor {
@@ -266,7 +300,7 @@ impl Motor {
 
     fn atender(&mut self, orden: Orden) {
         match orden {
-            Orden::Reproducir(url) => self.empezar_descarga(url),
+            Orden::Reproducir(origen) => self.empezar(origen),
             Orden::Pausar => {
                 if let Some(player) = &self.player {
                     player.pause();
@@ -292,11 +326,10 @@ impl Motor {
             Orden::Adelantar(posicion) => self.adelanto = Some(posicion),
             Orden::Lista {
                 generacion,
-                decodificador,
-                compartido,
+                abierta,
             } => {
                 if generacion == self.generacion {
-                    self.tocar(*decodificador, compartido);
+                    self.tocar(*abierta);
                 }
             }
             Orden::NoSeAbrio { generacion, error } => {
@@ -304,14 +337,34 @@ impl Motor {
                     self.fallar(error);
                 }
             }
+            Orden::Buscable {
+                generacion,
+                decodificador,
+                posicion,
+            } => {
+                if generacion == self.generacion {
+                    self.cambiar_a_buscable(*decodificador, posicion);
+                }
+            }
+            Orden::NoBuscable { generacion, error } => {
+                if generacion == self.generacion {
+                    log::warn!("no se pudo preparar el adelanto: {error}");
+                    self.abriendo_buscable = false;
+                    self.esperando_buscable = None;
+                }
+            }
         }
     }
 
     /// Corta lo que suena y manda a abrir la canción nueva
-    fn empezar_descarga(&mut self, url: String) {
+    fn empezar(&mut self, origen: Origen) {
         self.generacion += 1;
         let generacion = self.generacion;
         self.adelanto = None;
+        self.buscable = false;
+        self.abriendo_buscable = false;
+        self.esperando_buscable = None;
+        self.desfase = Duration::ZERO;
 
         if let Some(player) = self
             .player
@@ -336,11 +389,10 @@ impl Motor {
         thread::Builder::new()
             .name("abrir-cancion".into())
             .spawn(move || {
-                let orden = match abrir_cancion(&url) {
-                    Ok((decodificador, compartido)) => Orden::Lista {
+                let orden = match abrir_cancion(&origen) {
+                    Ok(abierta) => Orden::Lista {
                         generacion,
-                        decodificador: Box::new(decodificador),
-                        compartido,
+                        abierta: Box::new(abierta),
                     },
                     Err(error) => Orden::NoSeAbrio {
                         generacion,
@@ -353,32 +405,53 @@ impl Motor {
     }
 
     /// La canción ya está abierta (llegó su primer bloque): hacerla sonar
-    fn tocar(&mut self, decodificador: Decoder<Lector>, compartido: Arc<Compartido>) {
+    fn tocar(&mut self, abierta: Abierta) {
+        let Abierta {
+            decodificador,
+            compartido,
+            duracion: duracion_de_respaldo,
+            buscable,
+        } = abierta;
+
         if let Err(error) = self.abrir_salida() {
             self.fallar(format!("no se pudo abrir la tarjeta de sonido: {error:#}"));
             return;
         }
-        let Some(salida) = &self.salida else { return };
 
         let duracion = decodificador
             .total_duration()
+            .or(duracion_de_respaldo)
             .unwrap_or_default();
         self.estado
             .duracion_ms
             .store(duracion.as_millis() as u64, Ordering::Relaxed);
 
+        let Some(player) = self.nuevo_player(decodificador, false) else {
+            return;
+        };
+        self.player = Some(player);
+        self.buscable = buscable;
+        log::info!("sonando ({} KB, {:?})", compartido.total / 1024, duracion);
+        self.compartido = Some(compartido);
+        self.estado
+            .poner_fase(Fase::Sonando);
+    }
+
+    /// Un Player nuevo con el volumen actual (y en pausa si se pide)
+    fn nuevo_player(&self, decodificador: Decoder<Lector>, en_pausa: bool) -> Option<Player> {
+        let salida = self
+            .salida
+            .as_ref()?;
         let player = Player::connect_new(salida.mixer());
         player.set_volume(
             self.estado
                 .volumen(),
         );
+        if en_pausa {
+            player.pause();
+        }
         player.append(decodificador);
-
-        self.player = Some(player);
-        log::info!("sonando ({} KB, {:?})", compartido.total / 1024, duracion);
-        self.compartido = Some(compartido);
-        self.estado
-            .poner_fase(Fase::Sonando);
+        Some(player)
     }
 
     /// Salta al último punto pedido, si hay uno
@@ -393,8 +466,87 @@ impl Motor {
             return;
         };
 
-        if let Err(error) = player.try_seek(posicion) {
-            log::warn!("no se pudo adelantar a {posicion:?}: {error}");
+        if self.buscable {
+            match player.try_seek(posicion) {
+                // El Player ahora cuenta desde el punto al que saltó
+                Ok(()) => self.desfase = Duration::ZERO,
+                Err(error) => log::warn!("no se pudo adelantar a {posicion:?}: {error}"),
+            }
+            return;
+        }
+
+        // Todavía no se puede adelantar: anotar adónde y pedir el decodificador que sí
+        self.esperando_buscable = Some(posicion);
+        if !self.abriendo_buscable {
+            self.abrir_buscable(posicion);
+        }
+    }
+
+    /// Abre, en otro hilo, un decodificador que puede adelantar, sobre la misma descarga
+    fn abrir_buscable(&mut self, posicion: Duration) {
+        let Some(compartido) = &self.compartido else {
+            return;
+        };
+        self.abriendo_buscable = true;
+
+        let lector = Lector::otro(compartido);
+        let generacion = self.generacion;
+        let buzon = self
+            .buzon
+            .clone();
+        thread::Builder::new()
+            .name("abrir-buscable".into())
+            .spawn(move || {
+                let resultado = decodificar(lector, true)
+                    .map_err(|error| error.to_string())
+                    .and_then(|mut decodificador| {
+                        decodificador
+                            .try_seek(posicion)
+                            .map_err(|error| error.to_string())?;
+                        Ok(decodificador)
+                    });
+                let orden = match resultado {
+                    Ok(decodificador) => Orden::Buscable {
+                        generacion,
+                        decodificador: Box::new(decodificador),
+                        posicion,
+                    },
+                    Err(error) => Orden::NoBuscable { generacion, error },
+                };
+                let _ = buzon.send(orden);
+            })
+            .expect("no se pudo crear el hilo para preparar el adelanto");
+    }
+
+    /// Cambia el decodificador que suena por el que sí puede adelantar
+    fn cambiar_a_buscable(&mut self, decodificador: Decoder<Lector>, posicion: Duration) {
+        self.abriendo_buscable = false;
+        let en_pausa = self
+            .estado
+            .fase()
+            == Fase::Pausado;
+
+        let Some(nuevo) = self.nuevo_player(decodificador, en_pausa) else {
+            return;
+        };
+        // El viejo se detiene y suelta su lector
+        if let Some(viejo) = self
+            .player
+            .replace(nuevo)
+        {
+            viejo.stop();
+        }
+        self.buscable = true;
+        self.desfase = posicion;
+
+        // Si mientras tanto se pidió otro punto, ir para allá (ahora sí se puede)
+        if let Some(esperado) = self
+            .esperando_buscable
+            .take()
+            && esperado != posicion
+        {
+            self.adelanto = Some(esperado);
+            self.aplicar_adelanto();
         }
     }
 
@@ -436,14 +588,18 @@ impl Motor {
             return;
         }
 
+        // Mientras se prepara el adelanto, la barra queda donde se pidió
+        if self
+            .esperando_buscable
+            .is_some()
+        {
+            return;
+        }
+
+        let posicion = self.desfase + player.get_pos();
         self.estado
             .posicion_ms
-            .store(
-                player
-                    .get_pos()
-                    .as_millis() as u64,
-                Ordering::Relaxed,
-            );
+            .store(posicion.as_millis() as u64, Ordering::Relaxed);
     }
 
     fn fallar(&mut self, error: String) {
@@ -473,28 +629,58 @@ fn avisar_error_de_salida(error: StreamError) {
 
 // ---- Abrir y decodificar ------------------------------------------------------
 
-/// Empieza el streaming de `url` y prepara su decodificador.
-/// Corre en su propio hilo: espera a que llegue el primer bloque.
-fn abrir_cancion(url: &str) -> anyhow::Result<(Decoder<Lector>, Arc<Compartido>)> {
-    let lector = stream::abrir(url)?;
+/// Una canción lista para sonar
+struct Abierta {
+    decodificador: Decoder<Lector>,
+    compartido: Arc<Compartido>,
+    /// Lo que dice YouTube que dura, por si el archivo no lo trae
+    duracion: Option<Duration>,
+    /// Si el decodificador ya puede adelantar (ver el comentario del motor)
+    buscable: bool,
+}
+
+/// Averigua de dónde sale el audio, empieza el streaming y prepara el decodificador.
+/// Corre en su propio hilo: espera a YouTube (si es de YouTube) y al primer bloque.
+fn abrir_cancion(origen: &Origen) -> anyhow::Result<Abierta> {
+    // De YouTube llega un MP4: parte sin adelantar. Lo demás (OGG) parte pudiendo.
+    let (fuente, duracion, buscable) = match origen {
+        Origen::Url(url) => (Fuente::directa(url), None, true),
+        Origen::YouTube(video_id) => {
+            let audio = innertube::audio_de(video_id)?;
+            let duracion = audio.duracion;
+            (audio.fuente(), duracion, false)
+        }
+    };
+
+    let lector = stream::abrir(fuente)?;
     let compartido = lector
         .compartido()
         .clone();
-    let decodificador = decodificar(lector)
+    let decodificador = decodificar(lector, buscable)
         .map_err(|error| anyhow::anyhow!("no se pudo leer el audio: {error}"))?;
-    Ok((decodificador, compartido))
+
+    Ok(Abierta {
+        decodificador,
+        compartido,
+        duracion,
+        buscable,
+    })
 }
 
-/// Prepara el decodificador de Symphonia (vía rodio) sobre el lector del streaming.
-/// Con el largo y "seekable", rodio sabe la duración y se puede adelantar.
-fn decodificar(lector: Lector) -> Result<Decoder<Lector>, rodio::decoder::DecoderError> {
+/// Prepara el decodificador de Symphonia (vía rodio) sobre un lector del streaming.
+/// `buscable`: si se va a poder adelantar. Para un MP4 eso significa recorrer
+/// el archivo entero antes de sonar.
+fn decodificar(
+    lector: Lector,
+    buscable: bool,
+) -> Result<Decoder<Lector>, rodio::decoder::DecoderError> {
     let largo = lector
         .compartido()
         .total;
     Decoder::builder()
         .with_data(lector)
         .with_byte_len(largo)
-        .with_seekable(true)
+        .with_seekable(buscable)
         .build()
 }
 
@@ -522,19 +708,43 @@ mod pruebas {
         assert_eq!(Fase::desde_u8(200), Fase::Detenido);
     }
 
-    /// Usa internet, así que no corre con `cargo test` a secas.
-    /// Para correrla: `cargo test -- --ignored`
+    /// Usan internet, así que no corren con `cargo test` a secas.
+    /// Para correrlas: `cargo test -- --ignored`
     #[test]
     #[ignore]
-    fn la_cancion_de_prueba_se_abre_por_streaming() {
-        let cancion = crate::cancion::Cancion::prueba();
-        let (decodificador, _) = abrir_cancion(&cancion.url).expect("no se abrió");
+    fn la_gymnopedie_se_abre_por_streaming() {
+        let cancion = crate::cancion::Cancion::gymnopedie();
+        let abierta = abrir_cancion(&cancion.origen).expect("no se abrió");
 
         // Gymnopédie No. 1 dura un poco más de 3 minutos
-        let duracion = decodificador
+        let duracion = abierta
+            .decodificador
             .total_duration()
             .expect("sin duración");
         assert!(duracion > Duration::from_secs(120), "duró {duracion:?}");
+    }
+
+    #[test]
+    #[ignore]
+    fn un_video_de_youtube_se_abre_y_se_puede_adelantar() {
+        let abierta = abrir_cancion(&Origen::YouTube("jNQXAC9IVRw".into())).expect("no se abrió");
+        let duracion = abierta
+            .duracion
+            .expect("YouTube no dijo la duración");
+        assert!(duracion > Duration::from_secs(10), "duró {duracion:?}");
+
+        // El segundo decodificador, el que adelanta
+        let mut buscable =
+            decodificar(Lector::otro(&abierta.compartido), true).expect("no se abrió el buscable");
+        buscable
+            .try_seek(Duration::from_secs(10))
+            .expect("no adelantó");
+        assert!(
+            buscable
+                .next()
+                .is_some(),
+            "no sonó después de adelantar"
+        );
     }
 
     #[test]
