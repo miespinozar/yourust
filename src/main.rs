@@ -1,9 +1,11 @@
 // yourust: cliente nativo de YouTube Music hecho con GPUI.
 // Este archivo solo abre la ventana; la app en sí está en app.rs.
 
+mod ajustes;
 mod app;
 mod artista;
 mod audio;
+mod azar;
 mod biblioteca;
 mod cache;
 mod cancion;

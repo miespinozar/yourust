@@ -4,6 +4,8 @@
 // - "¿Borrar la playlist?"
 // Un clic afuera o "Cancelar" la cierra.
 
+use std::time::Duration;
+
 use gpui::{
     AnyElement, Context, Focusable, FontWeight, IntoElement, MouseButton, Rgba, Window, div,
     prelude::*, px,
@@ -32,6 +34,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> Option<AnyElement> {
         Dialogo::Nueva { .. } => con_nombre(app, "Nueva playlist", "Crear", cx),
         Dialogo::Renombrar { .. } => con_nombre(app, "Cambiar nombre", "Guardar", cx),
         Dialogo::Borrar { titulo, .. } => borrar(titulo, cx),
+        Dialogo::Opciones => opciones(app, cx),
     };
 
     Some(
@@ -248,6 +251,201 @@ fn borrar(titulo: &str, cx: &Context<Yourust>) -> AnyElement {
         )
         .child(botones("Borrar", tema::acento(), cx))
         .into_any_element()
+}
+
+// ---- Opciones de reproducción ----
+
+/// Los minutos que se ofrecen para el temporizador
+const MINUTOS_PARA_DORMIR: [u64; 4] = [
+    15, 30, 45, 60,
+];
+
+fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
+    let estado = &app
+        .audio
+        .estado;
+    let cuanto_queda = match (estado.dormir_en(), app.parar_al_terminar) {
+        (Some(en), _) => format!(
+            "Pausa en {} min (el último minuto baja el volumen)",
+            en.as_secs()
+                .div_ceil(60)
+        ),
+        (None, true) => "Para al terminar la canción que suena".to_owned(),
+        (None, false) => "Apagado".to_owned(),
+    };
+    let saltar = estado.saltar_silencios();
+
+    tarjeta("Opciones de reproducción")
+        // El temporizador
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(Icono::Dormir.dibujar(16.0, tema::texto()))
+                        .child("Temporizador para dormir"),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(tema::texto_suave())
+                        .child(cuanto_queda),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(chip(
+                            "dormir-apagado",
+                            "Apagado".into(),
+                            !app.hay_temporizador(),
+                            cx,
+                            |app, cx| app.poner_temporizador(None, cx),
+                        ))
+                        .children(
+                            MINUTOS_PARA_DORMIR.map(|minutos| {
+                                let texto = if minutos == 60 {
+                                    "1 hora".to_owned()
+                                } else {
+                                    format!("{minutos} min")
+                                };
+                                chip(
+                                    gpui::ElementId::named_usize("dormir", minutos as usize),
+                                    texto,
+                                    false,
+                                    cx,
+                                    move |app, cx| {
+                                        app.poner_temporizador(
+                                            Some(Duration::from_secs(minutos * 60)),
+                                            cx,
+                                        )
+                                    },
+                                )
+                            }),
+                        )
+                        .child(chip(
+                            "dormir-al-terminar",
+                            "Al terminar esta canción".into(),
+                            app.parar_al_terminar,
+                            cx,
+                            |app, cx| app.parar_al_terminar_esta(cx),
+                        )),
+                ),
+        )
+        // Saltar silencios
+        .child(
+            div()
+                .id("saltar-silencios")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .cursor_pointer()
+                .on_click(cx.listener(|app, _, _, cx| app.alternar_saltar_silencios(cx)))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Saltar el silencio del final"),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(tema::texto_suave())
+                                .child(
+                                    "Si una canción termina con varios segundos callada, pasa a la siguiente.",
+                                ),
+                        ),
+                )
+                .child(interruptor(saltar)),
+        )
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .child(boton_listo(cx)),
+        )
+        .into_any_element()
+}
+
+/// Una opción para elegir; la elegida queda roja
+fn chip(
+    id: impl Into<gpui::ElementId>,
+    texto: String,
+    elegido: bool,
+    cx: &Context<Yourust>,
+    al_clic: impl Fn(&mut Yourust, &mut Context<Yourust>) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id.into())
+        .px_3()
+        .py_1()
+        .rounded_full()
+        .text_sm()
+        .border_1()
+        .when(elegido, |chip| {
+            chip.bg(tema::acento())
+                .border_color(tema::acento())
+        })
+        .when(!elegido, |chip| {
+            chip.border_color(tema::borde())
+                .hover(|estilo| estilo.bg(tema::superficie_hover()))
+        })
+        .cursor_pointer()
+        .on_click(cx.listener(move |app, _, _, cx| al_clic(app, cx)))
+        .child(texto)
+}
+
+/// Un interruptor de prendido / apagado
+fn interruptor(prendido: bool) -> impl IntoElement {
+    let fondo = if prendido {
+        tema::acento()
+    } else {
+        tema::borde()
+    };
+    div()
+        .flex_none()
+        .w(px(40.0))
+        .h(px(22.0))
+        .p(px(3.0))
+        .rounded_full()
+        .bg(fondo)
+        .flex()
+        .when(prendido, |interruptor| interruptor.justify_end())
+        .child(
+            div()
+                .size(px(16.0))
+                .rounded_full()
+                .bg(tema::texto()),
+        )
+}
+
+fn boton_listo(cx: &Context<Yourust>) -> impl IntoElement {
+    div()
+        .id("listo-dialogo")
+        .px_4()
+        .py_2()
+        .rounded_full()
+        .bg(tema::acento())
+        .text_sm()
+        .font_weight(FontWeight::SEMIBOLD)
+        .hover(|estilo| estilo.opacity(0.85))
+        .cursor_pointer()
+        .on_click(cx.listener(|app, _, _, cx| app.cerrar_dialogo(cx)))
+        .child("Listo")
 }
 
 // ---- Botones ----

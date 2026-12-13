@@ -25,6 +25,16 @@ pub enum Icono {
     Volumen,
     /// Abrir el mini reproductor
     MiniReproductor,
+    /// Aleatorio (mezclar la cola)
+    Aleatorio,
+    /// Repetir todas
+    Repetir,
+    /// Repetir una
+    RepetirUna,
+    /// Las opciones de reproducción (temporizador, silencios…)
+    Opciones,
+    /// El temporizador para dormir
+    Dormir,
     /// Me gusta (vacío: todavía no; lleno: ya te gusta)
     MeGusta,
     MeGustaLleno,
@@ -63,6 +73,11 @@ impl Icono {
             Icono::Avanzar => "iconos/rotate-cw.svg",
             Icono::Volumen => "iconos/volume-2.svg",
             Icono::MiniReproductor => "iconos/picture-in-picture-2.svg",
+            Icono::Aleatorio => "iconos/shuffle.svg",
+            Icono::Repetir => "iconos/repeat.svg",
+            Icono::RepetirUna => "iconos/repeat-1.svg",
+            Icono::Opciones => "iconos/sliders-horizontal.svg",
+            Icono::Dormir => "iconos/moon.svg",
             Icono::MeGusta => "iconos/heart.svg",
             Icono::MeGustaLleno => "iconos/heart-lleno.svg",
             Icono::AgregarAPlaylist => "iconos/list-plus.svg",
@@ -150,6 +165,26 @@ const ARCHIVOS: &[(&str, &[u8])] = &[
     (
         "iconos/grip-vertical.svg",
         include_bytes!("../assets/iconos/grip-vertical.svg"),
+    ),
+    (
+        "iconos/shuffle.svg",
+        include_bytes!("../assets/iconos/shuffle.svg"),
+    ),
+    (
+        "iconos/repeat.svg",
+        include_bytes!("../assets/iconos/repeat.svg"),
+    ),
+    (
+        "iconos/repeat-1.svg",
+        include_bytes!("../assets/iconos/repeat-1.svg"),
+    ),
+    (
+        "iconos/sliders-horizontal.svg",
+        include_bytes!("../assets/iconos/sliders-horizontal.svg"),
+    ),
+    (
+        "iconos/moon.svg",
+        include_bytes!("../assets/iconos/moon.svg"),
     ),
     (
         "iconos/volume-2.svg",

@@ -85,7 +85,10 @@ impl Render for MiniReproductor {
         };
         let hay_siguiente = app
             .cola
-            .hay_siguiente();
+            .hay_siguiente(
+                app.repetir
+                    .al_saltar(),
+            );
         let paleta = app.paleta_actual();
         let segundos = app.segundos();
 

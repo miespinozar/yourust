@@ -35,6 +35,15 @@ const PREPARADA_DURA: Duration = Duration::from_secs(3600);
 /// Dónde parte la barra de volumen. Con la curva cúbica son unos −13 dB.
 const VOLUMEN_INICIAL: f32 = 0.6;
 
+/// El temporizador para dormir baja el volumen durante su último minuto (ver `Dormir`)
+const BAJADA_PARA_DORMIR: Duration = Duration::from_secs(60);
+
+/// Más bajo que esto (unos −60 dBFS) es silencio, para saltar el final callado
+const NIVEL_SILENCIO: f32 = 0.001;
+
+/// Cuánto silencio seguido en la segunda mitad de una canción cuenta como su final
+const SILENCIO_FINAL: Duration = Duration::from_secs(3);
+
 // ---- Volumen ------------------------------------------------------------------
 //
 // Dos cosas, las mismas que ytm-rs:
@@ -112,6 +121,13 @@ pub struct Estado {
     /// Cuántas veces se pasó sola a la siguiente sin pausa (gapless): la siguiente ya
     /// estaba encolada y empezó a sonar. La app solo avanza la cola, sin pedirla de nuevo.
     encadenadas: AtomicU64,
+    /// Qué tan fuerte suena ahora (el pico de los últimos ~100 ms, de 0.0 a 1.0), f32
+    /// como bits. Lo anota el `Medidor` desde el hilo de la tarjeta de sonido.
+    nivel: Arc<AtomicU32>,
+    /// Si se salta el silencio del final de las canciones
+    saltar_silencios: AtomicBool,
+    /// Cuántos segundos le quedan al temporizador para dormir (`u64::MAX`: apagado)
+    dormir_en_s: AtomicU64,
 }
 
 impl Estado {
@@ -124,7 +140,33 @@ impl Estado {
             error: Mutex::new(None),
             terminadas: AtomicU64::new(0),
             encadenadas: AtomicU64::new(0),
+            nivel: Arc::new(AtomicU32::new(0)),
+            saltar_silencios: AtomicBool::new(false),
+            dormir_en_s: AtomicU64::new(u64::MAX),
         }
+    }
+
+    /// Cuánto le queda al temporizador para dormir, si está puesto
+    pub fn dormir_en(&self) -> Option<Duration> {
+        match self
+            .dormir_en_s
+            .load(Ordering::Relaxed)
+        {
+            u64::MAX => None,
+            segundos => Some(Duration::from_secs(segundos)),
+        }
+    }
+
+    pub fn saltar_silencios(&self) -> bool {
+        self.saltar_silencios
+            .load(Ordering::Relaxed)
+    }
+
+    fn nivel(&self) -> f32 {
+        f32::from_bits(
+            self.nivel
+                .load(Ordering::Relaxed),
+        )
     }
 
     pub fn fase(&self) -> Fase {
@@ -192,6 +234,11 @@ enum Orden {
     Volumen(f32),
     /// Saltar a este punto de la canción
     Adelantar(Duration),
+    /// Ya no hay siguiente (o cambió y todavía no se sabe cuál): se anula la encolada
+    /// y se bota la preparada
+    OlvidarSiguiente,
+    /// Pausar dentro de tanto tiempo, bajando el volumen el último minuto (`None`: apagar)
+    Dormir(Option<Duration>),
 
     // Estas las mandan los hilos que abren canciones, no la interfaz.
     // `generacion` dice de qué "Reproducir" vienen: si mientras tanto se pidió
@@ -266,6 +313,8 @@ impl Audio {
             por_guardar: None,
             encolada: None,
             salto_pedido: false,
+            dormir: None,
+            silencio_desde: None,
         };
 
         thread::Builder::new()
@@ -300,6 +349,27 @@ impl Audio {
         self.estado
             .volumen
             .store(volumen.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Ya no hay canción después de la actual (ver `Orden::OlvidarSiguiente`)
+    pub fn olvidar_siguiente(&self) {
+        self.mandar(Orden::OlvidarSiguiente);
+    }
+
+    /// Pausar dentro de `en`, bajando el volumen el último minuto. `None` lo apaga.
+    pub fn dormir(&self, en: Option<Duration>) {
+        self.mandar(Orden::Dormir(en));
+        let segundos = en.map_or(u64::MAX, |en| en.as_secs());
+        self.estado
+            .dormir_en_s
+            .store(segundos, Ordering::Relaxed);
+    }
+
+    /// Si se salta el silencio del final de las canciones (lo mira el motor solo)
+    pub fn saltar_silencios(&self, saltar: bool) {
+        self.estado
+            .saltar_silencios
+            .store(saltar, Ordering::Relaxed);
     }
 
     /// Saltar a este punto. Se anota altiro para que la barra no espere al motor.
@@ -370,6 +440,48 @@ struct Motor {
     /// Se saltó a la encolada porque la app lo pidió ("siguiente"): la app ya avanzó
     /// su cola, así que al empezar no hay que avisarle que avance
     salto_pedido: bool,
+    /// El temporizador para dormir, si está puesto
+    dormir: Option<Dormir>,
+    /// Desde qué punto de la canción está todo callado (para saltar el final)
+    silencio_desde: Option<Duration>,
+}
+
+/// El temporizador para dormir: cuándo pausa y en cuánto baja el volumen antes
+#[derive(Clone, Copy, Debug)]
+struct Dormir {
+    a_las: Instant,
+    /// `BAJADA_PARA_DORMIR`, o lo que quedaba si era menos (un temporizador corto
+    /// parte fuerte igual)
+    bajada: Duration,
+}
+
+impl Dormir {
+    fn new(en: Duration, ahora: Instant) -> Self {
+        Self {
+            a_las: ahora + en,
+            bajada: BAJADA_PARA_DORMIR.min(en),
+        }
+    }
+
+    /// Cuánto del volumen queda en `ahora`: todo hasta la bajada, y de ahí hasta nada
+    /// cuando pausa. Cúbico, como la barra, para que se oiga una bajada pareja.
+    fn ganancia(&self, ahora: Instant) -> f32 {
+        let quedan = self
+            .a_las
+            .saturating_duration_since(ahora);
+        if quedan >= self.bajada
+            || self
+                .bajada
+                .is_zero()
+        {
+            return 1.0;
+        }
+        (quedan.as_secs_f32()
+            / self
+                .bajada
+                .as_secs_f32())
+        .powi(3)
+    }
 }
 
 /// Lo que hay que saber de la canción encolada para cuando empiece a sonar
@@ -377,6 +489,8 @@ struct Encolada {
     origen: Origen,
     /// Se prende con la primera muestra que entrega (ver `Avisador`)
     empezo: Arc<AtomicBool>,
+    /// Prenderla antes de que empiece la deja sin sonar: cambió lo que viene después
+    anulada: Arc<AtomicBool>,
     compartido: Arc<Compartido>,
     duracion: Duration,
     buscable: bool,
@@ -437,6 +551,18 @@ impl Motor {
                 }
             }
             Orden::Adelantar(posicion) => self.adelanto = Some(posicion),
+            Orden::OlvidarSiguiente => {
+                self.anular_encolada();
+                self.preparada = None;
+                self.preparando = None;
+            }
+            Orden::Dormir(en) => {
+                self.dormir = en.map(|en| Dormir::new(en, Instant::now()));
+                // Apagado a media bajada: el volumen vuelve altiro
+                if let Some(player) = &self.player {
+                    player.set_volume(self.ganancia());
+                }
+            }
             Orden::Lista {
                 generacion,
                 abierta,
@@ -488,6 +614,15 @@ impl Motor {
 
     /// Manda a preparar una canción en otro hilo (si no está ya lista o en camino)
     fn preparar(&mut self, origen: Origen) {
+        // La siguiente cambió (repetir, aleatorio…): la encolada ya no es la que va
+        let ya_encolada = self
+            .encolada
+            .as_ref()
+            .is_some_and(|encolada| encolada.origen == origen);
+        if ya_encolada {
+            return;
+        }
+        self.anular_encolada();
         let ya_lista = self
             .preparada
             .as_ref()
@@ -558,6 +693,27 @@ impl Motor {
         }
     }
 
+    /// Deja sin sonar la encolada, si todavía no empezó (si ya empezó, ya es la actual)
+    fn anular_encolada(&mut self) {
+        let Some(encolada) = self
+            .encolada
+            .take()
+        else {
+            return;
+        };
+        if encolada
+            .empezo
+            .load(Ordering::Relaxed)
+        {
+            self.encolada = Some(encolada);
+            return;
+        }
+        encolada
+            .anulada
+            .store(true, Ordering::Relaxed);
+        log::info!("la siguiente encolada se anuló: cambió lo que viene después");
+    }
+
     /// Encola la canción preparada en el mismo Player, detrás de la que suena, para que
     /// rodio pase de una a otra sin pausa (gapless, como `QueueNext` de ytm-rs).
     /// Solo si algo está sonando (o en pausa): si no, queda preparada para el play.
@@ -614,15 +770,22 @@ impl Motor {
         // Tiene que poder bajar entera antes de que le toque (estaba solo con su cabeza)
         compartido.soltar();
         let empezo = Arc::new(AtomicBool::new(false));
-        player.append(Limitado::new(
-            Avisador::new(decodificador, empezo.clone()),
-            normalizacion,
+        let anulada = Arc::new(AtomicBool::new(false));
+        player.append(Medidor::new(
+            Limitado::new(
+                Avisador::new(decodificador, empezo.clone(), anulada.clone()),
+                normalizacion,
+            ),
+            self.estado
+                .nivel
+                .clone(),
         ));
         log::info!("siguiente encolada sin pausa");
 
         self.encolada = Some(Encolada {
             origen,
             empezo,
+            anulada,
             compartido,
             duracion,
             buscable,
@@ -851,10 +1014,13 @@ impl Motor {
     /// El volumen del Player: la barra con su curva. La normalización no va aquí
     /// sino antes, junto al limitador (ver `nuevo_player`).
     fn ganancia(&self) -> f32 {
+        let para_dormir = self
+            .dormir
+            .map_or(1.0, |dormir| dormir.ganancia(Instant::now()));
         curva(
             self.estado
                 .volumen(),
-        )
+        ) * para_dormir
     }
 
     /// Un Player nuevo con el volumen actual (y en pausa si se pide)
@@ -868,7 +1034,12 @@ impl Motor {
             player.pause();
         }
         // Primero la normalización y el limitador; el volumen de la barra, después
-        player.append(Limitado::new(decodificador, self.normalizacion));
+        player.append(Medidor::new(
+            Limitado::new(decodificador, self.normalizacion),
+            self.estado
+                .nivel
+                .clone(),
+        ));
         Some(player)
     }
 
@@ -995,6 +1166,7 @@ impl Motor {
     /// Actualiza la posición y se da cuenta cuando la canción terminó
     fn revisar_avance(&mut self) {
         self.guardar_si_bajo_entera();
+        self.revisar_dormir();
 
         // ¿Empezó a sonar la encolada? (la de antes terminó y rodio siguió con ella)
         if self
@@ -1045,6 +1217,69 @@ impl Motor {
         self.estado
             .posicion_ms
             .store(posicion.as_millis() as u64, Ordering::Relaxed);
+        self.revisar_silencio(posicion);
+    }
+
+    /// El temporizador para dormir: baja el volumen el último minuto y al final pausa
+    fn revisar_dormir(&mut self) {
+        let Some(dormir) = self.dormir else {
+            return;
+        };
+        let ahora = Instant::now();
+        let quedan = dormir
+            .a_las
+            .saturating_duration_since(ahora);
+        self.estado
+            .dormir_en_s
+            .store(quedan.as_secs(), Ordering::Relaxed);
+        if quedan.is_zero() {
+            log::info!("temporizador para dormir: a pausar");
+            self.dormir = None;
+            self.estado
+                .dormir_en_s
+                .store(u64::MAX, Ordering::Relaxed);
+            if let Some(player) = &self.player {
+                player.pause();
+                self.estado
+                    .poner_fase(Fase::Pausado);
+            }
+        }
+        // El volumen sigue la bajada (o vuelve entero, ya en pausa)
+        if let Some(player) = &self.player {
+            player.set_volume(self.ganancia());
+        }
+    }
+
+    /// Si se pidió saltar silencios y la segunda mitad de la canción lleva un rato
+    /// callada, se pasa a la siguiente como si hubiera terminado. Cuenta el tiempo de la
+    /// canción (no el del reloj), así una descarga trabada no cuenta como silencio.
+    fn revisar_silencio(&mut self, posicion: Duration) {
+        let duracion = self
+            .estado
+            .duracion();
+        let terminar = self
+            .estado
+            .saltar_silencios()
+            && self
+                .estado
+                .fase()
+                == Fase::Sonando
+            && final_callado(
+                &mut self.silencio_desde,
+                self.estado
+                    .nivel(),
+                posicion,
+                duracion,
+            );
+        if !terminar {
+            return;
+        }
+        self.silencio_desde = None;
+        if let Some(player) = &self.player {
+            log::info!("silencio desde {posicion:?} hasta el final: se salta");
+            // Pasa a la encolada (si hay) o deja el Player vacío: como si terminara
+            player.skip_one();
+        }
     }
 
     /// Si la canción que suena ya bajó entera, la guarda en la caché (en otro hilo:
@@ -1161,14 +1396,17 @@ impl Source for Pista {
 pub struct Avisador<S> {
     adentro: S,
     empezo: Arc<AtomicBool>,
+    /// Si se prende antes de la primera muestra, la fuente termina sin sonar
+    anulada: Arc<AtomicBool>,
     avisado: bool,
 }
 
 impl<S> Avisador<S> {
-    pub fn new(adentro: S, empezo: Arc<AtomicBool>) -> Self {
+    pub fn new(adentro: S, empezo: Arc<AtomicBool>, anulada: Arc<AtomicBool>) -> Self {
         Self {
             adentro,
             empezo,
+            anulada,
             avisado: false,
         }
     }
@@ -1179,6 +1417,13 @@ impl<S: Source> Iterator for Avisador<S> {
 
     fn next(&mut self) -> Option<f32> {
         if !self.avisado {
+            // Anulada antes de empezar: termina sin sonar y rodio sigue con lo que venga
+            if self
+                .anulada
+                .load(Ordering::Relaxed)
+            {
+                return None;
+            }
             self.avisado = true;
             self.empezo
                 .store(true, Ordering::Relaxed);
@@ -1213,6 +1458,113 @@ impl<S: Source> Source for Avisador<S> {
         self.adentro
             .try_seek(posicion)
     }
+}
+
+/// Mide qué tan fuerte suena: anota el pico de cada tramo de ~100 ms en `nivel`.
+/// No cambia el audio.
+pub struct Medidor<S> {
+    adentro: S,
+    nivel: Arc<AtomicU32>,
+    pico: f32,
+    contadas: usize,
+}
+
+impl<S: Source> Medidor<S> {
+    pub fn new(adentro: S, nivel: Arc<AtomicU32>) -> Self {
+        Self {
+            adentro,
+            nivel,
+            pico: 0.0,
+            contadas: 0,
+        }
+    }
+
+    /// Cuántas muestras son ~100 ms (todos los canales)
+    fn tramo(&self) -> usize {
+        let por_segundo = self
+            .adentro
+            .sample_rate()
+            .get() as usize
+            * self
+                .adentro
+                .channels()
+                .get() as usize;
+        (por_segundo / 10).max(1)
+    }
+}
+
+impl<S: Source> Iterator for Medidor<S> {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        let muestra = self
+            .adentro
+            .next()?;
+        self.pico = self
+            .pico
+            .max(muestra.abs());
+        self.contadas += 1;
+        if self.contadas >= self.tramo() {
+            self.nivel
+                .store(
+                    self.pico
+                        .to_bits(),
+                    Ordering::Relaxed,
+                );
+            self.pico = 0.0;
+            self.contadas = 0;
+        }
+        Some(muestra)
+    }
+}
+
+impl<S: Source> Source for Medidor<S> {
+    fn current_span_len(&self) -> Option<usize> {
+        self.adentro
+            .current_span_len()
+    }
+
+    fn channels(&self) -> rodio::ChannelCount {
+        self.adentro
+            .channels()
+    }
+
+    fn sample_rate(&self) -> rodio::SampleRate {
+        self.adentro
+            .sample_rate()
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        self.adentro
+            .total_duration()
+    }
+
+    fn try_seek(&mut self, posicion: Duration) -> Result<(), rodio::source::SeekError> {
+        self.adentro
+            .try_seek(posicion)
+    }
+}
+
+/// Si la canción lleva `SILENCIO_FINAL` callada en su segunda mitad (un comienzo suave
+/// o una pausa al medio no son el final). `desde` guarda dónde empezó lo callado.
+fn final_callado(
+    desde: &mut Option<Duration>,
+    nivel: f32,
+    posicion: Duration,
+    duracion: Duration,
+) -> bool {
+    let en_la_primera_mitad = duracion.is_zero() || posicion * 2 < duracion;
+    if nivel >= NIVEL_SILENCIO || en_la_primera_mitad {
+        *desde = None;
+        return false;
+    }
+    // Si se volvió atrás (adelantar), lo callado parte de nuevo
+    let inicio = *desde.get_or_insert(posicion);
+    if posicion < inicio {
+        *desde = Some(posicion);
+        return false;
+    }
+    posicion - inicio >= SILENCIO_FINAL
 }
 
 /// Todo archivo WebM (Matroska) empieza con estos 4 bytes
@@ -1543,7 +1895,11 @@ mod pruebas {
     #[test]
     fn el_avisador_avisa_con_la_primera_muestra() {
         let empezo = Arc::new(AtomicBool::new(false));
-        let mut avisador = Avisador::new(Muestras { quedan: 3 }, empezo.clone());
+        let mut avisador = Avisador::new(
+            Muestras { quedan: 3 },
+            empezo.clone(),
+            Arc::new(AtomicBool::new(false)),
+        );
 
         // Encolada pero sin sonar todavía: no avisa
         assert!(!empezo.load(Ordering::Relaxed));
@@ -1560,8 +1916,83 @@ mod pruebas {
     }
 
     #[test]
+    fn una_encolada_anulada_termina_sin_sonar() {
+        let empezo = Arc::new(AtomicBool::new(false));
+        let anulada = Arc::new(AtomicBool::new(true));
+        let mut avisador = Avisador::new(Muestras { quedan: 3 }, empezo.clone(), anulada);
+        assert_eq!(avisador.next(), None);
+        assert!(!empezo.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn anularla_despues_de_empezar_ya_no_la_corta() {
+        let anulada = Arc::new(AtomicBool::new(false));
+        let mut avisador = Avisador::new(
+            Muestras { quedan: 3 },
+            Arc::new(AtomicBool::new(false)),
+            anulada.clone(),
+        );
+        assert_eq!(avisador.next(), Some(0.5));
+        anulada.store(true, Ordering::Relaxed);
+        assert_eq!(avisador.next(), Some(0.5));
+    }
+
+    #[test]
+    fn el_medidor_anota_el_pico_sin_cambiar_el_audio() {
+        let nivel = Arc::new(AtomicU32::new(0));
+        // 48 kHz en estéreo: 9600 muestras son 100 ms
+        let mut medidor = Medidor::new(Muestras { quedan: 9600 }, nivel.clone());
+        assert!(medidor.all(|muestra| muestra == 0.5));
+        assert_eq!(f32::from_bits(nivel.load(Ordering::Relaxed)), 0.5);
+    }
+
+    #[test]
+    fn el_temporizador_baja_el_ultimo_minuto() {
+        let ahora = Instant::now();
+        let dormir = Dormir::new(Duration::from_secs(15 * 60), ahora);
+        // Lejos del final, entero
+        assert_eq!(dormir.ganancia(ahora), 1.0);
+        // A la mitad de la bajada, (1/2)³
+        let a_la_mitad = ahora + Duration::from_secs(15 * 60 - 30);
+        assert!((dormir.ganancia(a_la_mitad) - 0.125).abs() < 0.01);
+        // Al final, nada
+        assert_eq!(dormir.ganancia(ahora + Duration::from_secs(15 * 60)), 0.0);
+    }
+
+    #[test]
+    fn un_temporizador_corto_parte_fuerte() {
+        let ahora = Instant::now();
+        let corto = Dormir::new(Duration::from_secs(10), ahora);
+        assert_eq!(corto.ganancia(ahora), 1.0);
+        assert!(corto.ganancia(ahora + Duration::from_secs(5)) < 1.0);
+    }
+
+    #[test]
+    fn el_final_callado_se_reconoce_despues_de_3_segundos() {
+        let duracion = Duration::from_secs(200);
+        let mut desde = None;
+        let en = |segundos| Duration::from_secs(segundos);
+        // En la primera mitad, el silencio no cuenta
+        assert!(!final_callado(&mut desde, 0.0, en(50), duracion));
+        assert_eq!(desde, None);
+        // En la segunda mitad, recién a los 3 segundos callada
+        assert!(!final_callado(&mut desde, 0.0, en(180), duracion));
+        assert!(!final_callado(&mut desde, 0.0, en(182), duracion));
+        assert!(final_callado(&mut desde, 0.0, en(183), duracion));
+        // Si vuelve a sonar, parte de nuevo
+        assert!(!final_callado(&mut desde, 0.2, en(184), duracion));
+        assert_eq!(desde, None);
+        // Sin duración no se sabe dónde está la mitad: no se salta nada
+        assert!(!final_callado(&mut None, 0.0, en(500), Duration::ZERO));
+    }
+
+    #[test]
     fn el_avisador_no_cambia_como_suena() {
-        let avisador = Avisador::new(Muestras { quedan: 0 }, Arc::new(AtomicBool::new(false)));
+        let avisador = Avisador::new(
+            Muestras { quedan: 0 },
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
         assert_eq!(
             avisador
                 .channels()

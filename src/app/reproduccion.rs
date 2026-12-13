@@ -1,0 +1,210 @@
+// Cómo sigue la música en la app: aleatorio, repetir, el temporizador para dormir y
+// saltar el silencio del final.
+//
+// - Aleatorio es un modo: mientras está prendido, cada cola nueva se mezcla (la canción
+//   elegida queda primera). Al apagarlo vuelve el orden de antes, desde la que suena.
+// - Repetir (no / todas / una) lo pregunta la cola cada vez que hace falta saber qué
+//   viene después (ver cola.rs).
+// - Cada vez que cambia lo que viene después, se le avisa al motor: así la canción que
+//   tenía encolada para el gapless se cambia por la nueva (ver `preparar_siguiente`).
+// - Repetir, aleatorio y saltar silencios se guardan (ver ajustes.rs).
+
+use std::time::Duration;
+
+use gpui::Context;
+
+use crate::ajustes::Ajustes;
+use crate::audio::Fase;
+use crate::azar::Azar;
+use crate::cancion::Cancion;
+use crate::cola::Cola;
+
+use super::{Dialogo, Yourust};
+
+impl Yourust {
+    /// Pone una cola nueva. Con el aleatorio prendido, se mezcla (la elegida primera).
+    pub(super) fn cambiar_cola(&mut self, cola: Cola) {
+        self.cola = cola;
+        self.orden_original = None;
+        if self.aleatorio {
+            self.orden_original = Some(
+                self.cola
+                    .mezclar(&mut Azar::del_reloj()),
+            );
+        }
+    }
+
+    /// Agrega canciones al final de la cola (el resto de una playlist, la radio). Con el
+    /// aleatorio, llegan mezcladas entre ellas y también quedan en el orden de antes.
+    pub(super) fn sumar_al_final(&mut self, mut canciones: Vec<Cancion>) {
+        if let Some(original) = &mut self.orden_original {
+            original.extend(
+                canciones
+                    .iter()
+                    .cloned(),
+            );
+            Azar::del_reloj().barajar(&mut canciones);
+        }
+        self.cola
+            .canciones
+            .extend(canciones);
+    }
+
+    // ---- Los botones ----
+
+    /// El botón de aleatorio
+    pub fn alternar_aleatorio(&mut self, cx: &mut Context<Self>) {
+        self.aleatorio = !self.aleatorio;
+        if self.aleatorio {
+            self.orden_original = Some(
+                self.cola
+                    .mezclar(&mut Azar::del_reloj()),
+            );
+        } else if let Some(original) = self
+            .orden_original
+            .take()
+        {
+            self.cola
+                .desmezclar(original);
+        }
+        self.preparar_siguiente();
+        self.guardar_ajustes();
+        cx.notify();
+    }
+
+    /// El botón de repetir: no → todas → una → no
+    pub fn alternar_repetir(&mut self, cx: &mut Context<Self>) {
+        self.repetir = self
+            .repetir
+            .que_sigue();
+        self.preparar_siguiente();
+        self.guardar_ajustes();
+        cx.notify();
+    }
+
+    /// Prende o apaga saltar el silencio del final de las canciones
+    pub fn alternar_saltar_silencios(&mut self, cx: &mut Context<Self>) {
+        let saltar = !self
+            .audio
+            .estado
+            .saltar_silencios();
+        self.audio
+            .saltar_silencios(saltar);
+        self.guardar_ajustes();
+        cx.notify();
+    }
+
+    /// Abre la ventanita de opciones (temporizador, silencios)
+    pub fn abrir_opciones(&mut self, cx: &mut Context<Self>) {
+        self.dialogo = Some(Dialogo::Opciones);
+        cx.notify();
+    }
+
+    // ---- El temporizador para dormir ----
+
+    /// Pausa dentro de `en` (bajando el volumen el último minuto). `None` lo apaga, y
+    /// también apaga "al terminar esta canción".
+    pub fn poner_temporizador(&mut self, en: Option<Duration>, cx: &mut Context<Self>) {
+        self.audio
+            .dormir(en);
+        if self.parar_al_terminar {
+            self.parar_al_terminar = false;
+            self.preparar_siguiente();
+        }
+        self.dialogo = None;
+        cx.notify();
+    }
+
+    /// Para cuando termine la canción que suena (y apaga el temporizador por minutos)
+    pub fn parar_al_terminar_esta(&mut self, cx: &mut Context<Self>) {
+        self.audio
+            .dormir(None);
+        self.parar_al_terminar = true;
+        self.preparar_siguiente();
+        self.dialogo = None;
+        cx.notify();
+    }
+
+    /// Si hay un temporizador puesto (por minutos o al terminar la canción)
+    pub fn hay_temporizador(&self) -> bool {
+        self.parar_al_terminar
+            || self
+                .audio
+                .estado
+                .dormir_en()
+                .is_some()
+    }
+
+    // ---- Qué viene después ----
+
+    /// Le avisa al motor cuál va después de la que suena (o que no hay ninguna), para
+    /// que la deje lista y encolada. Si no hay nada sonando no hace nada: lo preparado
+    /// es la que va a sonar al darle play, y no hay que pisarla.
+    pub(super) fn preparar_siguiente(&self) {
+        let algo_suena = self
+            .audio
+            .estado
+            .fase()
+            != Fase::Detenido;
+        if algo_suena {
+            self.mandar_siguiente();
+        }
+    }
+
+    /// Le dice al motor cuál va después, sin mirar si algo suena (justo después de
+    /// mandar a tocar una)
+    pub(super) fn mandar_siguiente(&self) {
+        let siguiente = (!self.parar_al_terminar)
+            .then(|| {
+                self.cola
+                    .siguiente(self.repetir)
+            })
+            .flatten();
+        match siguiente {
+            Some(cancion) => self
+                .audio
+                .preparar(&cancion.origen),
+            None => self
+                .audio
+                .olvidar_siguiente(),
+        }
+    }
+
+    /// La canción terminó sola (sin una encolada detrás): suena la que sigue según
+    /// repetir. Si había que parar al terminar, la cola avanza pero queda detenida.
+    pub(super) fn termino_sola(&mut self, cx: &mut Context<Self>) {
+        if self.parar_al_terminar {
+            self.parar_al_terminar = false;
+            log::info!("temporizador: paró al terminar la canción");
+            if self
+                .cola
+                .avanzar(self.repetir)
+            {
+                self.preparar_actual();
+            }
+            cx.notify();
+            return;
+        }
+        if self
+            .cola
+            .avanzar(self.repetir)
+        {
+            self.tocar_actual();
+            cx.notify();
+        }
+    }
+
+    // ---- Guardar ----
+
+    pub(super) fn guardar_ajustes(&self) {
+        Ajustes {
+            repetir: self.repetir,
+            aleatorio: self.aleatorio,
+            saltar_silencios: self
+                .audio
+                .estado
+                .saltar_silencios(),
+        }
+        .guardar();
+    }
+}

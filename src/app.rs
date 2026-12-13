@@ -15,12 +15,13 @@ use gpui::{
     WindowHandle, WindowOptions, div, point, prelude::*, px, size,
 };
 
+use crate::ajustes::Ajustes;
 use crate::artista::{self, Artista};
 use crate::audio::{Audio, Fase};
 use crate::biblioteca::{self, Biblioteca, Destino, Tarjeta};
 use crate::cache;
 use crate::cancion::Cancion;
-use crate::cola::Cola;
+use crate::cola::{Cola, Repetir};
 use crate::enlace::{self, Enlace};
 use crate::entrar;
 use crate::fondo::Paleta;
@@ -42,6 +43,7 @@ use crate::vistas::{
 
 mod explorar;
 mod playlists;
+mod reproduccion;
 
 pub use explorar::{EstadoAnimo, EstadoExplorar};
 pub use playlists::{Dialogo, EstadoPlaylist, PlaylistAbierta};
@@ -216,6 +218,14 @@ pub struct Yourust {
     pagina_antes_del_animo: Pagina,
     /// La ventanita abierta encima de todo, si hay una (agregar, nueva, renombrar…)
     pub dialogo: Option<Dialogo>,
+    /// Qué pasa al terminar una canción (ver app/reproduccion.rs)
+    pub repetir: Repetir,
+    /// Si las colas suenan mezcladas
+    pub aleatorio: bool,
+    /// El orden de la cola antes de mezclarla, para volver a él al apagar el aleatorio
+    orden_original: Option<Vec<Cancion>>,
+    /// El temporizador "al terminar esta canción"
+    pub parar_al_terminar: bool,
     /// La caja del nombre en las ventanitas de playlist nueva y renombrar
     pub caja_nombre: Entity<CajaTexto>,
     /// Las letras ya pedidas, por video
@@ -246,6 +256,9 @@ impl Yourust {
             .detach();
 
         let audio = Audio::iniciar();
+        // Lo que se dejó puesto la vez anterior (repetir, aleatorio, saltar silencios)
+        let ajustes = Ajustes::cargar();
+        audio.saltar_silencios(ajustes.saltar_silencios);
         Self::vigilar_audio(&audio, cx);
         Self::mantener_sesion(cx);
 
@@ -293,6 +306,10 @@ impl Yourust {
             playlist: EstadoPlaylist::Nada,
             pagina_antes_de_la_playlist: Pagina::Inicio,
             dialogo: None,
+            repetir: ajustes.repetir,
+            aleatorio: ajustes.aleatorio,
+            orden_original: None,
+            parar_al_terminar: false,
             caja_nombre,
             explorar: EstadoExplorar::Nada,
             todos_los_estrenos: false,
@@ -362,7 +379,7 @@ impl Yourust {
                                 .as_deref()
                                 .unwrap_or("un video")
                         );
-                        app.cola = cola;
+                        app.cambiar_cola(cola);
                         app.aviso = None;
                         app.pedir_portadas(cx);
                         if tocar {
@@ -850,14 +867,14 @@ impl Yourust {
         {
             return;
         }
-        self.cola = Cola {
+        self.cambiar_cola(Cola {
             tipo: Some("Artista".into()),
             titulo: Some(format!("Lo más escuchado de {}", artista.nombre)),
             canciones: artista
                 .canciones
                 .clone(),
             actual: indice,
-        };
+        });
         self.aviso = None;
         self.tocar_actual();
         self.pedir_portadas(cx);
@@ -873,7 +890,7 @@ impl Yourust {
                 return;
             }
             Destino::Cancion(cancion) => {
-                self.cola = Cola::de_una(cancion.clone());
+                self.cambiar_cola(Cola::de_una(cancion.clone()));
                 self.aviso = None;
                 self.tocar_actual();
                 self.pedir_portadas(cx);
@@ -925,12 +942,12 @@ impl Yourust {
                             .canciones
                             .is_empty() =>
                     {
-                        app.cola = Cola {
+                        app.cambiar_cola(Cola {
                             tipo: Some("Playlist".into()),
                             titulo: Some(pagina.titulo),
                             canciones: pagina.canciones,
                             actual: 0,
-                        };
+                        });
                         app.aviso = None;
                         app.tocar_actual();
                         app.pedir_portadas(cx);
@@ -1006,20 +1023,10 @@ impl Yourust {
         if !sigue_siendo_esa || resto.is_empty() {
             return false;
         }
-        let habia_siguiente = self
-            .cola
-            .hay_siguiente();
-        self.cola
-            .canciones
-            .extend(resto);
-        if !habia_siguiente
-            && let Some(siguiente) = self
-                .cola
-                .siguiente()
-        {
-            self.audio
-                .preparar(&siguiente.origen);
-        }
+        self.sumar_al_final(resto);
+        // Si la que suena era la última, ahora hay siguiente: queda preparada (si no
+        // cambió, el motor ya la tiene y no hace nada)
+        self.preparar_siguiente();
         true
     }
 
@@ -1035,14 +1042,14 @@ impl Yourust {
         {
             return;
         }
-        self.cola = Cola {
+        self.cambiar_cola(Cola {
             tipo: Some("Playlist".into()),
             titulo: Some("Canciones que te gustan".into()),
             canciones: cargada
                 .gustadas
                 .clone(),
             actual: indice,
-        };
+        });
         self.aviso = None;
         self.tocar_actual();
         self.pedir_portadas(cx);
@@ -1226,7 +1233,7 @@ impl Yourust {
         else {
             return;
         };
-        self.cola = Cola::de_una(cancion);
+        self.cambiar_cola(Cola::de_una(cancion));
         self.aviso = None;
         self.tocar_actual();
         self.pedir_portadas(cx);
@@ -1265,16 +1272,18 @@ impl Yourust {
                 match resultado {
                     Ok(canciones) => {
                         log::info!("radio de {video_id}: {} canciones", canciones.len());
+                        // Con el aleatorio, la radio también queda en el orden de antes
+                        if let Some(original) = &mut app.orden_original {
+                            original.extend(
+                                canciones
+                                    .iter()
+                                    .cloned(),
+                            );
+                        }
                         app.cola
                             .sumar_radio(canciones);
                         // La siguiente queda preparada para que el cambio sea instantáneo
-                        if let Some(siguiente) = app
-                            .cola
-                            .siguiente()
-                        {
-                            app.audio
-                                .preparar(&siguiente.origen);
-                        }
+                        app.preparar_siguiente();
                         app.pedir_portadas(cx);
                         cx.notify();
                     }
@@ -1608,13 +1617,7 @@ impl Yourust {
             self.audio
                 .reproducir(&cancion.origen);
         }
-        if let Some(siguiente) = self
-            .cola
-            .siguiente()
-        {
-            self.audio
-                .preparar(&siguiente.origen);
-        }
+        self.mandar_siguiente();
     }
 
     /// El motor pasó sola a la siguiente, sin pausa (ya estaba encolada y sonando):
@@ -1622,17 +1625,11 @@ impl Yourust {
     fn avanzo_sin_pausa(&mut self, cx: &mut Context<Self>) {
         if !self
             .cola
-            .avanzar()
+            .avanzar(self.repetir)
         {
             return;
         }
-        if let Some(siguiente) = self
-            .cola
-            .siguiente()
-        {
-            self.audio
-                .preparar(&siguiente.origen);
-        }
+        self.preparar_siguiente();
         self.pedir_portadas(cx);
         cx.notify();
     }
@@ -1648,11 +1645,14 @@ impl Yourust {
         }
     }
 
-    /// Botón siguiente (y lo que pasa cuando una canción termina sola)
+    /// Botón siguiente (lo que pasa cuando una termina sola es `termino_sola`)
     pub fn siguiente(&mut self, cx: &mut Context<Self>) {
         if self
             .cola
-            .avanzar()
+            .avanzar(
+                self.repetir
+                    .al_saltar(),
+            )
         {
             self.tocar_actual();
             cx.notify();
@@ -1777,7 +1777,7 @@ impl Yourust {
                 // Si la vista ya no existe (se cerró la ventana), terminar.
                 let seguir = vista.update(cx, |app, cx| {
                     if termino_una {
-                        app.siguiente(cx);
+                        app.termino_sola(cx);
                     }
                     // Pasó sola a la siguiente sin pausa: la cola solo avanza
                     if encadeno_una {

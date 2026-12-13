@@ -12,6 +12,7 @@ use gpui::{
 
 use crate::app::Yourust;
 use crate::audio::Fase;
+use crate::cola::Repetir;
 use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
@@ -173,7 +174,14 @@ fn controles(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_6()
-                // anterior / -5 / play / +5 / siguiente
+                // aleatorio / anterior / -5 / play / +5 / siguiente / repetir
+                .child(boton_modo(
+                    "aleatorio",
+                    Icono::Aleatorio,
+                    app.aleatorio,
+                    cx,
+                    |app, cx| app.alternar_aleatorio(cx),
+                ))
                 .child(boton("anterior", Icono::Anterior, true, cx, |app, cx| {
                     app.anterior(cx)
                 }))
@@ -184,9 +192,22 @@ fn controles(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                     "siguiente",
                     Icono::Siguiente,
                     app.cola
-                        .hay_siguiente(),
+                        .hay_siguiente(
+                            app.repetir
+                                .al_saltar(),
+                        ),
                     cx,
                     |app, cx| app.siguiente(cx),
+                ))
+                .child(boton_modo(
+                    "repetir",
+                    match app.repetir {
+                        Repetir::Una => Icono::RepetirUna,
+                        _ => Icono::Repetir,
+                    },
+                    app.repetir != Repetir::No,
+                    cx,
+                    |app, cx| app.alternar_repetir(cx),
                 )),
         )
         // Barra de progreso
@@ -230,6 +251,8 @@ fn volumen(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             };
             app.girar_volumen(pasos, cx);
         }))
+        // Opciones (temporizador, silencios…); con el temporizador puesto, cuánto queda
+        .child(boton_opciones(app, cx))
         // Abrir el mini reproductor (una ventanita aparte)
         .child(
             div()
@@ -303,6 +326,71 @@ fn boton(
         })
         .when(!activo, |boton| boton.opacity(0.25))
         .child(icono.dibujar(22.0, tema::texto()))
+}
+
+/// Un botón de modo (aleatorio, repetir): rojo si está prendido, apagado si no
+fn boton_modo(
+    id: &'static str,
+    icono: Icono,
+    prendido: bool,
+    cx: &Context<Yourust>,
+    al_clic: impl Fn(&mut Yourust, &mut Context<Yourust>) + 'static,
+) -> impl IntoElement {
+    let color = if prendido {
+        tema::acento()
+    } else {
+        tema::texto()
+    };
+    div()
+        .id(id)
+        .when(!prendido, |boton| boton.opacity(0.5))
+        .hover(|estilo| estilo.opacity(1.0))
+        .cursor_pointer()
+        .on_click(cx.listener(move |app, _, _, cx| al_clic(app, cx)))
+        .child(icono.dibujar(18.0, color))
+}
+
+/// El botón de opciones. Con un temporizador puesto se ve la luna y cuánto queda.
+fn boton_opciones(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+    let queda = app
+        .audio
+        .estado
+        .dormir_en()
+        .map(|en| {
+            format!(
+                "{} min",
+                en.as_secs()
+                    .div_ceil(60)
+            )
+        })
+        .or_else(|| {
+            app.parar_al_terminar
+                .then(|| "al terminar".to_owned())
+        });
+
+    div()
+        .id("opciones")
+        .mr_3()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .opacity(0.7)
+        .hover(|estilo| estilo.opacity(1.0))
+        .cursor_pointer()
+        .on_click(cx.listener(|app, _, _, cx| app.abrir_opciones(cx)))
+        .child(Icono::Opciones.dibujar(20.0, tema::texto()))
+        .when_some(queda, |boton, queda| {
+            boton
+                .opacity(1.0)
+                .child(Icono::Dormir.dibujar(14.0, tema::acento()))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(tema::acento())
+                        .child(queda),
+                )
+        })
 }
 
 /// Botón -5 / +5: la flecha en círculo con el número de segundos al medio.
