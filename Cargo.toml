@@ -49,6 +49,18 @@ sha1 = "0.10"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 rquickjs = "0.14"
 url = "2"
+# El escritorio, todo por D-Bus (sin GTK): el ícono de la bandeja (StatusNotifierItem
+# propio, con zbus), las notificaciones (notify-rust) y los atajos globales (el portal
+# GlobalShortcuts de ashpd, que funciona en Wayland). Son las mismas versiones que GPUI
+# ya trae, así casi no se compila nada nuevo.
+zbus = "6"
+notify-rust = "4"
+ashpd = { version = "0.14", default-features = false, features = [
+    "async-io",
+    "global_shortcuts",
+] }
+futures-util = "0.3"
+async-channel = "2"
 # Leer las portadas para sacar sus colores (el fondo animado). GPUI ya la usa por dentro.
 image = { version = "0.25", default-features = false, features = [
     "jpeg",

@@ -8715,13 +8715,17 @@ name = "yourust"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ashpd 0.14.3",
+ "async-channel",
  "directories",
  "env_logger",
+ "futures-util",
  "gpui",
  "gpui_platform",
  "image",
  "keyring",
  "log",
+ "notify-rust",
  "rodio",
  "rquickjs",
  "rusty-opus",
@@ -8734,6 +8738,7 @@ dependencies = [
  "ureq",
  "url",
  "wry",
+ "zbus 6.6.0",
 ]
 
 [[package]]

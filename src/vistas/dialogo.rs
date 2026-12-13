@@ -16,7 +16,7 @@ use crate::biblioteca::OpcionPlaylist;
 use crate::cancion::Cancion;
 use crate::ecualizador::{PRESETS, nombre_del_preset};
 use crate::iconos::Icono;
-use crate::tema;
+use crate::tema::{self, Tema};
 use crate::vistas::ecualizador as vista_ecualizador;
 
 /// Ancho de la ventanita
@@ -344,6 +344,8 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                         )),
                 ),
         )
+        // El tema
+        .child(seccion_tema(cx))
         // Velocidad y tono
         .child(seccion_velocidad(app, cx))
         // Crossfade y el botón del ecualizador
@@ -386,6 +388,43 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                 .child(boton_listo(cx)),
         )
         .into_any_element()
+}
+
+/// Los temas, para elegir uno
+fn seccion_tema(cx: &Context<Yourust>) -> impl IntoElement {
+    let actual = tema::tema();
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Tema"),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .children(
+                    Tema::TODOS
+                        .iter()
+                        .enumerate()
+                        .map(|(numero, &opcion)| {
+                            chip(
+                                gpui::ElementId::named_usize("tema", numero),
+                                opcion
+                                    .nombre()
+                                    .to_owned(),
+                                opcion == actual,
+                                cx,
+                                move |app, cx| app.poner_tema(opcion, cx),
+                            )
+                        }),
+                ),
+        )
 }
 
 /// Los segundos de crossfade que se ofrecen (0: apagado)
