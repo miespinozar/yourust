@@ -28,6 +28,17 @@ pub enum Icono {
     /// Me gusta (vacío: todavía no; lleno: ya te gusta)
     MeGusta,
     MeGustaLleno,
+    // Playlists
+    /// Agregar a una playlist
+    AgregarAPlaylist,
+    /// Cambiarle el nombre a una playlist
+    Renombrar,
+    /// Borrar una playlist
+    Borrar,
+    /// Crear (una playlist nueva)
+    Mas,
+    /// De dónde se toma una canción para moverla
+    Arrastrar,
     // Barra lateral
     Inicio,
     Buscar,
@@ -54,6 +65,11 @@ impl Icono {
             Icono::MiniReproductor => "iconos/picture-in-picture-2.svg",
             Icono::MeGusta => "iconos/heart.svg",
             Icono::MeGustaLleno => "iconos/heart-lleno.svg",
+            Icono::AgregarAPlaylist => "iconos/list-plus.svg",
+            Icono::Renombrar => "iconos/pencil.svg",
+            Icono::Borrar => "iconos/trash-2.svg",
+            Icono::Mas => "iconos/plus.svg",
+            Icono::Arrastrar => "iconos/grip-vertical.svg",
             Icono::Inicio => "iconos/house.svg",
             Icono::Buscar => "iconos/search.svg",
             Icono::Explorar => "iconos/compass.svg",
@@ -114,6 +130,26 @@ const ARCHIVOS: &[(&str, &[u8])] = &[
     (
         "iconos/heart-lleno.svg",
         include_bytes!("../assets/iconos/heart-lleno.svg"),
+    ),
+    (
+        "iconos/list-plus.svg",
+        include_bytes!("../assets/iconos/list-plus.svg"),
+    ),
+    (
+        "iconos/pencil.svg",
+        include_bytes!("../assets/iconos/pencil.svg"),
+    ),
+    (
+        "iconos/trash-2.svg",
+        include_bytes!("../assets/iconos/trash-2.svg"),
+    ),
+    (
+        "iconos/plus.svg",
+        include_bytes!("../assets/iconos/plus.svg"),
+    ),
+    (
+        "iconos/grip-vertical.svg",
+        include_bytes!("../assets/iconos/grip-vertical.svg"),
     ),
     (
         "iconos/volume-2.svg",

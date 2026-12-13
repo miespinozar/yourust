@@ -597,6 +597,7 @@ mod pruebas {
             album: None,
             portada: None,
             artista_id: None,
+            entrada: None,
             origen: Origen::YouTube("prueba-letra".into()),
         };
         let letra = buscar_en_lrclib(&cancion)

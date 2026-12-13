@@ -37,8 +37,12 @@ use crate::vistas::caja_texto::{CajaTexto, Enviado};
 use crate::vistas::mini::MiniReproductor;
 use crate::vistas::{
     ahora_suena, artista as vista_artista, barra_lateral, barra_reproductor, barra_titulo,
-    contenido, marco,
+    contenido, dialogo, marco, playlist as vista_playlist,
 };
+
+mod playlists;
+
+pub use playlists::{Dialogo, EstadoPlaylist, PlaylistAbierta};
 
 // ---- Páginas -----------------------------------------------------------------
 
@@ -53,6 +57,8 @@ pub enum Pagina {
     AhoraSuena,
     /// La página de un artista (ver `artista`)
     Artista,
+    /// La página de una playlist (ver app/playlists.rs)
+    Playlist,
 }
 
 impl Pagina {
@@ -71,6 +77,7 @@ impl Pagina {
             Pagina::Biblioteca => "Biblioteca",
             Pagina::AhoraSuena => "Ahora suena",
             Pagina::Artista => "Artista",
+            Pagina::Playlist => "Playlist",
         }
     }
 
@@ -82,6 +89,7 @@ impl Pagina {
             Pagina::Biblioteca => Icono::Biblioteca,
             Pagina::AhoraSuena => Icono::Volumen,
             Pagina::Artista => Icono::Explorar,
+            Pagina::Playlist => Icono::Biblioteca,
         }
     }
 }
@@ -188,6 +196,14 @@ pub struct Yourust {
     artistas_anteriores: Vec<String>,
     /// Dónde se estaba antes de abrir el primer artista
     pagina_antes_del_artista: Pagina,
+    /// La página de playlist que se ve (ver app/playlists.rs)
+    pub playlist: EstadoPlaylist,
+    /// Dónde se estaba antes de abrir la playlist (para "← Volver")
+    pagina_antes_de_la_playlist: Pagina,
+    /// La ventanita abierta encima de todo, si hay una (agregar, nueva, renombrar…)
+    pub dialogo: Option<Dialogo>,
+    /// La caja del nombre en las ventanitas de playlist nueva y renombrar
+    pub caja_nombre: Entity<CajaTexto>,
     /// Las letras ya pedidas, por video
     pub letras: HashMap<String, EstadoLetra>,
     /// El scroll de la letra en "Ahora suena", y la línea que se dejó al centro
@@ -236,6 +252,13 @@ impl Yourust {
         })
         .detach();
 
+        // La caja del nombre de una playlist: Enter es como apretar "Crear" o "Guardar"
+        let caja_nombre = cx.new(|cx| CajaTexto::new("Nombre de la playlist", cx));
+        cx.subscribe(&caja_nombre, |app, _, _: &Enviado, cx| {
+            app.confirmar_dialogo(cx)
+        })
+        .detach();
+
         let mut app = Self {
             pagina: Pagina::Inicio,
             audio,
@@ -253,6 +276,10 @@ impl Yourust {
             artistas: HashMap::new(),
             artistas_anteriores: Vec::new(),
             pagina_antes_del_artista: Pagina::Inicio,
+            playlist: EstadoPlaylist::Nada,
+            pagina_antes_de_la_playlist: Pagina::Inicio,
+            dialogo: None,
+            caja_nombre,
             letras: HashMap::new(),
             scroll_letra: ScrollHandle::new(),
             linea_centrada: None,
@@ -589,6 +616,7 @@ impl Yourust {
                         sesion::salir();
                         app.cuenta = EstadoCuenta::SesionCerrada;
                         app.biblioteca = EstadoBiblioteca::Nada;
+                        app.cerrar_playlists();
                         cx.notify();
                     }
                 });
@@ -607,6 +635,7 @@ impl Yourust {
         self.cuenta = EstadoCuenta::SinSesion;
         // La biblioteca era de esa cuenta: se vacía
         self.biblioteca = EstadoBiblioteca::Nada;
+        self.cerrar_playlists();
         cx.notify();
     }
 
@@ -847,7 +876,11 @@ impl Yourust {
                 self.cargar_enlace(enlace, true, cx);
                 self.pagina = Pagina::Inicio;
             }
-            Destino::Playlist(id) => self.abrir_playlist(id, cx),
+            Destino::Playlist(id) => {
+                let id = id.clone();
+                self.abrir_pagina_playlist(&id, cx);
+                return;
+            }
         }
         cx.notify();
     }
@@ -920,40 +953,53 @@ impl Yourust {
         cx.spawn(async move |vista, cx| {
             let resto = tarea.await;
             let _ = vista.update(cx, |app, cx| {
-                let sigue_siendo_esa = app
-                    .cola
-                    .titulo
-                    == titulo
-                    && app
-                        .cola
-                        .canciones
-                        .first()
-                        == primera.as_ref();
-                if !sigue_siendo_esa || resto.is_empty() {
-                    return;
+                if app.sumar_a_la_cola(titulo.as_deref(), primera.as_ref(), resto) {
+                    log::info!("playlist: llegó el resto a la cola");
+                    app.pedir_portadas(cx);
+                    cx.notify();
                 }
-                log::info!("playlist: {} canciones más", resto.len());
-                let habia_siguiente = app
-                    .cola
-                    .hay_siguiente();
-                app.cola
-                    .canciones
-                    .extend(resto);
-                // Si la que suena era la última de la primera página, ahora hay siguiente:
-                // queda preparada
-                if !habia_siguiente
-                    && let Some(siguiente) = app
-                        .cola
-                        .siguiente()
-                {
-                    app.audio
-                        .preparar(&siguiente.origen);
-                }
-                app.pedir_portadas(cx);
-                cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Agrega el resto de una playlist al final de la cola, si la cola sigue siendo esa
+    /// (la reconoce por su título y su primera canción). Si la que suena era la última,
+    /// ahora hay siguiente: queda preparada. Devuelve si se agregó.
+    fn sumar_a_la_cola(
+        &mut self,
+        titulo: Option<&str>,
+        primera: Option<&Cancion>,
+        resto: Vec<Cancion>,
+    ) -> bool {
+        let sigue_siendo_esa = self
+            .cola
+            .titulo
+            .as_deref()
+            == titulo
+            && self
+                .cola
+                .canciones
+                .first()
+                == primera;
+        if !sigue_siendo_esa || resto.is_empty() {
+            return false;
+        }
+        let habia_siguiente = self
+            .cola
+            .hay_siguiente();
+        self.cola
+            .canciones
+            .extend(resto);
+        if !habia_siguiente
+            && let Some(siguiente) = self
+                .cola
+                .siguiente()
+        {
+            self.audio
+                .preparar(&siguiente.origen);
+        }
+        true
     }
 
     /// Clic en una de las canciones que te gustan: suenan todas, desde esa
@@ -1348,6 +1394,19 @@ impl Yourust {
                     .as_ref()?;
                 Some(portadas::de_url(&tarjeta.clave(), url))
             }));
+        }
+
+        // La playlist abierta: su portada (por su ID) y sus canciones
+        if let EstadoPlaylist::Lista(abierta) = &self.playlist {
+            if let Some(url) = &abierta.portada {
+                pedidos.push(portadas::de_url(&abierta.id, url));
+            }
+            pedidos.extend(
+                abierta
+                    .canciones
+                    .iter()
+                    .filter_map(portadas::de_cancion),
+            );
         }
 
         for (clave, url) in pedidos {
@@ -1775,13 +1834,22 @@ impl Render for Yourust {
                     .when(self.pagina == Pagina::Artista, |cuerpo| {
                         cuerpo.child(vista_artista::dibujar(self, cx))
                     })
+                    // Y la de una playlist
+                    .when(self.pagina == Pagina::Playlist, |cuerpo| {
+                        cuerpo.child(vista_playlist::dibujar(self, cx))
+                    })
                     .when(
-                        self.pagina != Pagina::AhoraSuena && self.pagina != Pagina::Artista,
+                        self.pagina != Pagina::AhoraSuena
+                            && self.pagina != Pagina::Artista
+                            && self.pagina != Pagina::Playlist,
                         |cuerpo| cuerpo.child(contenido::dibujar(self, cx)),
                     ),
             )
             // Reproductor
-            .child(barra_reproductor::dibujar(self, cx));
+            .child(barra_reproductor::dibujar(self, cx))
+            // La ventanita de las playlists, encima de todo (si hay una abierta)
+            .relative()
+            .children(dialogo::dibujar(self, cx));
 
         // Esquinas, sombra y bordes para cambiar el tamaño
         marco::envolver(window, app)

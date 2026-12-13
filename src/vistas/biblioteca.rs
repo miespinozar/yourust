@@ -7,10 +7,11 @@ use gpui::{Context, ElementId, FontWeight, IntoElement, SharedString, div, prelu
 use crate::app::{EstadoBiblioteca, EstadoCuenta, Yourust};
 use crate::biblioteca::{Estante, Tarjeta};
 use crate::cancion::Cancion;
+use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::barra_reproductor::formatear_tiempo;
-use crate::vistas::me_gusta;
 use crate::vistas::portada;
+use crate::vistas::{agregar, me_gusta};
 
 /// Tamaño de las tarjetas (como las de la búsqueda)
 const TARJETA: f32 = 160.0;
@@ -41,6 +42,8 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     };
 
     contenido
+        // Crear una playlist (se abre la ventanita del nombre)
+        .child(boton_nueva_playlist(cx))
         .when(
             !cargada
                 .playlists
@@ -70,6 +73,32 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             },
         )
         .child(seccion_gustadas(app, &cargada.gustadas, cx))
+}
+
+/// "+ Nueva playlist", arriba de todo
+fn boton_nueva_playlist(cx: &Context<Yourust>) -> impl IntoElement {
+    div()
+        .flex()
+        .child(
+            div()
+                .id("nueva-playlist")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_4()
+                .py_2()
+                .rounded_full()
+                .border_1()
+                .border_color(tema::borde())
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .hover(|estilo| estilo.bg(tema::superficie_hover()))
+                .cursor_pointer()
+                .on_click(cx.listener(|app, _, window, cx| app.abrir_nueva(None, window, cx)))
+                .child(Icono::Mas.dibujar(16.0, tema::texto()))
+                .child("Nueva playlist"),
+        )
 }
 
 /// "Canciones que te gustan": una fila por canción
@@ -155,6 +184,13 @@ fn fila_gustada(
         .children(me_gusta::boton(
             app,
             ("me-gusta-gustada", indice),
+            cancion,
+            16.0,
+            cx,
+        ))
+        .children(agregar::boton(
+            app,
+            ("agregar-gustada", indice),
             cancion,
             16.0,
             cx,

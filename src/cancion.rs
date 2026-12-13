@@ -27,6 +27,10 @@ pub struct Cancion {
     /// abre los dos como la página del artista.
     pub artista_id: Option<String>,
     pub origen: Origen,
+    /// Su lugar en una playlist (el `setVideoId` de YouTube), si vino de una.
+    /// Es lo que se necesita para sacarla o moverla de ahí (una misma canción puede
+    /// estar dos veces en una playlist, y cada vez tiene su propio lugar).
+    pub entrada: Option<String>,
 }
 
 impl Cancion {
@@ -48,6 +52,7 @@ impl Cancion {
             album: None,
             portada: None,
             artista_id: None,
+            entrada: None,
             origen: Origen::Url(
                 "https://upload.wikimedia.org/wikipedia/commons/b/b7/Gymnopedie_No._1..ogg".into(),
             ),

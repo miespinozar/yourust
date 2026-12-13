@@ -527,22 +527,33 @@ pub(crate) fn browse_music(sesion: &Sesion, cuerpo: Value) -> anyhow::Result<Val
 /// Si YouTube responde con un `status` que no es de éxito, el cambio no se hizo
 /// (como en ytm-rs).
 pub(crate) fn cambiar_music(sesion: &Sesion, ruta: &str, cuerpo: Value) -> anyhow::Result<Value> {
-    let respuesta = pedir_firmado(
-        sesion,
-        "https://music.youtube.com",
-        ruta,
-        &WEB_REMIX,
-        cuerpo,
-    )?;
+    let respuesta = pedir_music(sesion, ruta, cuerpo)?;
     if !cambio_aceptado(&respuesta) {
         anyhow::bail!("YouTube Music no aceptó el cambio");
     }
     Ok(respuesta)
 }
 
+/// Cualquier pedido a YouTube Music como la cuenta, sin revisar la respuesta
+pub(crate) fn pedir_music(sesion: &Sesion, ruta: &str, cuerpo: Value) -> anyhow::Result<Value> {
+    pedir_firmado(
+        sesion,
+        "https://music.youtube.com",
+        ruta,
+        &WEB_REMIX,
+        cuerpo,
+    )
+}
+
+/// Un pedido a youtube.com (no Music) como la cuenta. Algunas cosas solo las
+/// responde bien youtube.com, como en qué playlists ya está una canción.
+pub(crate) fn pedir_youtube(sesion: &Sesion, ruta: &str, cuerpo: Value) -> anyhow::Result<Value> {
+    pedir_firmado(sesion, "https://www.youtube.com", ruta, &WEB, cuerpo)
+}
+
 /// Si la respuesta a un cambio dice que se hizo. Muchas no traen `status` (me gusta):
 /// esas cuentan como hechas, porque un error de verdad llega como error HTTP.
-fn cambio_aceptado(respuesta: &Value) -> bool {
+pub(crate) fn cambio_aceptado(respuesta: &Value) -> bool {
     respuesta["status"]
         .as_str()
         .is_none_or(|estado| estado.contains("SUCCEEDED"))

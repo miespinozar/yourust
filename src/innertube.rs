@@ -190,6 +190,7 @@ fn leer_lista(respuesta: &Value) -> Option<Lista> {
                 album: None,
                 portada: None,
                 artista_id: id_de_artista(&video["shortBylineText"]),
+                entrada: None,
                 origen: Origen::YouTube(
                     video["videoId"]
                         .as_str()?
@@ -256,6 +257,7 @@ fn cancion_de_detalles(video_id: &str, detalles: &Value) -> Cancion {
             .as_str()
             .map(str::to_owned),
         origen: Origen::YouTube(video_id.to_owned()),
+        entrada: None,
     }
 }
 
@@ -489,6 +491,7 @@ fn leer_cancion(fila: &Value) -> Option<Cancion> {
             &fila["flexColumns"][1]["musicResponsiveListItemFlexColumnRenderer"]["text"],
         ),
         origen: Origen::YouTube(video_id.to_owned()),
+        entrada: None,
     })
 }
 
@@ -629,6 +632,7 @@ fn cancion_de_panel(video: &Value) -> Option<Cancion> {
         album: (partes.len() >= 3).then(|| partes[1].clone()),
         portada,
         artista_id: id_de_artista(&video["longBylineText"]),
+        entrada: None,
         origen: Origen::YouTube(video_id.to_owned()),
     })
 }
