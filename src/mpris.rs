@@ -18,7 +18,7 @@
 // que le dimos; por eso se actualiza cada segundo mientras suena. ytm-rs usa una copia
 // modificada de souvlaki que avisa los cambios al momento (y dice el ícono de la app).
 
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use souvlaki::{
@@ -36,7 +36,7 @@ const SALTO: Duration = Duration::from_secs(10);
 const CADA_CUANTO_LA_POSICION: Duration = Duration::from_secs(1);
 
 /// Lo que el sistema le pide a la app (lo que necesita la cola o la ventana)
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pedido {
     Siguiente,
     Anterior,
@@ -45,6 +45,10 @@ pub enum Pedido {
     /// Traer la ventana al frente
     Mostrar,
     Salir,
+    /// Desde la bandeja o un atajo global (las teclas multimedia van directo al motor)
+    PlayPausa,
+    SubirVolumen,
+    BajarVolumen,
 }
 
 pub struct Mpris {
@@ -58,7 +62,7 @@ pub struct Mpris {
 impl Mpris {
     /// Se registra en el sistema. `None` si no se pudo (sin D-Bus, por ejemplo):
     /// la app sigue igual, solo sin teclas multimedia.
-    pub fn iniciar(audio: Audio) -> Option<(Self, Receiver<Pedido>)> {
+    pub fn iniciar(audio: Audio, pedidos: Sender<Pedido>) -> Option<Self> {
         let configuracion = PlatformConfig {
             display_name: "yourust",
             // Queda como org.mpris.MediaPlayer2.yourust
@@ -73,7 +77,6 @@ impl Mpris {
             }
         };
 
-        let (pedidos, recibidos) = channel();
         if let Err(error) = controles.attach(move |evento| atender(&audio, &pedidos, evento)) {
             log::warn!("sin teclas multimedia: {error:?}");
             return None;
@@ -86,7 +89,7 @@ impl Mpris {
             ultima_fase: None,
             ultima_posicion: None,
         };
-        Some((mpris, recibidos))
+        Some(mpris)
     }
 
     /// Le cuenta al sistema qué suena y en qué va. Se llama seguido (cada 200 ms):

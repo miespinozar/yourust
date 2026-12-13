@@ -1,5 +1,6 @@
 // Las preferencias que se recuerdan al volver a abrir la app: repetir, aleatorio,
-// saltar el silencio del final, la velocidad y el tono, el crossfade y el ecualizador. Van en ~/.config/yourust/ajustes.json.
+// saltar el silencio del final, la velocidad y el tono, el crossfade, el ecualizador y
+// el tema. Van en ~/.config/yourust/ajustes.json.
 //
 // Como en la caché, un archivo que no se entiende (o al que le falta algo) no rompe
 // nada: lo que no se pudo leer queda como viene de fábrica.
@@ -9,6 +10,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::cola::Repetir;
+use crate::tema::Tema;
 
 /// Dónde se guardan (para probar sin tocar los de verdad: `YOURUST_AJUSTES=<archivo>`)
 fn archivo() -> Option<PathBuf> {
@@ -35,6 +37,7 @@ pub struct Ajustes {
     pub crossfade_s: u32,
     /// Las barras del ecualizador, en dB
     pub ecualizador: [f32; 10],
+    pub tema: Tema,
 }
 
 impl Default for Ajustes {
@@ -48,6 +51,7 @@ impl Default for Ajustes {
             semitonos: 0,
             crossfade_s: 0,
             ecualizador: [0.0; 10],
+            tema: Tema::Oscuro,
         }
     }
 }
@@ -109,6 +113,9 @@ impl Ajustes {
                 .as_u64()
                 .map_or(de_fabrica.crossfade_s, |segundos| segundos.min(12) as u32),
             ecualizador: leer_ecualizador(&valor["ecualizador"]).unwrap_or(de_fabrica.ecualizador),
+            tema: valor["tema"]
+                .as_str()
+                .map_or(de_fabrica.tema, Tema::desde_clave),
         }
     }
 
@@ -127,6 +134,7 @@ impl Ajustes {
             "semitonos": self.semitonos,
             "crossfade_s": self.crossfade_s,
             "ecualizador": self.ecualizador,
+            "tema": self.tema.clave(),
         })
     }
 }
@@ -166,6 +174,7 @@ mod pruebas {
             ecualizador: [
                 1.0, 2.0, 3.0, 0.0, -1.5, 0.0, 0.0, 4.0, 5.0, 6.0,
             ],
+            tema: Tema::Teto,
         };
         assert_eq!(Ajustes::leer(&ajustes.escribir()), ajustes);
     }

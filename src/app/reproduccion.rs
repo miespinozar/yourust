@@ -19,6 +19,7 @@ use crate::azar::Azar;
 use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::ecualizador::MAX_DB;
+use crate::tema::{self, Tema};
 
 use super::{Dialogo, Yourust};
 
@@ -222,8 +223,16 @@ impl Yourust {
                 .estado
                 .ecualizador
                 .barras(),
+            tema: tema::tema(),
         }
         .guardar();
+    }
+
+    /// Cambia el tema de la app (y del mini reproductor, que también se redibuja)
+    pub fn poner_tema(&mut self, nuevo: Tema, cx: &mut Context<Self>) {
+        tema::poner_tema(nuevo);
+        self.guardar_ajustes();
+        cx.refresh_windows();
     }
 
     // ---- Crossfade y ecualizador ----

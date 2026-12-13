@@ -4,8 +4,10 @@
 mod ajustes;
 mod app;
 mod artista;
+mod atajos;
 mod audio;
 mod azar;
+mod bandeja;
 mod biblioteca;
 mod cache;
 mod cancion;
@@ -21,6 +23,7 @@ mod karaoke;
 mod letras;
 mod limitador;
 mod mpris;
+mod notificaciones;
 mod opus;
 mod portadas;
 mod premium;

@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -17,7 +17,9 @@ use gpui::{
 
 use crate::ajustes::Ajustes;
 use crate::artista::{self, Artista};
+use crate::atajos;
 use crate::audio::{Audio, Fase};
+use crate::bandeja::{Bandeja, Cambio};
 use crate::biblioteca::{self, Biblioteca, Destino, Tarjeta};
 use crate::cache;
 use crate::cancion::Cancion;
@@ -29,6 +31,7 @@ use crate::iconos::Icono;
 use crate::innertube::{self, Album, Resultados};
 use crate::letras::{self, Letra};
 use crate::mpris::{Mpris, Pedido};
+use crate::notificaciones;
 use crate::portadas::{self, Portadas};
 use crate::sesion::{self, Cuenta};
 use crate::solver;
@@ -193,6 +196,13 @@ pub struct Yourust {
     mpris: Option<Mpris>,
     /// Lo que pide el sistema y necesita la cola o la ventana (siguiente, anterior…)
     pedidos_del_sistema: Option<Receiver<Pedido>>,
+    /// El ícono de la bandeja (ver bandeja.rs)
+    bandeja: Bandeja,
+    /// Si la ventana está al frente
+    ventana_al_frente: bool,
+    /// Lo último que se le contó a la bandeja: la canción (por título y artista) y si
+    /// sonaba, para contar solo lo que cambia
+    contado_a_la_bandeja: (Option<String>, Option<bool>),
     pub busqueda: Busqueda,
     /// La cuenta de YouTube (ver sesion.rs)
     pub cuenta: EstadoCuenta,
@@ -267,6 +277,7 @@ impl Yourust {
         audio.saltar_silencios(ajustes.saltar_silencios);
         audio.velocidad(ajustes.velocidad, ajustes.mantener_tono, ajustes.semitonos);
         audio.crossfade(ajustes.crossfade_s);
+        tema::poner_tema(ajustes.tema);
         audio
             .estado
             .ecualizador
@@ -274,11 +285,20 @@ impl Yourust {
         Self::vigilar_audio(&audio, cx);
         Self::mantener_sesion(cx);
 
+        // Lo que pide el sistema (teclas multimedia, la bandeja, los atajos globales)
+        // llega todo por el mismo canal
+        let (pedidos, pedidos_del_sistema) = channel();
         // Teclas multimedia y el reproductor del panel (MPRIS)
-        let (mpris, pedidos_del_sistema) = match Mpris::iniciar(audio.clone()) {
-            Some((mpris, pedidos)) => (Some(mpris), Some(pedidos)),
-            None => (None, None),
-        };
+        let mpris = Mpris::iniciar(audio.clone(), pedidos.clone());
+        // El ícono en la bandeja y los atajos de teclado globales
+        let bandeja = Bandeja::iniciar(pedidos.clone());
+        atajos::iniciar(pedidos);
+        let pedidos_del_sistema = Some(pedidos_del_sistema);
+        // Si la ventana está al frente (las notificaciones son para cuando no)
+        cx.observe_window_activation(window, |app, window, _| {
+            app.ventana_al_frente = window.is_window_active();
+        })
+        .detach();
 
         // La caja de la búsqueda: al apretar Enter, busca lo que tenga
         let caja =
@@ -307,6 +327,9 @@ impl Yourust {
             caja,
             mpris,
             pedidos_del_sistema,
+            bandeja,
+            ventana_al_frente: true,
+            contado_a_la_bandeja: (None, None),
             busqueda: Busqueda::Nada,
             cuenta: EstadoCuenta::SinSesion,
             biblioteca: EstadoBiblioteca::Nada,
@@ -1861,6 +1884,9 @@ impl Yourust {
                 Pedido::Tocar => self.tocar_actual(),
                 Pedido::Mostrar => cx.activate(true),
                 Pedido::Salir => cx.quit(),
+                Pedido::PlayPausa => self.play_pausa(cx),
+                Pedido::SubirVolumen => self.girar_volumen(1.0, cx),
+                Pedido::BajarVolumen => self.girar_volumen(-1.0, cx),
             }
         }
         hubo
@@ -1868,17 +1894,65 @@ impl Yourust {
 
     /// Le cuenta al sistema qué suena (solo manda lo que cambió)
     fn contarle_al_sistema(&mut self) {
-        let Some(mpris) = self
-            .mpris
-            .as_mut()
-        else {
-            return;
-        };
         let cancion = self
             .cola
             .actual();
         let portada = cancion.and_then(portadas::para_el_sistema);
-        mpris.actualizar(cancion, portada, &self.audio);
+        if let Some(mpris) = self
+            .mpris
+            .as_mut()
+        {
+            mpris.actualizar(cancion, portada.clone(), &self.audio);
+        }
+
+        // La bandeja y, si la ventana no está al frente, una notificación
+        let fase = self
+            .audio
+            .estado
+            .fase();
+        let sonando = fase == Fase::Sonando;
+        let clave = cancion.map(|cancion| format!("{}\u{0}{}", cancion.titulo, cancion.artista));
+        let (cancion_contada, sonando_contado) = self
+            .contado_a_la_bandeja
+            .clone();
+        if clave.is_some() && clave != cancion_contada && sonando {
+            if let Some(cancion) = cancion {
+                self.bandeja
+                    .contar(Cambio::Cancion {
+                        titulo: cancion
+                            .titulo
+                            .clone(),
+                        artista: cancion
+                            .artista
+                            .clone(),
+                    });
+                if !self.ventana_al_frente {
+                    // Solo un archivo local sirve de ícono: una URL de internet, no
+                    let archivo = portada.and_then(|portada| {
+                        portada
+                            .strip_prefix("file://")
+                            .map(str::to_owned)
+                    });
+                    notificaciones::sonando(
+                        cancion
+                            .titulo
+                            .clone(),
+                        cancion
+                            .artista
+                            .clone(),
+                        archivo,
+                    );
+                }
+            }
+            self.contado_a_la_bandeja
+                .0 = clave;
+        }
+        if sonando_contado != Some(sonando) {
+            self.bandeja
+                .contar(Cambio::Sonando(sonando));
+            self.contado_a_la_bandeja
+                .1 = Some(sonando);
+        }
     }
 }
 
