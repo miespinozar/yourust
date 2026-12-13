@@ -9,6 +9,7 @@ use crate::biblioteca::{Estante, Tarjeta};
 use crate::cancion::Cancion;
 use crate::tema;
 use crate::vistas::barra_reproductor::formatear_tiempo;
+use crate::vistas::me_gusta;
 use crate::vistas::portada;
 
 /// Tamaño de las tarjetas (como las de la búsqueda)
@@ -150,6 +151,14 @@ fn fila_gustada(
                         .child(detalle),
                 ),
         )
+        // Me gusta
+        .children(me_gusta::boton(
+            app,
+            ("me-gusta-gustada", indice),
+            cancion,
+            16.0,
+            cx,
+        ))
         // Duración
         .child(
             div()

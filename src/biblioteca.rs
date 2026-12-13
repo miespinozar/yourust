@@ -291,6 +291,20 @@ fn seguir_paginas<T>(
     todo
 }
 
+// ---- Cambiar la biblioteca -----------------------------------------------------
+
+/// Le pone o le quita el me gusta a una canción (como ytm-rs: `like/like` o
+/// `like/removelike`). Usa internet: en segundo plano.
+pub fn me_gusta(sesion: &Sesion, video_id: &str, gusta: bool) -> anyhow::Result<()> {
+    let ruta = if gusta {
+        "like/like"
+    } else {
+        "like/removelike"
+    };
+    sesion::cambiar_music(sesion, ruta, json!({ "target": { "videoId": video_id } }))?;
+    Ok(())
+}
+
 // ---- Leer las respuestas -------------------------------------------------------
 
 /// Las secciones de una página de una columna (inicio, biblioteca)

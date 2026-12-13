@@ -25,6 +25,9 @@ pub enum Icono {
     Volumen,
     /// Abrir el mini reproductor
     MiniReproductor,
+    /// Me gusta (vacío: todavía no; lleno: ya te gusta)
+    MeGusta,
+    MeGustaLleno,
     // Barra lateral
     Inicio,
     Buscar,
@@ -49,6 +52,8 @@ impl Icono {
             Icono::Avanzar => "iconos/rotate-cw.svg",
             Icono::Volumen => "iconos/volume-2.svg",
             Icono::MiniReproductor => "iconos/picture-in-picture-2.svg",
+            Icono::MeGusta => "iconos/heart.svg",
+            Icono::MeGustaLleno => "iconos/heart-lleno.svg",
             Icono::Inicio => "iconos/house.svg",
             Icono::Buscar => "iconos/search.svg",
             Icono::Explorar => "iconos/compass.svg",
@@ -101,6 +106,14 @@ const ARCHIVOS: &[(&str, &[u8])] = &[
     (
         "iconos/picture-in-picture-2.svg",
         include_bytes!("../assets/iconos/picture-in-picture-2.svg"),
+    ),
+    (
+        "iconos/heart.svg",
+        include_bytes!("../assets/iconos/heart.svg"),
+    ),
+    (
+        "iconos/heart-lleno.svg",
+        include_bytes!("../assets/iconos/heart-lleno.svg"),
     ),
     (
         "iconos/volume-2.svg",

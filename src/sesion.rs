@@ -523,6 +523,31 @@ pub(crate) fn browse_music(sesion: &Sesion, cuerpo: Value) -> anyhow::Result<Val
     )
 }
 
+/// Un cambio en la cuenta (me gusta, editar una playlist…), como la web de YouTube Music.
+/// Si YouTube responde con un `status` que no es de éxito, el cambio no se hizo
+/// (como en ytm-rs).
+pub(crate) fn cambiar_music(sesion: &Sesion, ruta: &str, cuerpo: Value) -> anyhow::Result<Value> {
+    let respuesta = pedir_firmado(
+        sesion,
+        "https://music.youtube.com",
+        ruta,
+        &WEB_REMIX,
+        cuerpo,
+    )?;
+    if !cambio_aceptado(&respuesta) {
+        anyhow::bail!("YouTube Music no aceptó el cambio");
+    }
+    Ok(respuesta)
+}
+
+/// Si la respuesta a un cambio dice que se hizo. Muchas no traen `status` (me gusta):
+/// esas cuentan como hechas, porque un error de verdad llega como error HTTP.
+fn cambio_aceptado(respuesta: &Value) -> bool {
+    respuesta["status"]
+        .as_str()
+        .is_none_or(|estado| estado.contains("SUCCEEDED"))
+}
+
 // ---- La cuenta -----------------------------------------------------------------
 
 /// El nombre de la cuenta y si tiene Premium. Usa internet: en segundo plano.
@@ -710,6 +735,13 @@ mod pruebas {
         } } } } });
         assert!(portada_dice_premium(&con));
         assert!(!portada_dice_premium(&sin));
+    }
+
+    #[test]
+    fn un_cambio_sin_status_o_con_exito_se_hizo() {
+        assert!(cambio_aceptado(&json!({})));
+        assert!(cambio_aceptado(&json!({ "status": "STATUS_SUCCEEDED" })));
+        assert!(!cambio_aceptado(&json!({ "status": "STATUS_FAILED" })));
     }
 
     #[test]

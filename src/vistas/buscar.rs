@@ -12,6 +12,7 @@ use crate::innertube::Album;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
+use crate::vistas::me_gusta;
 use crate::vistas::portada;
 
 /// Tamaño de la portada de cada canción en la lista
@@ -244,6 +245,14 @@ fn fila_cancion(
                 )
                 .child(detalle),
         )
+        // Me gusta
+        .children(me_gusta::boton(
+            app,
+            ("me-gusta-resultado", indice),
+            cancion,
+            16.0,
+            cx,
+        ))
         // Duración
         .child(
             div()

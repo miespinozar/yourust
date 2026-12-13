@@ -12,7 +12,7 @@ use crate::fondo;
 use crate::letras::Letra;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
-use crate::vistas::portada;
+use crate::vistas::{me_gusta, portada};
 
 /// Tamaño de la portada grande
 const PORTADA: f32 = 320.0;
@@ -55,6 +55,8 @@ fn cancion(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .cola
         .actual();
     let imagen = actual.and_then(|cancion| app.portada_de(cancion));
+    let corazon =
+        actual.and_then(|cancion| me_gusta::boton(app, "me-gusta-ahora-suena", cancion, 24.0, cx));
     let (titulo, artista, artista_id) = actual
         .map(|cancion| {
             (
@@ -90,11 +92,22 @@ fn cancion(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 .child("← Volver"),
         )
         .child(portada::dibujar(imagen, PORTADA))
+        // Título y me gusta
         .child(
             div()
-                .text_2xl()
-                .font_weight(FontWeight::BOLD)
-                .child(titulo),
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_2xl()
+                        .font_weight(FontWeight::BOLD)
+                        .child(titulo),
+                )
+                .children(corazon),
         )
         .child(nombre_de_artista(
             "artista-de-ahora-suena",

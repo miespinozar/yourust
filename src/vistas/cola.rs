@@ -12,6 +12,7 @@ use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
+use crate::vistas::me_gusta;
 use crate::vistas::portada;
 
 /// Tamaño de la portada grande de la cabecera
@@ -51,7 +52,14 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                                 == app
                                     .cola
                                     .actual;
-                            fila(indice, cancion, es_la_actual, es_la_actual && sonando, cx)
+                            fila(
+                                app,
+                                indice,
+                                cancion,
+                                es_la_actual,
+                                es_la_actual && sonando,
+                                cx,
+                            )
                         }),
                 ),
         )
@@ -154,6 +162,7 @@ fn resumen(artista: &str, cola: &Cola) -> String {
 
 /// Una canción: número (o el parlante si suena), título, artista y duración
 fn fila(
+    app: &Yourust,
     indice: usize,
     cancion: &Cancion,
     es_la_actual: bool,
@@ -227,6 +236,14 @@ fn fila(
                     .text_sm(),
                 ),
         )
+        // Me gusta
+        .children(me_gusta::boton(
+            app,
+            ("me-gusta-de-la-cola", indice),
+            cancion,
+            16.0,
+            cx,
+        ))
         // Duración
         .child(
             div()

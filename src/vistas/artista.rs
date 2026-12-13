@@ -14,7 +14,7 @@ use crate::artista::Artista;
 use crate::cancion::Cancion;
 use crate::tema;
 use crate::vistas::biblioteca::seccion_de_tarjetas;
-use crate::vistas::portada;
+use crate::vistas::{me_gusta, portada};
 
 /// Alto del banner de arriba
 const BANNER: f32 = 260.0;
@@ -272,5 +272,12 @@ fn fila(
                         )
                     },
                 ),
-        )
+        ) // Me gusta
+        .children(me_gusta::boton(
+            app,
+            ("me-gusta-del-artista", indice),
+            cancion,
+            16.0,
+            cx,
+        ))
 }
