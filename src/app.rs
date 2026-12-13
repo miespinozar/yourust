@@ -214,6 +214,8 @@ impl Yourust {
                             // Dejar lista la primera, para que al darle play suene altiro
                             app.preparar_actual();
                         }
+                        // Un link de una sola canción sigue con su radio
+                        app.pedir_radio(cx);
                     }
                     Err(error) => {
                         log::error!("no se pudo cargar el link: {error}");
@@ -322,7 +324,59 @@ impl Yourust {
         self.aviso = None;
         self.tocar_actual();
         self.pedir_portadas(cx);
+        // Después de ella, canciones parecidas (llegan en segundo plano)
+        self.pedir_radio(cx);
         cx.notify();
+    }
+
+    /// Si la cola es una canción suelta de YouTube, le pide su radio a YouTube Music y,
+    /// cuando llega, la agrega después de ella (como "Iniciar radio" en YouTube Music).
+    /// La canción no espera: ya está sonando. Si mientras tanto se tocó otra cosa, la
+    /// radio que llega tarde se ignora; si falla, la canción sigue sola.
+    fn pedir_radio(&mut self, cx: &mut Context<Self>) {
+        let Some(video_id) = self
+            .cola
+            .cancion_suelta()
+            .map(str::to_owned)
+        else {
+            return;
+        };
+
+        let tarea = cx.background_spawn({
+            let video_id = video_id.clone();
+            async move { innertube::radio(&video_id).map_err(|error| format!("{error:#}")) }
+        });
+        cx.spawn(async move |vista, cx| {
+            let resultado = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                let sigue_siendo_esa = app
+                    .cola
+                    .cancion_suelta()
+                    == Some(video_id.as_str());
+                if !sigue_siendo_esa {
+                    return;
+                }
+                match resultado {
+                    Ok(canciones) => {
+                        log::info!("radio de {video_id}: {} canciones", canciones.len());
+                        app.cola
+                            .sumar_radio(canciones);
+                        // La siguiente queda preparada para que el cambio sea instantáneo
+                        if let Some(siguiente) = app
+                            .cola
+                            .siguiente()
+                        {
+                            app.audio
+                                .preparar(&siguiente.origen);
+                        }
+                        app.pedir_portadas(cx);
+                        cx.notify();
+                    }
+                    Err(error) => log::warn!("no se pudo traer la radio de {video_id}: {error}"),
+                }
+            });
+        })
+        .detach();
     }
 
     /// Clic en un álbum de los resultados: se carga en la cola, suena y se va a Inicio

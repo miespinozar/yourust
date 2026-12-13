@@ -62,6 +62,37 @@ impl Cola {
             .get(self.actual)
     }
 
+    /// Si la cola es una sola canción de YouTube, suelta (no un álbum ni una radio):
+    /// su video. Es la que puede seguir con su radio.
+    pub fn cancion_suelta(&self) -> Option<&str> {
+        if self
+            .canciones
+            .len()
+            != 1
+            || self
+                .titulo
+                .is_some()
+        {
+            return None;
+        }
+        self.canciones[0].video_id()
+    }
+
+    /// Agrega la radio después de la canción suelta, y la cola pasa a llamarse
+    /// "Radio de «canción»"
+    pub fn sumar_radio(&mut self, canciones: Vec<Cancion>) {
+        let Some(primera) = self
+            .canciones
+            .first()
+        else {
+            return;
+        };
+        self.tipo = Some("Radio".into());
+        self.titulo = Some(format!("Radio de «{}»", primera.titulo));
+        self.canciones
+            .extend(canciones);
+    }
+
     /// La que viene después de la actual, si hay
     pub fn siguiente(&self) -> Option<&Cancion> {
         self.canciones
@@ -200,6 +231,43 @@ mod pruebas {
             cola.siguiente()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn una_cancion_suelta_sigue_con_su_radio() {
+        let mut cola = Cola::de_una(cancion("uno"));
+        assert_eq!(cola.cancion_suelta(), Some("uno"));
+
+        cola.sumar_radio(vec![
+            cancion("dos"),
+            cancion("tres"),
+        ]);
+        assert_eq!(
+            cola.canciones
+                .len(),
+            3
+        );
+        assert_eq!(cola.actual, 0);
+        assert_eq!(
+            cola.tipo
+                .as_deref(),
+            Some("Radio")
+        );
+        assert_eq!(
+            cola.titulo
+                .as_deref(),
+            Some("Radio de «uno»")
+        );
+        // Ya no es suelta: no se le pide otra radio
+        assert_eq!(cola.cancion_suelta(), None);
+    }
+
+    #[test]
+    fn un_album_no_es_una_cancion_suelta() {
+        assert_eq!(cola_de_tres().cancion_suelta(), None);
+        let mut album_de_una = Cola::de_una(cancion("uno"));
+        album_de_una.titulo = Some("Sencillo".into());
+        assert_eq!(album_de_una.cancion_suelta(), None);
     }
 
     #[test]
