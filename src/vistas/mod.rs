@@ -10,4 +10,5 @@ pub mod caja_texto;
 pub mod cola;
 pub mod contenido;
 pub mod marco;
+pub mod mini;
 pub mod portada;

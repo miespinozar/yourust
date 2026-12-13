@@ -9,6 +9,7 @@ mod cancion;
 mod cola;
 mod enlace;
 mod entrar;
+mod fondo;
 mod iconos;
 mod innertube;
 mod letras;

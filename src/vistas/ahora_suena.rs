@@ -3,10 +3,12 @@
 // las demás apagadas, y un clic en una línea salta a ese punto (como el karaoke de
 // ytm-rs, sin la animación palabra por palabra: LRCLib trae tiempos por línea).
 // Se abre con un clic en la portada o el título del reproductor de abajo.
+// Detrás va el fondo animado con los colores de la portada (ver fondo.rs).
 
 use gpui::{Context, FontWeight, IntoElement, ScrollHandle, div, point, prelude::*, px};
 
 use crate::app::{EstadoLetra, Yourust};
+use crate::fondo;
 use crate::letras::Letra;
 use crate::tema;
 use crate::vistas::portada;
@@ -20,16 +22,30 @@ const MARGEN_LETRA: f32 = 220.0;
 
 pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
-        // Ocupa el resto del ancho: portada a la izquierda, letra a la derecha
+        // Ocupa el resto del ancho
         .flex_1()
         .h_full()
         .min_w_0()
-        .flex()
-        .flex_row()
-        .gap_12()
-        .px_12()
-        .child(cancion(app, cx))
-        .child(letra(app, cx))
+        .relative()
+        // Atrás: el fondo animado, que llena todo
+        .child(
+            div()
+                .absolute()
+                .size_full()
+                .child(fondo::dibujar(&app.paleta_actual(), app.segundos())),
+        )
+        // Adelante: portada a la izquierda, letra a la derecha
+        .child(
+            div()
+                .size_full()
+                .relative()
+                .flex()
+                .flex_row()
+                .gap_12()
+                .px_12()
+                .child(cancion(app, cx))
+                .child(letra(app, cx)),
+        )
 }
 
 /// Izquierda: volver, portada grande, título y artista

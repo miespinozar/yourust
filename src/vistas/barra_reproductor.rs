@@ -207,6 +207,17 @@ fn volumen(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             };
             app.girar_volumen(pasos, cx);
         }))
+        // Abrir el mini reproductor (una ventanita aparte)
+        .child(
+            div()
+                .id("abrir-mini")
+                .mr_3()
+                .opacity(0.7)
+                .hover(|estilo| estilo.opacity(1.0))
+                .cursor_pointer()
+                .on_click(cx.listener(|app, _, _, cx| app.abrir_mini(cx)))
+                .child(Icono::MiniReproductor.dibujar(20.0, tema::texto())),
+        )
         .child(Icono::Volumen.dibujar(20.0, tema::texto_suave()))
         .child(
             div()
