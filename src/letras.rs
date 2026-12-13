@@ -1,5 +1,7 @@
 // Letras de las canciones, sincronizadas cuando se puede (karaoke).
 //
+// Palabra por palabra, si Unison la tiene (ver karaoke.rs); si no, por línea de LRCLib.
+//
 // Vienen de LRCLib (lrclib.net), una base de letras abierta que no pide sesión ni token.
 // ytm-rs junta muchas fuentes (Better Lyrics, Unison, la pestaña de YouTube Music…);
 // varias necesitan un token que se saca resolviendo un captcha de Cloudflare en un
@@ -18,6 +20,7 @@ use anyhow::Context as _;
 use serde_json::{Value, json};
 
 use crate::cancion::Cancion;
+use crate::karaoke::{self, Palabra};
 use crate::{cache, red};
 
 const BUSCAR: &str = "https://lrclib.net/api/search";
@@ -29,7 +32,12 @@ const TOLERANCIA: Duration = Duration::from_secs(3);
 const SIN_LETRA_DURA: u64 = 7 * 24 * 3600;
 
 /// Sube cuando cambia lo que se guarda: las viejas cuentan como que no estaban
-const VERSION: u64 = 1;
+/// (la 2 trae las palabras: las de la 1 se vuelven a buscar, por si ahora las hay)
+const VERSION: u64 = 2;
+
+/// Si una línea LRC no dice dónde termina su última palabra (es la última línea),
+/// se la deja durar esto como mucho
+const ULTIMA_PALABRA_DURA: Duration = Duration::from_secs(5);
 
 // ---- La letra ------------------------------------------------------------------
 
@@ -39,6 +47,9 @@ pub struct Linea {
     pub inicio: Option<Duration>,
     /// Vacía en las pausas instrumentales de una letra sincronizada
     pub texto: String,
+    /// Sus palabras con sus tiempos, si la letra viene palabra por palabra
+    /// (vacío si viene por línea)
+    pub palabras: Vec<Palabra>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,13 +104,56 @@ pub fn leer_lrc(texto: &str) -> Letra {
         for inicio in tiempos {
             lineas.push(Linea {
                 inicio: Some(inicio),
+                // Las palabras (si trae `<tiempos>`) se leen abajo, ya en orden
                 texto: resto
                     .trim()
                     .to_owned(),
+                palabras: Vec::new(),
             });
         }
     }
     lineas.sort_by_key(|linea| linea.inicio);
+
+    // LRC mejorado: cada línea termina donde empieza la siguiente
+    let inicios: Vec<Option<Duration>> = lineas
+        .iter()
+        .map(|linea| linea.inicio)
+        .collect();
+    for (numero, linea) in lineas
+        .iter_mut()
+        .enumerate()
+    {
+        let inicio = linea
+            .inicio
+            .unwrap_or_default();
+        let fin = inicios
+            .get(numero + 1)
+            .copied()
+            .flatten()
+            .unwrap_or(inicio + ULTIMA_PALABRA_DURA);
+        let Some(palabras) = karaoke::palabras_de_lrc(&linea.texto, fin) else {
+            continue;
+        };
+        linea.texto = palabras
+            .iter()
+            .map(|palabra| {
+                palabra
+                    .texto
+                    .as_str()
+            })
+            .collect::<String>()
+            .trim()
+            .to_owned();
+        // Un coro repetido con varios tiempos trae las palabras de una sola vez: en
+        // las otras no sirven y la línea queda por línea
+        let son_suyas = palabras[0]
+            .inicio
+            .abs_diff(inicio)
+            < Duration::from_secs(2);
+        if son_suyas {
+            linea.palabras = palabras;
+        }
+    }
     Letra {
         lineas,
         sincronizada: true,
@@ -135,6 +189,7 @@ pub fn leer_texto(texto: &str) -> Letra {
                 texto: renglon
                     .trim()
                     .to_owned(),
+                palabras: Vec::new(),
             })
             .collect(),
         sincronizada: false,
@@ -251,13 +306,45 @@ pub fn buscar(cancion: &Cancion) -> anyhow::Result<Option<Letra>> {
         return Ok(guardada);
     }
 
-    let letra = buscar_en_lrclib(cancion)?;
+    let letra = buscar_en_las_dos(cancion)?;
     cache::guardar_bytes(
         cache::LETRAS,
         &nombre,
         escribir_guardada(letra.as_ref(), cache::ahora()).as_bytes(),
     );
     Ok(letra)
+}
+
+/// Primero Unison (por si la tiene palabra por palabra), después LRCLib. Si Unison la
+/// tiene solo por línea, igual se prefiere la de LRCLib (la búsqueda de LRCLib ya está
+/// afinada para lo que manda YouTube); la de Unison queda si LRCLib no tiene.
+fn buscar_en_las_dos(cancion: &Cancion) -> anyhow::Result<Option<Letra>> {
+    let de_unison = karaoke::buscar_en_unison(cancion).unwrap_or_else(|error| {
+        log::warn!("Unison no respondió: {error:#}");
+        None
+    });
+    if let Some(letra) = &de_unison
+        && letra
+            .lineas
+            .iter()
+            .any(|linea| {
+                !linea
+                    .palabras
+                    .is_empty()
+            })
+    {
+        log::info!("letra de «{}» palabra por palabra (Unison)", cancion.titulo);
+        return Ok(de_unison);
+    }
+    match buscar_en_lrclib(cancion) {
+        Ok(Some(letra)) => Ok(Some(letra)),
+        Ok(None) => Ok(de_unison),
+        Err(error) if de_unison.is_some() => {
+            log::warn!("LRCLib no respondió: {error:#}");
+            Ok(de_unison)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Prueba con el título limpio y sus mitades, primero con el artista y después sin él
@@ -354,6 +441,12 @@ fn escribir_guardada(letra: Option<&Letra>, ahora: u64) -> String {
             "lineas": letra.lineas.iter().map(|linea| json!({
                 "ms": linea.inicio.map(|inicio| inicio.as_millis() as u64),
                 "texto": linea.texto,
+                // [inicio, fin, texto] de cada palabra
+                "palabras": linea.palabras.iter().map(|palabra| json!([
+                    palabra.inicio.as_millis() as u64,
+                    palabra.fin.as_millis() as u64,
+                    palabra.texto,
+                ])).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
         })
     });
@@ -389,6 +482,7 @@ fn leer_guardada(texto: &str, ahora: u64) -> Option<Option<Letra>> {
                 texto: linea["texto"]
                     .as_str()?
                     .to_owned(),
+                palabras: leer_palabras_guardadas(&linea["palabras"])?,
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -396,6 +490,25 @@ fn leer_guardada(texto: &str, ahora: u64) -> Option<Option<Letra>> {
         lineas,
         sincronizada: letra["sincronizada"].as_bool()?,
     }))
+}
+
+/// Las palabras guardadas de una línea (`[inicio, fin, texto]` cada una)
+fn leer_palabras_guardadas(valor: &Value) -> Option<Vec<Palabra>> {
+    let Some(palabras) = valor.as_array() else {
+        return Some(Vec::new());
+    };
+    palabras
+        .iter()
+        .map(|palabra| {
+            Some(Palabra {
+                inicio: Duration::from_millis(palabra[0].as_u64()?),
+                fin: Duration::from_millis(palabra[1].as_u64()?),
+                texto: palabra[2]
+                    .as_str()?
+                    .to_owned(),
+            })
+        })
+        .collect()
 }
 
 // ---- Pruebas -------------------------------------------------------------------
@@ -420,16 +533,19 @@ mod pruebas {
             vec![
                 Linea {
                     inicio: segundos(1.33),
-                    texto: "Is this the real life?".into()
+                    texto: "Is this the real life?".into(),
+                    palabras: Vec::new(),
                 },
                 Linea {
                     inicio: segundos(7.27),
-                    texto: "Caught in a landslide".into()
+                    texto: "Caught in a landslide".into(),
+                    palabras: Vec::new(),
                 },
                 // Una pausa instrumental: línea vacía
                 Linea {
                     inicio: segundos(15.48),
-                    texto: String::new()
+                    texto: String::new(),
+                    palabras: Vec::new(),
                 },
             ]
         );
