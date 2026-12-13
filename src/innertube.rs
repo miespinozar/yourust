@@ -1,6 +1,7 @@
 // InnerTube: la API interna de YouTube, la que usan sus propias apps.
-// Aquí se usa para cuatro cosas: la URL del audio de un video, los datos de un video
-// (título, artista), las canciones de un álbum o playlist, y buscar.
+// Aquí se usa para cinco cosas: la URL del audio de un video, los datos de un video
+// (título, artista), las canciones de un álbum o playlist, buscar, y la radio de
+// una canción.
 //
 // Igual que ytm-rs, se le pregunta a /player haciéndose pasar por el cliente de
 // visionOS (Apple Vision). Hoy ese cliente recibe URLs sin cifrar que no necesitan
@@ -326,26 +327,39 @@ fn pedir_busqueda(
     filtro: &str,
 ) -> anyhow::Result<Value> {
     let cuerpo = json!({
-        "context": {
-            "client": {
-                "clientName": "WEB_REMIX",
-                "clientVersion": VERSION_WEB,
-                "platform": "DESKTOP",
-                "visitorData": visitante,
-                "hl": "es",
-                "gl": "CL",
-            }
-        },
         "query": texto,
         "params": filtro,
     });
+    llamar_web(agente, visitante, "search", cuerpo)
+        .context("YouTube Music no respondió a la búsqueda")
+}
+
+/// Le pregunta algo a YouTube Music como su cliente web (`WEB_REMIX`): a `cuerpo`
+/// se le agrega el "contexto" (quién pregunta) y se manda a `/youtubei/v1/{punto}`
+fn llamar_web(
+    agente: &ureq::Agent,
+    visitante: &str,
+    punto: &str,
+    mut cuerpo: Value,
+) -> anyhow::Result<Value> {
+    cuerpo["context"] = json!({
+        "client": {
+            "clientName": "WEB_REMIX",
+            "clientVersion": VERSION_WEB,
+            "platform": "DESKTOP",
+            "visitorData": visitante,
+            "hl": "es",
+            "gl": "CL",
+        }
+    });
     let respuesta: Value = agente
-        .post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+        .post(&format!(
+            "https://music.youtube.com/youtubei/v1/{punto}?prettyPrint=false"
+        ))
         .header("User-Agent", AGENTE_WEB)
         .header("X-Goog-Visitor-Id", visitante)
         .header("Origin", "https://music.youtube.com")
-        .send_json(&cuerpo)
-        .context("YouTube Music no respondió a la búsqueda")?
+        .send_json(&cuerpo)?
         .body_mut()
         .with_config()
         .limit(10 * 1024 * 1024)
@@ -441,6 +455,121 @@ fn leer_album(fila: &Value) -> Option<Album> {
         lista: lista.to_owned(),
         portada: portada_de_fila(fila),
     })
+}
+
+// ---- Radio ---------------------------------------------------------------------
+
+/// La radio de una canción: canciones parecidas, como el "Iniciar radio" de YouTube
+/// Music. Igual que ytm-rs, se le pide a /next la lista `RDAMVM{video}` con los
+/// mismos parámetros que usa la web. YouTube entrega unas 50; la primera es la misma
+/// canción, que aquí se deja fuera (ya está sonando).
+pub fn radio(video_id: &str) -> anyhow::Result<Vec<Cancion>> {
+    let agente = red::cliente();
+    let visitante = visitante(agente)?;
+    let cuerpo = json!({
+        "videoId": video_id,
+        "playlistId": format!("RDAMVM{video_id}"),
+        "params": "wAEB8gECeAE%3D",
+        "enablePersistentPlaylistPanel": true,
+        "isAudioOnly": true,
+        "tunerSettingValue": "AUTOMIX_SETTING_NORMAL",
+    });
+    let respuesta = llamar_web(agente, visitante.as_str(), "next", cuerpo)
+        .context("YouTube Music no respondió la radio")?;
+
+    let canciones: Vec<Cancion> = leer_radio(&respuesta)
+        .into_iter()
+        .filter(|cancion| cancion.video_id() != Some(video_id))
+        .collect();
+    anyhow::ensure!(!canciones.is_empty(), "la radio llegó vacía");
+    Ok(canciones)
+}
+
+/// Las canciones de la radio. Como ytm-rs, se saltan los videoclips (y aquí también
+/// los episodios de podcast) si hay canciones; si solo hay videos, se dejan todos.
+fn leer_radio(respuesta: &Value) -> Vec<Cancion> {
+    let panel = &respuesta["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]
+        ["watchNextTabbedResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]["musicQueueRenderer"]
+        ["content"]["playlistPanelRenderer"];
+    let elementos: Vec<(Cancion, bool)> = panel["contents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|elemento| {
+            // A veces viene envuelto (cuando YouTube ofrece la versión video y la canción)
+            let envuelto =
+                &elemento["playlistPanelVideoWrapperRenderer"]["primaryRenderer"]["playlistPanelVideoRenderer"];
+            let video = if envuelto.is_null() {
+                &elemento["playlistPanelVideoRenderer"]
+            } else {
+                envuelto
+            };
+            Some((cancion_de_panel(video)?, no_es_cancion(video)))
+        })
+        .collect();
+
+    let hay_canciones = elementos
+        .iter()
+        .any(|(_, no_es)| !no_es);
+    elementos
+        .into_iter()
+        .filter(|(_, no_es)| !hay_canciones || !no_es)
+        .map(|(cancion, _)| cancion)
+        .collect()
+}
+
+/// Una entrada del panel de la radio: título, "artista • álbum • 2024" y duración
+fn cancion_de_panel(video: &Value) -> Option<Cancion> {
+    let video_id = video["videoId"].as_str()?;
+    let partes: Vec<String> = texto(&video["longBylineText"])
+        .map(|detalle| {
+            detalle
+                .split(" • ")
+                .map(|parte| {
+                    parte
+                        .trim()
+                        .to_owned()
+                })
+                .filter(|parte| !parte.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    // Solo la carátula cuadrada sirve de portada; la miniatura de un video no
+    // (para esa, portadas.rs recorta la del video)
+    let portada = video["thumbnail"]["thumbnails"]
+        .as_array()
+        .and_then(|miniaturas| miniaturas.last())
+        .and_then(|miniatura| miniatura["url"].as_str())
+        .filter(|url| url.contains("googleusercontent"))
+        .map(str::to_owned);
+
+    Some(Cancion {
+        titulo: texto(&video["title"])?,
+        artista: partes
+            .first()
+            .cloned()
+            .unwrap_or_default(),
+        duracion: texto(&video["lengthText"]).and_then(|duracion| leer_duracion(&duracion)),
+        album: (partes.len() >= 3).then(|| partes[1].clone()),
+        portada,
+        origen: Origen::YouTube(video_id.to_owned()),
+    })
+}
+
+/// Si la entrada es un videoclip o un episodio de podcast, no una canción
+fn no_es_cancion(video: &Value) -> bool {
+    let tipo = video["navigationEndpoint"]["watchEndpoint"]["watchEndpointMusicSupportedConfigs"]
+        ["watchEndpointMusicConfig"]["musicVideoType"]
+        .as_str();
+    matches!(
+        tipo,
+        Some(
+            "MUSIC_VIDEO_TYPE_OMV"
+                | "MUSIC_VIDEO_TYPE_UGC"
+                | "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC"
+                | "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+        )
+    )
 }
 
 // ---- El "visitante" ------------------------------------------------------------
@@ -920,6 +1049,98 @@ mod pruebas {
         );
     }
 
+    /// Una entrada de la radio como la manda YouTube Music (recortada)
+    fn entrada_de_radio(
+        video_id: &str,
+        titulo: &str,
+        detalle: &str,
+        tipo: &str,
+        portada: &str,
+    ) -> Value {
+        json!({ "playlistPanelVideoRenderer": {
+            "videoId": video_id,
+            "title": { "runs": [{ "text": titulo }] },
+            "longBylineText": { "runs": [{ "text": detalle }] },
+            "lengthText": { "runs": [{ "text": "3:21" }] },
+            "thumbnail": { "thumbnails": [{ "url": portada }] },
+            "navigationEndpoint": { "watchEndpoint": { "watchEndpointMusicSupportedConfigs": {
+                "watchEndpointMusicConfig": { "musicVideoType": tipo }
+            } } }
+        } })
+    }
+
+    fn respuesta_de_radio(entradas: Vec<Value>) -> Value {
+        json!({ "contents": { "singleColumnMusicWatchNextResultsRenderer": { "tabbedRenderer": {
+            "watchNextTabbedResultsRenderer": { "tabs": [ { "tabRenderer": { "content": {
+                "musicQueueRenderer": { "content": { "playlistPanelRenderer": { "contents": entradas } } }
+            } } } ] }
+        } } } })
+    }
+
+    #[test]
+    fn la_radio_trae_canciones_y_salta_los_videos() {
+        let respuesta = respuesta_de_radio(vec![
+            entrada_de_radio(
+                "JadUPM5MCWo",
+                "Hikigane",
+                "Goodbye Setsuna • Hikigane • 2024",
+                "MUSIC_VIDEO_TYPE_ATV",
+                "https://yt3.googleusercontent.com/abc=w60-h60",
+            ),
+            // Un videoclip: se salta porque hay canciones
+            entrada_de_radio(
+                "6Abf0yik38c",
+                "岸田教団&THE",
+                "KISIDA KYODAN & THE AKEBOSI ROCKETS • 731 K visualizaciones • 11 K Me gusta",
+                "MUSIC_VIDEO_TYPE_OMV",
+                "https://i.ytimg.com/vi/6Abf0yik38c/hq720.jpg",
+            ),
+            // Envuelta (YouTube ofrece video y canción): se lee la canción de adentro
+            json!({ "playlistPanelVideoWrapperRenderer": { "primaryRenderer":
+                entrada_de_radio("s8K_qHBWh3s", "Brave Freak Out", "LiSA • LiTTLE DEViL PARADE • 2017",
+                    "MUSIC_VIDEO_TYPE_ATV", "https://yt3.googleusercontent.com/def=w60-h60")
+            } }),
+        ]);
+
+        let canciones = leer_radio(&respuesta);
+        assert_eq!(canciones.len(), 2);
+
+        let primera = &canciones[0];
+        assert_eq!(primera.titulo, "Hikigane");
+        assert_eq!(primera.artista, "Goodbye Setsuna");
+        assert_eq!(
+            primera
+                .album
+                .as_deref(),
+            Some("Hikigane")
+        );
+        assert_eq!(primera.duracion, Some(Duration::from_secs(201)));
+        assert_eq!(
+            primera
+                .portada
+                .as_deref(),
+            Some("https://yt3.googleusercontent.com/abc=w60-h60")
+        );
+        assert_eq!(canciones[1].titulo, "Brave Freak Out");
+    }
+
+    #[test]
+    fn una_radio_de_puros_videos_los_deja_todos() {
+        let respuesta = respuesta_de_radio(vec![
+            entrada_de_radio(
+                "6Abf0yik38c",
+                "Un video",
+                "Alguien • 731 K visualizaciones",
+                "MUSIC_VIDEO_TYPE_OMV",
+                "https://i.ytimg.com/vi/6Abf0yik38c/hq720.jpg",
+            ),
+        ]);
+        let canciones = leer_radio(&respuesta);
+        assert_eq!(canciones.len(), 1);
+        // La miniatura de un video no sirve de portada cuadrada
+        assert_eq!(canciones[0].portada, None);
+    }
+
     #[test]
     fn una_respuesta_vacia_no_trae_nada() {
         assert_eq!(filas(&json!({})).count(), 0);
@@ -1011,6 +1232,20 @@ mod pruebas {
                 .iter()
                 .any(|album| album.lista == "OLAK5uy_ndQHwiHLu5jI33BpuUjKD9u7qupslLm6s"),
             "no apareció el álbum"
+        );
+    }
+
+    /// Usa internet. La radio de "Eight Beat Berserker" trae canciones, sin repetir la misma.
+    #[test]
+    #[ignore]
+    fn youtube_music_entrega_la_radio_de_una_cancion() {
+        let canciones = radio("iW3JpwuHEkg").expect("no llegó la radio");
+        assert!(canciones.len() >= 10, "llegaron {}", canciones.len());
+        assert!(
+            canciones
+                .iter()
+                .all(|cancion| cancion.video_id() != Some("iW3JpwuHEkg")),
+            "se repitió la canción de partida"
         );
     }
 
