@@ -14,6 +14,7 @@ use crate::app::Yourust;
 use crate::audio::Fase;
 use crate::iconos::Icono;
 use crate::tema;
+use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::portada;
 
 /// Cuántos segundos saltan los botones -5 / +5
@@ -56,7 +57,7 @@ fn cancion_actual(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .actual()
         .and_then(|cancion| app.portada_de(cancion));
 
-    let (titulo, artista) = match app
+    let (titulo, artista, artista_id) = match app
         .cola
         .actual()
     {
@@ -67,23 +68,37 @@ fn cancion_actual(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             cancion
                 .artista
                 .clone(),
+            cancion
+                .artista_id
+                .clone(),
         ),
-        None => ("Ninguna canción".into(), "Elige algo para escuchar".into()),
+        None => (
+            "Ninguna canción".into(),
+            "Elige algo para escuchar".into(),
+            None,
+        ),
     };
 
     // Debajo del título, avisar si está bajando, si falló o si hay un aviso de la app
     let estado = &app
         .audio
         .estado;
-    let artista = match estado.fase() {
-        Fase::Cargando => "Cargando…".into(),
-        Fase::Error => estado
-            .error()
-            .unwrap_or_else(|| "No se pudo reproducir".into()),
-        _ => app
+    // (solo el nombre del artista lleva a su página; un aviso no)
+    let (artista, artista_id) = match estado.fase() {
+        Fase::Cargando => ("Cargando…".into(), None),
+        Fase::Error => (
+            estado
+                .error()
+                .unwrap_or_else(|| "No se pudo reproducir".into()),
+            None,
+        ),
+        _ => match app
             .aviso
             .clone()
-            .unwrap_or(artista),
+        {
+            Some(aviso) => (aviso, None),
+            None => (artista, artista_id),
+        },
     };
 
     div()
@@ -111,13 +126,7 @@ fn cancion_actual(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(titulo),
                 )
-                .child(
-                    div()
-                        .truncate()
-                        .text_sm()
-                        .text_color(tema::texto_suave())
-                        .child(artista),
-                ),
+                .child(nombre_de_artista("artista-de-abajo", artista, artista_id, cx).text_sm()),
         )
 }
 

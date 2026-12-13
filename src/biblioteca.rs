@@ -13,13 +13,15 @@
 // de 100 páginas para no colgarse con listas de miles. La primera página se muestra
 // altiro y el resto se agrega cuando llega (ver `completar` y `resto_de_playlist`).
 //
+// Las tarjetas de artistas abren su página (ver artista.rs).
+//
 // Las cookies nunca salen de sesion.rs; aquí solo llegan las respuestas.
 
 use anyhow::Context as _;
 use serde_json::{Value, json};
 
 use crate::cancion::{Cancion, Origen};
-use crate::innertube::{leer_duracion, texto};
+use crate::innertube::{id_de_artista, leer_duracion, texto};
 use crate::sesion::{self, Sesion};
 
 /// Los tokens fijos con que music.youtube.com abre las playlists y álbumes guardados,
@@ -46,6 +48,8 @@ pub enum Destino {
     Album(String),
     /// Una playlist (PL…, RD…, LM…): se pide con la sesión, porque puede ser privada
     Playlist(String),
+    /// Un artista ("UC…"): se abre su página (ver artista.rs)
+    Artista(String),
 }
 
 /// Una tarjeta: álbum, playlist, mix o canción
@@ -67,7 +71,9 @@ impl Tarjeta {
                 .video_id()
                 .unwrap_or_default()
                 .to_owned(),
-            Destino::Album(lista) | Destino::Playlist(lista) => lista.clone(),
+            Destino::Album(lista) | Destino::Playlist(lista) | Destino::Artista(lista) => {
+                lista.clone()
+            }
         }
     }
 }
@@ -435,7 +441,7 @@ fn leer_mas_tarjetas(respuesta: &Value) -> (Vec<Tarjeta>, Option<String>) {
 }
 
 /// Una tarjeta cuadrada (`musicTwoRowItemRenderer`), como `two_row` de ytm-rs
-fn tarjeta(r: &Value) -> Option<Tarjeta> {
+pub(crate) fn tarjeta(r: &Value) -> Option<Tarjeta> {
     let titulo = texto(&r["title"])?;
     let subtitulo = texto(&r["subtitle"]).unwrap_or_default();
     let portada = portada(&r["thumbnailRenderer"]["musicThumbnailRenderer"]);
@@ -453,6 +459,7 @@ fn tarjeta(r: &Value) -> Option<Tarjeta> {
             duracion: None,
             album: None,
             portada: portada.clone(),
+            artista_id: id_de_artista(&r["subtitle"]),
             origen: Origen::YouTube(video_id.to_owned()),
         })
     } else if let Some(lista) = navegar["watchPlaylistEndpoint"]["playlistId"].as_str() {
@@ -470,7 +477,10 @@ fn tarjeta(r: &Value) -> Option<Tarjeta> {
                     .unwrap_or(id)
                     .to_owned(),
             ),
-            // Artistas, podcasts y lo demás: todavía no tenemos esas páginas
+            "MUSIC_PAGE_TYPE_ARTIST" | "MUSIC_PAGE_TYPE_USER_CHANNEL" => {
+                Destino::Artista(id.to_owned())
+            }
+            // Podcasts y lo demás: todavía no tenemos esas páginas
             _ => return None,
         }
     };
@@ -541,6 +551,7 @@ fn cancion_de_fila(r: &Value) -> Option<Cancion> {
         duracion,
         album: texto(columna(2)),
         portada: portada(&r["thumbnail"]["musicThumbnailRenderer"]),
+        artista_id: id_de_artista(columna(1)),
         origen: Origen::YouTube(video_id.to_owned()),
     })
 }
@@ -585,7 +596,7 @@ fn leer_playlist(respuesta: &Value) -> Option<PaginaDePlaylist> {
 }
 
 /// La portada más grande de un `musicThumbnailRenderer`
-fn portada(r: &Value) -> Option<String> {
+pub(crate) fn portada(r: &Value) -> Option<String> {
     r["thumbnail"]["thumbnails"]
         .as_array()?
         .last()?["url"]
@@ -670,7 +681,7 @@ mod pruebas {
     }
 
     #[test]
-    fn un_artista_todavia_no_se_muestra() {
+    fn un_artista_abre_su_pagina() {
         let artista = json!({
             "title": { "runs": [{ "text": "Alguien" }] },
             "navigationEndpoint": { "browseEndpoint": {
@@ -678,7 +689,9 @@ mod pruebas {
                 "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" } }
             } }
         });
-        assert!(tarjeta(&artista).is_none());
+        let leida = tarjeta(&artista).unwrap();
+        assert_eq!(leida.destino, Destino::Artista("UCx".into()));
+        assert_eq!(leida.clave(), "UCx");
     }
 
     #[test]

@@ -10,6 +10,7 @@ use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::iconos::Icono;
 use crate::tema;
+use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
 use crate::vistas::portada;
 
@@ -213,15 +214,17 @@ fn fila(
                         ),
                 )
                 .child(
-                    div()
-                        .truncate()
-                        .text_sm()
-                        .text_color(tema::texto_suave())
-                        .child(
-                            cancion
-                                .artista
-                                .clone(),
-                        ),
+                    nombre_de_artista(
+                        ("artista-de-la-cola", indice),
+                        cancion
+                            .artista
+                            .clone(),
+                        cancion
+                            .artista_id
+                            .clone(),
+                        cx,
+                    )
+                    .text_sm(),
                 ),
         )
         // Duración
@@ -254,6 +257,7 @@ mod pruebas {
             duracion: segundos.map(Duration::from_secs),
             album: None,
             portada: None,
+            artista_id: None,
             origen: Origen::YouTube("x".into()),
         }
     }

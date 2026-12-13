@@ -22,6 +22,10 @@ pub struct Cancion {
     /// La portada cuadrada, si se sabe (la trae la búsqueda). Si no, se usa
     /// la miniatura del video recortada al centro (ver portadas.rs)
     pub portada: Option<String>,
+    /// El canal del artista en YouTube Music ("UC…"), si se sabe: con él se abre su
+    /// página (ver artista.rs). Sirve el canal oficial o el del artista: YouTube Music
+    /// abre los dos como la página del artista.
+    pub artista_id: Option<String>,
     pub origen: Origen,
 }
 
@@ -43,6 +47,7 @@ impl Cancion {
             duracion: Some(Duration::from_secs(205)),
             album: None,
             portada: None,
+            artista_id: None,
             origen: Origen::Url(
                 "https://upload.wikimedia.org/wikipedia/commons/b/b7/Gymnopedie_No._1..ogg".into(),
             ),
