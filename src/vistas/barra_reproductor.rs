@@ -16,6 +16,7 @@ use crate::cola::Repetir;
 use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
+use crate::vistas::dialogo::texto_de_velocidad;
 use crate::vistas::{agregar, me_gusta, portada};
 
 /// Cuántos segundos saltan los botones -5 / +5
@@ -352,6 +353,18 @@ fn boton_modo(
 
 /// El botón de opciones. Con un temporizador puesto se ve la luna y cuánto queda.
 fn boton_opciones(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+    // Si no está a 1× (o está transpuesto), se ve
+    let ajuste = &app
+        .audio
+        .estado
+        .velocidad;
+    let velocidad_distinta = (!ajuste.es_normal()).then(|| {
+        let mut texto = texto_de_velocidad(ajuste.velocidad());
+        if ajuste.semitonos() != 0 {
+            texto.push_str(" ♯");
+        }
+        texto
+    });
     let queda = app
         .audio
         .estado
@@ -380,6 +393,16 @@ fn boton_opciones(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .cursor_pointer()
         .on_click(cx.listener(|app, _, _, cx| app.abrir_opciones(cx)))
         .child(Icono::Opciones.dibujar(20.0, tema::texto()))
+        .when_some(velocidad_distinta, |boton, velocidad| {
+            boton
+                .opacity(1.0)
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(tema::acento())
+                        .child(velocidad),
+                )
+        })
         .when_some(queda, |boton, queda| {
             boton
                 .opacity(1.0)

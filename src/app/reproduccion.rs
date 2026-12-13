@@ -197,6 +197,10 @@ impl Yourust {
     // ---- Guardar ----
 
     pub(super) fn guardar_ajustes(&self) {
+        let velocidad = &self
+            .audio
+            .estado
+            .velocidad;
         Ajustes {
             repetir: self.repetir,
             aleatorio: self.aleatorio,
@@ -204,7 +208,82 @@ impl Yourust {
                 .audio
                 .estado
                 .saltar_silencios(),
+            velocidad: velocidad.velocidad(),
+            mantener_tono: velocidad.mantiene_tono(),
+            semitonos: velocidad.semitonos(),
         }
         .guardar();
+    }
+
+    // ---- Velocidad y tono (ver velocidad.rs) ----
+
+    /// Pone la velocidad (0.5× a 2×)
+    pub fn poner_velocidad(&mut self, nueva: f32, cx: &mut Context<Self>) {
+        let ajuste = &self
+            .audio
+            .estado
+            .velocidad;
+        let (mantener, semitonos) = (ajuste.mantiene_tono(), ajuste.semitonos());
+        self.audio
+            .velocidad(nueva, mantener, semitonos);
+        self.guardar_ajustes();
+        cx.notify();
+    }
+
+    /// Sube o baja la velocidad un paso (0.05)
+    pub fn mover_velocidad(&mut self, pasos: i32, cx: &mut Context<Self>) {
+        let actual = self
+            .audio
+            .estado
+            .velocidad
+            .velocidad();
+        self.poner_velocidad(actual + pasos as f32 * 0.05, cx);
+    }
+
+    /// Prende o apaga "mantener el tono" (sin él, más rápido es más agudo, como un disco)
+    pub fn alternar_mantener_tono(&mut self, cx: &mut Context<Self>) {
+        let ajuste = &self
+            .audio
+            .estado
+            .velocidad;
+        let (velocidad, mantener, semitonos) = (
+            ajuste.velocidad(),
+            ajuste.mantiene_tono(),
+            ajuste.semitonos(),
+        );
+        self.audio
+            .velocidad(velocidad, !mantener, semitonos);
+        self.guardar_ajustes();
+        cx.notify();
+    }
+
+    /// Sube o baja el tono `cuanto` semitonos (transponer, sin cambiar la velocidad)
+    pub fn mover_tono(&mut self, cuanto: i32, cx: &mut Context<Self>) {
+        let ajuste = &self
+            .audio
+            .estado
+            .velocidad;
+        let (velocidad, mantener, semitonos) = (
+            ajuste.velocidad(),
+            ajuste.mantiene_tono(),
+            ajuste.semitonos(),
+        );
+        self.audio
+            .velocidad(velocidad, mantener, semitonos + cuanto);
+        self.guardar_ajustes();
+        cx.notify();
+    }
+
+    /// Velocidad 1× y sin transponer
+    pub fn velocidad_normal(&mut self, cx: &mut Context<Self>) {
+        let mantener = self
+            .audio
+            .estado
+            .velocidad
+            .mantiene_tono();
+        self.audio
+            .velocidad(1.0, mantener, 0);
+        self.guardar_ajustes();
+        cx.notify();
     }
 }
