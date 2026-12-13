@@ -3,7 +3,7 @@
 // y qué hay en la cola.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -203,6 +203,9 @@ pub struct Yourust {
     inicio: Instant,
     /// La ventana del mini reproductor, si se abrió
     mini: Option<WindowHandle<MiniReproductor>>,
+    /// Las canciones cuyo me gusta se le está mandando a YouTube (por video),
+    /// para no mandar otro cambio de la misma antes de que responda
+    me_gusta_enviando: HashSet<String>,
 }
 
 impl Yourust {
@@ -258,6 +261,7 @@ impl Yourust {
             paletas: HashMap::new(),
             inicio: Instant::now(),
             mini: None,
+            me_gusta_enviando: HashSet::new(),
         };
 
         // Si ya había entrado antes, la sesión está en el llavero
@@ -976,6 +980,94 @@ impl Yourust {
         self.tocar_actual();
         self.pedir_portadas(cx);
         cx.notify();
+    }
+
+    // ---- Me gusta ----
+
+    /// Si a la cuenta le gusta la canción. `None` si no se sabe: sin sesión, si no es
+    /// de YouTube, o mientras llegan las páginas de "Canciones que te gustan".
+    pub fn te_gusta(&self, cancion: &Cancion) -> Option<bool> {
+        let EstadoBiblioteca::Lista(cargada) = &self.biblioteca else {
+            return None;
+        };
+        if cargada
+            .siguientes
+            .gustadas
+            .is_some()
+        {
+            return None;
+        }
+        let video_id = cancion.video_id()?;
+        Some(
+            cargada
+                .gustadas
+                .iter()
+                .any(|gustada| gustada.video_id() == Some(video_id)),
+        )
+    }
+
+    /// Clic en el corazón: le pone o le quita el me gusta. Se ve al tiro y se le
+    /// avisa a YouTube en segundo plano; si YouTube no lo acepta, se deshace.
+    pub fn alternar_me_gusta(&mut self, cancion: &Cancion, cx: &mut Context<Self>) {
+        let Some(gustaba) = self.te_gusta(cancion) else {
+            return;
+        };
+        let (Some(video_id), Some(actual)) = (
+            cancion
+                .video_id()
+                .map(str::to_owned),
+            sesion::actual(),
+        ) else {
+            return;
+        };
+        // Un clic mientras el anterior todavía va en camino no hace nada
+        if !self
+            .me_gusta_enviando
+            .insert(video_id.clone())
+        {
+            return;
+        }
+
+        let gusta = !gustaba;
+        self.anotar_me_gusta(cancion, gusta);
+        cx.notify();
+
+        let id = video_id.clone();
+        let tarea = cx.background_spawn(async move {
+            biblioteca::me_gusta(&actual, &id, gusta).map_err(|error| format!("{error:#}"))
+        });
+        let cancion = cancion.clone();
+        cx.spawn(async move |vista, cx| {
+            let resultado = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                app.me_gusta_enviando
+                    .remove(&video_id);
+                if let Err(error) = resultado {
+                    log::warn!("no se pudo cambiar el me gusta: {error}");
+                    app.anotar_me_gusta(&cancion, gustaba);
+                    app.aviso = Some(format!("No se pudo cambiar el me gusta: {error}"));
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Pone o saca la canción de "Canciones que te gustan" (la nueva queda primera,
+    /// como en YouTube Music)
+    fn anotar_me_gusta(&mut self, cancion: &Cancion, gusta: bool) {
+        let EstadoBiblioteca::Lista(cargada) = &mut self.biblioteca else {
+            return;
+        };
+        let video_id = cancion.video_id();
+        cargada
+            .gustadas
+            .retain(|gustada| gustada.video_id() != video_id);
+        if gusta {
+            cargada
+                .gustadas
+                .insert(0, cancion.clone());
+        }
     }
 
     /// La portada de una tarjeta, si ya llegó

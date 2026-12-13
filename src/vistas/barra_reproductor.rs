@@ -15,7 +15,7 @@ use crate::audio::Fase;
 use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
-use crate::vistas::portada;
+use crate::vistas::{me_gusta, portada};
 
 /// Cuántos segundos saltan los botones -5 / +5
 const SALTO: i64 = 5;
@@ -101,6 +101,11 @@ fn cancion_actual(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         },
     };
 
+    let corazon = app
+        .cola
+        .actual()
+        .and_then(|cancion| me_gusta::boton(app, "me-gusta-actual", cancion, 18.0, cx));
+
     div()
         .id("cancion-actual")
         .w(px(280.0))
@@ -117,6 +122,7 @@ fn cancion_actual(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         // Textos
         .child(
             div()
+                .flex_1()
                 .flex()
                 .flex_col()
                 .min_w_0()
@@ -128,6 +134,8 @@ fn cancion_actual(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 )
                 .child(nombre_de_artista("artista-de-abajo", artista, artista_id, cx).text_sm()),
         )
+        // Me gusta
+        .children(corazon)
 }
 
 /// Centro: botones y barra de progreso
