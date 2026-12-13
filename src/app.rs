@@ -3,13 +3,15 @@
 // y qué hay en la cola.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use gpui::{
-    Bounds, Context, Entity, Focusable, Image, IntoElement, Pixels, Render, Window, div, prelude::*,
+    Bounds, Context, Entity, Focusable, Image, IntoElement, Pixels, Render, ScrollHandle, Window,
+    div, prelude::*,
 };
 
 use crate::audio::{Audio, Fase};
@@ -19,22 +21,27 @@ use crate::cola::Cola;
 use crate::enlace::{self, Enlace};
 use crate::iconos::Icono;
 use crate::innertube::{self, Album, Resultados};
+use crate::letras::{self, Letra};
 use crate::mpris::{Mpris, Pedido};
 use crate::portadas::{self, Portadas};
 use crate::tema;
 use crate::vistas::barra_reproductor::Deslizador;
 use crate::vistas::caja_texto::{CajaTexto, Enviado};
-use crate::vistas::{barra_lateral, barra_reproductor, barra_titulo, contenido, marco};
+use crate::vistas::{
+    ahora_suena, barra_lateral, barra_reproductor, barra_titulo, contenido, marco,
+};
 
 // ---- Páginas -----------------------------------------------------------------
 
 /// Las páginas a las que se llega desde la barra lateral
+/// (y "Ahora suena", que se abre desde el reproductor de abajo)
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Pagina {
     Inicio,
     Buscar,
     Explorar,
     Biblioteca,
+    AhoraSuena,
 }
 
 impl Pagina {
@@ -51,6 +58,7 @@ impl Pagina {
             Pagina::Buscar => "Buscar",
             Pagina::Explorar => "Explorar",
             Pagina::Biblioteca => "Biblioteca",
+            Pagina::AhoraSuena => "Ahora suena",
         }
     }
 
@@ -60,6 +68,7 @@ impl Pagina {
             Pagina::Buscar => Icono::Buscar,
             Pagina::Explorar => Icono::Explorar,
             Pagina::Biblioteca => Icono::Biblioteca,
+            Pagina::AhoraSuena => Icono::Volumen,
         }
     }
 }
@@ -80,6 +89,14 @@ const REINICIAR_DESDE: Duration = Duration::from_secs(3);
 /// `YOURUST_VIDEO="https://music.youtube.com/playlist?list=…" cargo run`.
 /// Lo mismo se puede hacer pegando el link en la búsqueda.
 const VARIABLE_ENLACE: &str = "YOURUST_VIDEO";
+
+/// En qué anda la letra de una canción
+pub enum EstadoLetra {
+    Buscando,
+    /// Lo que encontró LRCLib (`None`: la canción no tiene letra ahí)
+    Lista(Option<Arc<Letra>>),
+    Fallo(String),
+}
 
 /// En qué anda la búsqueda
 pub enum Busqueda {
@@ -111,6 +128,13 @@ pub struct Yourust {
     /// Lo que pide el sistema y necesita la cola o la ventana (siguiente, anterior…)
     pedidos_del_sistema: Option<Receiver<Pedido>>,
     pub busqueda: Busqueda,
+    /// La página donde se estaba antes de abrir "Ahora suena" (para volver)
+    pub pagina_anterior: Pagina,
+    /// Las letras ya pedidas, por video
+    pub letras: HashMap<String, EstadoLetra>,
+    /// El scroll de la letra en "Ahora suena", y la línea que se dejó al centro
+    pub scroll_letra: ScrollHandle,
+    linea_centrada: Option<(String, usize)>,
     /// Dónde quedó dibujada cada barra en la pantalla, para saber
     /// a qué punto de la barra corresponde un clic (ver `deslizador`)
     pub limites_progreso: Rc<Cell<Bounds<Pixels>>>,
@@ -154,6 +178,10 @@ impl Yourust {
             mpris,
             pedidos_del_sistema,
             busqueda: Busqueda::Nada,
+            pagina_anterior: Pagina::Inicio,
+            letras: HashMap::new(),
+            scroll_letra: ScrollHandle::new(),
+            linea_centrada: None,
             limites_progreso: Rc::default(),
             limites_volumen: Rc::default(),
         };
@@ -167,6 +195,7 @@ impl Yourust {
         cx.background_spawn(async {
             cache::recortar(cache::PORTADAS, cache::TOPE_PORTADAS);
             cache::recortar(cache::CANCIONES, cache::TOPE_CANCIONES);
+            cache::recortar(cache::LETRAS, cache::TOPE_LETRAS);
         })
         .detach();
 
@@ -235,6 +264,138 @@ impl Yourust {
             self.enfocar_busqueda(window, cx);
         }
         cx.notify();
+    }
+
+    // ---- Ahora suena ----
+
+    /// Abre "Ahora suena", o vuelve a la página de antes si ya estaba abierta
+    pub fn alternar_ahora_suena(&mut self, cx: &mut Context<Self>) {
+        if self.pagina == Pagina::AhoraSuena {
+            self.pagina = self.pagina_anterior;
+        } else {
+            self.pagina_anterior = self.pagina;
+            self.pagina = Pagina::AhoraSuena;
+            // Que la línea actual quede al centro apenas se dibuje
+            self.linea_centrada = None;
+            self.pedir_letra_actual(cx);
+        }
+        cx.notify();
+    }
+
+    /// Cómo va la letra de la canción actual (`None` si no es de YouTube)
+    pub fn estado_letra(&self) -> Option<&EstadoLetra> {
+        let video_id = self
+            .cola
+            .actual()?
+            .video_id()?;
+        self.letras
+            .get(video_id)
+    }
+
+    /// Pide a LRCLib (o a la caché) la letra de la canción actual, si no se pidió ya
+    fn pedir_letra_actual(&mut self, cx: &mut Context<Self>) {
+        let Some(cancion) = self
+            .cola
+            .actual()
+            .cloned()
+        else {
+            return;
+        };
+        let Some(video_id) = cancion
+            .video_id()
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        if self
+            .letras
+            .contains_key(&video_id)
+        {
+            return;
+        }
+        self.letras
+            .insert(video_id.clone(), EstadoLetra::Buscando);
+
+        let tarea = cx.background_spawn(async move {
+            letras::buscar(&cancion).map_err(|error| format!("{error:#}"))
+        });
+        cx.spawn(async move |vista, cx| {
+            let resultado = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                let estado = match resultado {
+                    Ok(letra) => EstadoLetra::Lista(letra.map(Arc::new)),
+                    Err(error) => {
+                        log::warn!("no se pudo buscar la letra: {error}");
+                        EstadoLetra::Fallo(error)
+                    }
+                };
+                app.letras
+                    .insert(video_id, estado);
+                app.linea_centrada = None;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Mientras "Ahora suena" está abierta: pide la letra si cambió la canción y
+    /// deja al centro la línea que se está cantando cuando cambia
+    fn seguir_letra(&mut self, cx: &mut Context<Self>) {
+        if self.pagina != Pagina::AhoraSuena {
+            return;
+        }
+        self.pedir_letra_actual(cx);
+
+        let Some(video_id) = self
+            .cola
+            .actual()
+            .and_then(Cancion::video_id)
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        let Some(EstadoLetra::Lista(Some(letra))) = self
+            .letras
+            .get(&video_id)
+        else {
+            return;
+        };
+        let Some(linea) = letra.linea_actual(
+            self.audio
+                .estado
+                .posicion(),
+        ) else {
+            return;
+        };
+        let nueva = Some((video_id, linea));
+        if self.linea_centrada != nueva {
+            ahora_suena::centrar_linea(&self.scroll_letra, linea);
+            self.linea_centrada = nueva;
+        }
+    }
+
+    /// Clic en una línea de la letra: salta a cuando empieza
+    pub fn saltar_a_linea(&mut self, indice: usize, cx: &mut Context<Self>) {
+        let inicio = match self.estado_letra() {
+            Some(EstadoLetra::Lista(Some(letra))) => letra
+                .lineas
+                .get(indice)
+                .and_then(|linea| linea.inicio),
+            _ => None,
+        };
+        let hay_cancion = matches!(
+            self.audio
+                .estado
+                .fase(),
+            Fase::Sonando | Fase::Pausado
+        );
+        if let Some(inicio) = inicio
+            && hay_cancion
+        {
+            self.audio
+                .adelantar(inicio);
+            cx.notify();
+        }
     }
 
     // ---- Buscar ----
@@ -645,6 +806,8 @@ impl Yourust {
                     if cambio_de_fase {
                         app.pedir_portadas(cx);
                     }
+                    // La letra sigue a la canción (si "Ahora suena" está abierta)
+                    app.seguir_letra(cx);
                     let hubo_pedidos = app.atender_al_sistema(cx);
                     app.contarle_al_sistema();
                     if redibujar || hubo_pedidos {
@@ -739,7 +902,13 @@ impl Render for Yourust {
                     .flex_row()
                     .min_h_0()
                     .child(barra_lateral::dibujar(self, cx))
-                    .child(contenido::dibujar(self, cx)),
+                    // "Ahora suena" ocupa el lugar de la página
+                    .when(self.pagina == Pagina::AhoraSuena, |cuerpo| {
+                        cuerpo.child(ahora_suena::dibujar(self, cx))
+                    })
+                    .when(self.pagina != Pagina::AhoraSuena, |cuerpo| {
+                        cuerpo.child(contenido::dibujar(self, cx))
+                    }),
             )
             // Reproductor
             .child(barra_reproductor::dibujar(self, cx));

@@ -9,6 +9,7 @@
 //   visitante.json   el VISITOR_DATA de YouTube (ver innertube.rs)
 //   portadas/        una miniatura por video (hasta TOPE_PORTADAS)
 //   canciones/       el audio de las canciones que ya sonaron enteras (hasta TOPE_CANCIONES)
+//   letras/          las letras de LRCLib, y las canciones sin letra (hasta TOPE_LETRAS)
 //
 // Cuando una carpeta pasa su tope, se borra primero lo que hace más tiempo no se usa.
 //
@@ -30,6 +31,10 @@ pub const TOPE_PORTADAS: u64 = 64 * 1024 * 1024;
 /// Repetir una de estas no usa internet (ni siquiera le pregunta a YouTube).
 pub const CANCIONES: &str = "canciones";
 pub const TOPE_CANCIONES: u64 = 300 * 1024 * 1024;
+
+/// Las letras guardadas: unos pocos KB cada una
+pub const LETRAS: &str = "letras";
+pub const TOPE_LETRAS: u64 = 16 * 1024 * 1024;
 
 /// Sube cuando cambia lo que se guarda de una canción: las viejas cuentan como que no estaban
 const VERSION_CANCIONES: u64 = 1;

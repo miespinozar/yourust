@@ -43,13 +43,14 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .bg(tema::fondo_barras())
         .border_t_1()
         .border_color(tema::borde())
-        .child(cancion_actual(app))
+        .child(cancion_actual(app, cx))
         .child(controles(app, cx))
         .child(volumen(app, cx))
 }
 
 /// Izquierda: portada chica, título y artista
-fn cancion_actual(app: &Yourust) -> impl IntoElement {
+/// Un clic aquí abre (o cierra) la pantalla "Ahora suena" con la letra.
+fn cancion_actual(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     let portada_actual = app
         .cola
         .actual()
@@ -86,11 +87,16 @@ fn cancion_actual(app: &Yourust) -> impl IntoElement {
     };
 
     div()
+        .id("cancion-actual")
         .w(px(280.0))
         .flex()
         .flex_row()
         .items_center()
         .gap_3()
+        .rounded_md()
+        .cursor_pointer()
+        .hover(|estilo| estilo.bg(tema::superficie()))
+        .on_click(cx.listener(|app, _, _, cx| app.alternar_ahora_suena(cx)))
         // Portada
         .child(portada::dibujar(portada_actual, 48.0))
         // Textos
