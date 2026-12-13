@@ -8,16 +8,19 @@
 //
 // Encima del tema se puede poner:
 // - un acento propio (cualquier color), o el de la portada que suena (temas "Camaleón")
+// - una fuente propia (cualquiera de las instaladas) y otro efecto para la letra
+// - el zoom de toda la app (ver `z`)
 // - un tema propio desde un archivo (`~/.config/yourust/tema.json`), que pueden escribir
 //   herramientas como pywal o wallust con los colores del fondo de pantalla
 //
 // Los botones de la ventana (azul, amarillo y rojo, los de Nimbo) no cambian con el tema.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::{OnceLock, RwLock};
 
-use gpui::{Rgba, rgb};
+use gpui::{Pixels, Rgba, px, rgb};
 use serde_json::Value;
 
 // ---- Cómo es un tema -------------------------------------------------------------
@@ -41,6 +44,48 @@ pub enum TamanoLetra {
     Normal,
     Grande,
     Enorme,
+}
+
+/// Cómo se ve la letra de "Ahora suena"
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EfectoLetra {
+    /// La que suena en el acento y las demás apagadas, todas del mismo tamaño
+    Simple,
+    /// Las demás se apagan y se achican de a poco según lo lejos que están de la que
+    /// suena, como si se alejaran
+    Profundidad,
+    /// La que suena más grande y con un halo del acento detrás
+    Brillo,
+}
+
+impl EfectoLetra {
+    pub const TODOS: [EfectoLetra; 3] = [
+        EfectoLetra::Simple,
+        EfectoLetra::Profundidad,
+        EfectoLetra::Brillo,
+    ];
+
+    pub fn nombre(self) -> &'static str {
+        match self {
+            EfectoLetra::Simple => "Simple",
+            EfectoLetra::Profundidad => "Profundidad",
+            EfectoLetra::Brillo => "Brillo",
+        }
+    }
+
+    pub fn clave(self) -> &'static str {
+        match self {
+            EfectoLetra::Simple => "simple",
+            EfectoLetra::Profundidad => "profundidad",
+            EfectoLetra::Brillo => "brillo",
+        }
+    }
+
+    pub fn desde_clave(clave: &str) -> Option<Self> {
+        Self::TODOS
+            .into_iter()
+            .find(|efecto| efecto.clave() == clave)
+    }
 }
 
 /// Todos los colores que usa la app (como 0xRRGGBB)
@@ -71,6 +116,9 @@ pub struct Tema {
     pub redondeo: f32,
     pub letra: TamanoLetra,
     pub letra_al_centro: bool,
+    pub efecto_letra: EfectoLetra,
+    /// Su fuente, si trae una (si no está instalada, queda la de siempre)
+    pub fuente: Option<String>,
 }
 
 /// Lo que define un tema de los que vienen con la app
@@ -86,6 +134,8 @@ struct Base {
     redondeo: f32,
     letra: TamanoLetra,
     letra_al_centro: bool,
+    efecto_letra: EfectoLetra,
+    fuente: Option<&'static str>,
 }
 
 impl Base {
@@ -109,6 +159,8 @@ impl Base {
             redondeo: 8.0,
             letra: TamanoLetra::Normal,
             letra_al_centro: false,
+            efecto_letra: EfectoLetra::Simple,
+            fuente: None,
         }
     }
 
@@ -144,6 +196,20 @@ impl Base {
         }
     }
 
+    const fn efecto(self, efecto_letra: EfectoLetra) -> Self {
+        Self {
+            efecto_letra,
+            ..self
+        }
+    }
+
+    const fn fuente(self, fuente: &'static str) -> Self {
+        Self {
+            fuente: Some(fuente),
+            ..self
+        }
+    }
+
     const fn acento_de_portada(self) -> Self {
         Self {
             acento_de_portada: true,
@@ -166,10 +232,15 @@ impl Base {
             redondeo: self.redondeo,
             letra: self.letra,
             letra_al_centro: self.letra_al_centro,
+            efecto_letra: self.efecto_letra,
+            fuente: self
+                .fuente
+                .map(str::to_owned),
         }
     }
 }
 
+use EfectoLetra::{Brillo, Profundidad};
 use FondoAhoraSuena::{Animado, Degradado, Liso, Portada};
 use TamanoLetra::{Enorme, Grande};
 
@@ -179,27 +250,36 @@ const BASES: [Base; 30] = [
     Base::oscuro("oscuro", "Oscuro", 0x030303, 0xffffff, 0xff4e45),
     Base::oscuro("medianoche", "Medianoche", 0x000000, 0xffffff, 0xff4e45).fondo(Liso),
     Base::oscuro("teto", "Teto", 0x0e060a, 0xf6e9ee, 0xe0223f),
-    Base::oscuro("camaleon", "Camaleón", 0x080808, 0xffffff, 0xff4e45).acento_de_portada(),
+    Base::oscuro("camaleon", "Camaleón", 0x080808, 0xffffff, 0xff4e45)
+        .acento_de_portada()
+        .efecto(Profundidad),
     Base::oscuro("escenario", "Escenario", 0x000000, 0xffffff, 0xfacc15)
         .fondo(Portada)
-        .letra(Enorme, true),
+        .letra(Enorme, true)
+        .efecto(Brillo),
     Base::oscuro("grafito", "Grafito", 0x18181b, 0xe4e4e7, 0xa1a1aa)
         .fondo(Liso)
         .redondeo(4.0),
-    Base::oscuro("oceano", "Océano", 0x06141f, 0xe0f2fe, 0x38bdf8).fondo(Degradado),
+    Base::oscuro("oceano", "Océano", 0x06141f, 0xe0f2fe, 0x38bdf8)
+        .fondo(Degradado)
+        .efecto(Profundidad),
     Base::oscuro("bosque", "Bosque", 0x07140d, 0xe3f5e9, 0x4ade80).fondo(Degradado),
     Base::oscuro("atardecer", "Atardecer", 0x1a0b0b, 0xffe8d6, 0xfb923c),
     Base::oscuro("lavanda", "Lavanda", 0x120e1f, 0xede9fe, 0xa78bfa)
         .fondo(Degradado)
-        .redondeo(16.0),
+        .redondeo(16.0)
+        .efecto(Profundidad),
     Base::oscuro("neon", "Neón", 0x05030a, 0xf5f3ff, 0xff2bd6)
         .redondeo(0.0)
-        .letra(Grande, false),
+        .letra(Grande, false)
+        .efecto(Brillo),
     Base::oscuro("cobre", "Cobre", 0x140d08, 0xf5e6d8, 0xd97706),
     Base::oscuro("menta", "Menta", 0x061413, 0xe6fffa, 0x2dd4bf).redondeo(12.0),
     Base::oscuro("sakura", "Sakura", 0x1a0d12, 0xffe4ec, 0xf472b6)
         .redondeo(16.0)
-        .letra(Grande, true),
+        .letra(Grande, true)
+        .efecto(Profundidad)
+        .fuente("Comfortaa"),
     Base::oscuro("vino", "Vino", 0x15060a, 0xf3e4e8, 0xbe123c).fondo(Portada),
     Base::oscuro("cafe", "Café", 0x16110d, 0xefe6dc, 0xc08552)
         .fondo(Portada)
@@ -210,11 +290,13 @@ const BASES: [Base; 30] = [
     Base::oscuro("vampiro", "Vampiro", 0x282a36, 0xf8f8f2, 0xbd93f9).fondo(Degradado),
     Base::oscuro("retro", "Retro", 0x282828, 0xebdbb2, 0xfabd2f)
         .fondo(Liso)
-        .redondeo(0.0),
+        .redondeo(0.0)
+        .fuente("Hack"),
     Base::oscuro("tinta", "Tinta", 0x0b1020, 0xdbe4ff, 0x6366f1),
     Base::oscuro("ambar", "Ámbar", 0x0c0a05, 0xfff7e0, 0xf59e0b)
         .fondo(Portada)
-        .letra(Grande, true),
+        .letra(Grande, true)
+        .efecto(Brillo),
     Base::oscuro("hielo", "Hielo", 0x0a1016, 0xe8f4ff, 0x7dd3fc).redondeo(14.0),
     Base::oscuro("rubi", "Rubí", 0x120508, 0xffe9ec, 0xef4444),
     Base::oscuro("minimal", "Minimal", 0x0a0a0a, 0xfafafa, 0xfafafa)
@@ -222,14 +304,18 @@ const BASES: [Base; 30] = [
         .redondeo(0.0),
     Base::oscuro("aurora", "Aurora", 0x050b14, 0xe6fbff, 0x34d399)
         .acento_de_portada()
-        .letra(Grande, true),
+        .letra(Grande, true)
+        .efecto(Brillo),
     // ---- Claros ----
     Base::claro("claro", "Claro", 0xffffff, 0x0f0f0f, 0xe3241b),
     Base::claro("papel", "Papel", 0xf6f1e7, 0x2b2520, 0xb45309)
         .fondo(Liso)
-        .redondeo(4.0),
+        .redondeo(4.0)
+        .fuente("Noto Serif"),
     Base::claro("nube", "Nube", 0xf1f5f9, 0x0f172a, 0x2563eb).fondo(Degradado),
-    Base::claro("pastel", "Pastel", 0xfdf2f8, 0x3b0a2a, 0xdb2777).redondeo(16.0),
+    Base::claro("pastel", "Pastel", 0xfdf2f8, 0x3b0a2a, 0xdb2777)
+        .redondeo(16.0)
+        .fuente("Comfortaa"),
     Base::claro("hoja", "Hoja", 0xf0fdf4, 0x052e16, 0x16a34a).fondo(Degradado),
 ];
 
@@ -516,6 +602,13 @@ pub fn leer_tema_propio(valor: &Value) -> Option<Tema> {
         letra_al_centro: valor["letra_al_centro"]
             .as_bool()
             .unwrap_or(false),
+        efecto_letra: valor["efecto_letra"]
+            .as_str()
+            .and_then(EfectoLetra::desde_clave)
+            .unwrap_or(EfectoLetra::Simple),
+        fuente: valor["fuente"]
+            .as_str()
+            .map(str::to_owned),
     })
 }
 
@@ -537,8 +630,181 @@ pub fn escribir_hex(color: u32) -> String {
 
 // ---- Fuente ------------------------------------------------------------------
 
-/// Fuente de toda la app. Noto Sans viene con KDE.
+/// La fuente de siempre (viene con KDE), y la de respaldo si la elegida no está
 pub const FUENTE: &str = "Noto Sans";
+
+/// Las fuentes instaladas (las anota la app al abrir, ver `anotar_fuentes`)
+fn instaladas() -> &'static RwLock<HashSet<String>> {
+    static INSTALADAS: OnceLock<RwLock<HashSet<String>>> = OnceLock::new();
+    INSTALADAS.get_or_init(Default::default)
+}
+
+/// Anota las fuentes instaladas (de GPUI), para no usar una que no está
+pub fn anotar_fuentes(nombres: Vec<String>) {
+    if let Ok(mut instaladas) = instaladas().write() {
+        *instaladas = nombres
+            .into_iter()
+            .collect();
+    }
+}
+
+/// Si una fuente está instalada (sin saber cuáles hay, se cree que sí)
+fn esta_instalada(nombre: &str) -> bool {
+    instaladas()
+        .read()
+        .map_or(true, |instaladas| {
+            instaladas.is_empty() || instaladas.contains(nombre)
+        })
+}
+
+/// Las fuentes para elegir: las instaladas, sin las variantes de Noto para cada
+/// alfabeto ("Noto Sans Arabic", "Noto Sans CJK JP"…), que solo sirven de respaldo
+pub fn fuentes_para_elegir() -> Vec<String> {
+    let mut fuentes: Vec<String> = instaladas()
+        .read()
+        .map(|instaladas| {
+            instaladas
+                .iter()
+                .filter(|nombre| es_para_elegir(nombre))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    fuentes.sort_by_key(|nombre| nombre.to_lowercase());
+    fuentes.dedup();
+    fuentes
+}
+
+fn es_para_elegir(nombre: &str) -> bool {
+    const DE_NOTO_QUE_SI: [&str; 6] = [
+        "Noto Sans",
+        "Noto Serif",
+        "Noto Sans Mono",
+        "Noto Sans Display",
+        "Noto Serif Display",
+        "Noto Color Emoji",
+    ];
+    if nombre.starts_with('.') || nombre == "Noto Color Emoji" {
+        return false;
+    }
+    !nombre.starts_with("Noto ") || DE_NOTO_QUE_SI.contains(&nombre)
+}
+
+/// Una fuente elegida a mano, encima del tema
+fn fuente_propia() -> &'static RwLock<Option<String>> {
+    static PROPIA: OnceLock<RwLock<Option<String>>> = OnceLock::new();
+    PROPIA.get_or_init(Default::default)
+}
+
+pub fn poner_fuente_propia(nombre: Option<String>) {
+    if let Ok(mut propia) = fuente_propia().write() {
+        *propia = nombre;
+    }
+}
+
+pub fn fuente_elegida() -> Option<String> {
+    fuente_propia()
+        .read()
+        .ok()
+        .and_then(|propia| propia.clone())
+}
+
+/// La fuente de toda la app: la elegida, o la del tema, o la de siempre (la primera de
+/// esas que esté instalada)
+pub fn fuente() -> String {
+    let del_tema = actual()
+        .read()
+        .ok()
+        .and_then(|tema| {
+            tema.fuente
+                .clone()
+        });
+    [
+        fuente_elegida(),
+        del_tema,
+    ]
+    .into_iter()
+    .flatten()
+    .find(|nombre| esta_instalada(nombre))
+    .unwrap_or_else(|| FUENTE.to_owned())
+}
+
+// ---- Efecto de la letra (encima del tema) ----------------------------------------------
+
+/// El efecto elegido a mano (0: el del tema; si no, su lugar en `EfectoLetra::TODOS` + 1)
+static EFECTO_PROPIO: AtomicU8 = AtomicU8::new(0);
+
+pub fn poner_efecto_propio(efecto: Option<EfectoLetra>) {
+    let numero = efecto
+        .and_then(|efecto| {
+            EfectoLetra::TODOS
+                .iter()
+                .position(|otro| *otro == efecto)
+        })
+        .map_or(0, |lugar| lugar as u8 + 1);
+    EFECTO_PROPIO.store(numero, Ordering::Relaxed);
+}
+
+pub fn efecto_elegido() -> Option<EfectoLetra> {
+    let numero = EFECTO_PROPIO.load(Ordering::Relaxed) as usize;
+    numero
+        .checked_sub(1)
+        .and_then(|lugar| {
+            EfectoLetra::TODOS
+                .get(lugar)
+                .copied()
+        })
+}
+
+/// El efecto de la letra: el elegido, o el del tema
+pub fn efecto_letra() -> EfectoLetra {
+    efecto_elegido().unwrap_or_else(|| {
+        actual()
+            .read()
+            .map_or(EfectoLetra::Simple, |tema| tema.efecto_letra)
+    })
+}
+
+// ---- Zoom ------------------------------------------------------------------------
+
+/// Los pasos del zoom, en porcentaje
+pub const ZOOMS: [u32; 7] = [
+    80, 90, 100, 110, 125, 140, 150,
+];
+
+/// El zoom de toda la app, en porcentaje
+static ZOOM: AtomicU32 = AtomicU32::new(100);
+
+pub fn zoom() -> u32 {
+    ZOOM.load(Ordering::Relaxed)
+}
+
+pub fn poner_zoom(porcentaje: u32) {
+    let porcentaje = porcentaje.clamp(ZOOMS[0], ZOOMS[ZOOMS.len() - 1]);
+    ZOOM.store(porcentaje, Ordering::Relaxed);
+}
+
+/// El paso de zoom siguiente (`pasos` 1: más grande, -1: más chico)
+pub fn zoom_movido(pasos: i32) -> u32 {
+    let actual = zoom();
+    let lugar = ZOOMS
+        .iter()
+        .position(|paso| *paso >= actual)
+        .unwrap_or(ZOOMS.len() - 1) as i32;
+    let nuevo = (lugar + pasos).clamp(0, ZOOMS.len() as i32 - 1);
+    ZOOMS[nuevo as usize]
+}
+
+/// Un tamaño de la interfaz con el zoom puesto: todo lo que se dibuja en las vistas
+/// pasa por aquí en vez de `px` (el marco de la ventana y la matemática del mouse no)
+pub fn z(pixeles: f32) -> Pixels {
+    px(pixeles * zoom() as f32 / 100.0)
+}
+
+/// El tamaño de un "rem" con el zoom puesto (los textos y espacios de GPUI van en rems)
+pub fn rem() -> Pixels {
+    z(16.0)
+}
 
 // ---- Lo que usa el resto de la app -----------------------------------------------------
 
@@ -760,5 +1026,51 @@ mod pruebas {
 
         // Sin acento no es un tema
         assert!(leer_tema_propio(&json!({ "fondo": "#000000", "texto": "#ffffff" })).is_none());
+    }
+
+    #[test]
+    fn el_zoom_va_de_paso_en_paso_sin_pasarse() {
+        poner_zoom(100);
+        assert_eq!(zoom_movido(1), 110);
+        assert_eq!(zoom_movido(-1), 90);
+        poner_zoom(150);
+        assert_eq!(zoom_movido(1), 150);
+        poner_zoom(10);
+        assert_eq!(zoom(), 80);
+        poner_zoom(100);
+    }
+
+    #[test]
+    fn las_variantes_de_noto_no_se_ofrecen() {
+        assert!(es_para_elegir("Noto Sans"));
+        assert!(es_para_elegir("Noto Sans Mono"));
+        assert!(es_para_elegir("Hack"));
+        assert!(!es_para_elegir("Noto Sans Arabic"));
+        assert!(!es_para_elegir("Noto Sans CJK JP"));
+        assert!(!es_para_elegir("Noto Color Emoji"));
+    }
+
+    #[test]
+    fn una_fuente_que_no_esta_deja_la_de_siempre() {
+        anotar_fuentes(vec![
+            "Noto Sans".into(),
+            "Hack".into(),
+        ]);
+        poner_fuente_propia(Some("Una Que No Existe".into()));
+        assert_eq!(fuente(), FUENTE);
+        poner_fuente_propia(Some("Hack".into()));
+        assert_eq!(fuente(), "Hack");
+        poner_fuente_propia(None);
+    }
+
+    #[test]
+    fn los_efectos_se_guardan_y_se_leen_igual() {
+        for efecto in EfectoLetra::TODOS {
+            assert_eq!(EfectoLetra::desde_clave(efecto.clave()), Some(efecto));
+            poner_efecto_propio(Some(efecto));
+            assert_eq!(efecto_elegido(), Some(efecto));
+        }
+        poner_efecto_propio(None);
+        assert_eq!(efecto_elegido(), None);
     }
 }

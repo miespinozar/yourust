@@ -225,6 +225,13 @@ impl Yourust {
                 .barras(),
             tema: tema::tema().clave,
             acento_propio: tema::acento_propio(),
+            fuente: tema::fuente_elegida(),
+            efecto_letra: tema::efecto_elegido().map(|efecto| {
+                efecto
+                    .clave()
+                    .to_owned()
+            }),
+            zoom: tema::zoom(),
         }
         .guardar();
     }
@@ -241,6 +248,37 @@ impl Yourust {
         tema::poner_acento_propio(color);
         self.guardar_ajustes();
         cx.refresh_windows();
+    }
+
+    /// Una fuente encima del tema (`None`: la del tema)
+    pub fn poner_fuente(&mut self, fuente: Option<String>, cx: &mut Context<Self>) {
+        tema::poner_fuente_propia(fuente);
+        self.guardar_ajustes();
+        cx.refresh_windows();
+    }
+
+    /// Un efecto de la letra encima del tema (`None`: el del tema)
+    pub fn poner_efecto_letra(
+        &mut self,
+        efecto: Option<tema::EfectoLetra>,
+        cx: &mut Context<Self>,
+    ) {
+        tema::poner_efecto_propio(efecto);
+        self.guardar_ajustes();
+        cx.notify();
+    }
+
+    /// El zoom de toda la app
+    pub fn poner_zoom(&mut self, porcentaje: u32, cx: &mut Context<Self>) {
+        tema::poner_zoom(porcentaje);
+        self.guardar_ajustes();
+        cx.refresh_windows();
+    }
+
+    /// Abre la lista de fuentes
+    pub fn abrir_fuentes(&mut self, cx: &mut Context<Self>) {
+        self.dialogo = Some(Dialogo::Fuentes);
+        cx.notify();
     }
 
     /// Abre la ventanita de los temas

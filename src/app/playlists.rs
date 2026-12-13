@@ -63,6 +63,8 @@ pub enum Dialogo {
     Ecualizador,
     /// Los temas y el acento (se abre desde las opciones)
     Temas,
+    /// Las fuentes instaladas para elegir (se abre desde los temas)
+    Fuentes,
 }
 
 impl Yourust {

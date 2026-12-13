@@ -6,7 +6,6 @@
 
 use gpui::{
     Context, FontWeight, IntoElement, MouseButton, Pixels, Point, Render, Window, div, prelude::*,
-    px,
 };
 
 use crate::app::{EstadoPlaylist, PlaylistAbierta, Yourust};
@@ -280,7 +279,7 @@ impl Render for CancionArrastrada {
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(tema::texto())
-                    .font_family(tema::FUENTE)
+                    .font_family(tema::fuente())
                     .shadow_md()
                     .child(
                         self.titulo
@@ -356,7 +355,7 @@ fn fila(
         .child(
             div()
                 .relative()
-                .w(px(24.0))
+                .w(tema::z(24.0))
                 .flex()
                 .justify_end()
                 .text_sm()
@@ -432,7 +431,7 @@ fn fila(
         // Duración
         .child(
             div()
-                .w(px(48.0))
+                .w(tema::z(48.0))
                 .flex()
                 .justify_end()
                 .text_sm()

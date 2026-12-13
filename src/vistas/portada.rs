@@ -3,17 +3,17 @@
 
 use std::sync::Arc;
 
-use gpui::{Image, IntoElement, ObjectFit, StyledImage, div, img, prelude::*, px};
+use gpui::{Image, IntoElement, ObjectFit, StyledImage, div, img, prelude::*};
 
 use crate::tema;
 
 pub fn dibujar(imagen: Option<Arc<Image>>, tamano: f32) -> impl IntoElement {
     div()
-        .size(px(tamano))
+        .size(tema::z(tamano))
         .flex_none()
         // Esquinas redondeadas: lo que se sale del borde no se dibuja
         // Lo redondeado depende del tema (nunca más que un círculo)
-        .rounded(px(tema::redondeo().min(tamano / 2.0)))
+        .rounded(tema::z(tema::redondeo().min(tamano / 2.0)))
         .overflow_hidden()
         .bg(tema::superficie())
         .when_some(imagen, |cuadro, imagen| {

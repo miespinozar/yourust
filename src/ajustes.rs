@@ -41,6 +41,12 @@ pub struct Ajustes {
     pub tema: String,
     /// Un acento propio encima del tema, si se eligió uno
     pub acento_propio: Option<u32>,
+    /// Una fuente elegida encima del tema
+    pub fuente: Option<String>,
+    /// Un efecto de la letra elegido encima del tema (su clave)
+    pub efecto_letra: Option<String>,
+    /// El zoom, en porcentaje
+    pub zoom: u32,
 }
 
 impl Default for Ajustes {
@@ -56,6 +62,9 @@ impl Default for Ajustes {
             ecualizador: [0.0; 10],
             tema: tema::POR_DEFECTO.to_owned(),
             acento_propio: None,
+            fuente: None,
+            efecto_letra: None,
+            zoom: 100,
         }
     }
 }
@@ -123,6 +132,15 @@ impl Ajustes {
             acento_propio: valor["acento_propio"]
                 .as_str()
                 .and_then(tema::leer_hex),
+            fuente: valor["fuente"]
+                .as_str()
+                .map(str::to_owned),
+            efecto_letra: valor["efecto_letra"]
+                .as_str()
+                .map(str::to_owned),
+            zoom: valor["zoom"]
+                .as_u64()
+                .map_or(de_fabrica.zoom, |zoom| zoom as u32),
         }
     }
 
@@ -143,6 +161,9 @@ impl Ajustes {
             "ecualizador": self.ecualizador,
             "tema": self.tema,
             "acento_propio": self.acento_propio.map(tema::escribir_hex),
+            "fuente": self.fuente,
+            "efecto_letra": self.efecto_letra,
+            "zoom": self.zoom,
         })
     }
 }
@@ -184,6 +205,9 @@ mod pruebas {
             ],
             tema: "teto".into(),
             acento_propio: Some(0x38bdf8),
+            fuente: Some("Hack".into()),
+            efecto_letra: Some("brillo".into()),
+            zoom: 125,
         };
         assert_eq!(Ajustes::leer(&ajustes.escribir()), ajustes);
     }

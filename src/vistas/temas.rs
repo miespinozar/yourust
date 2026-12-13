@@ -1,11 +1,12 @@
 // La ventanita de los temas: una vista previa de cada uno (su fondo, su barra, su
 // acento y un "Aa" con su texto) para elegir, los acentos para ponerle uno propio encima,
-// y cómo armar un tema propio con un archivo.
+// el efecto de la letra, la fuente (con su propia lista) y cómo armar un tema propio
+// con un archivo.
 
-use gpui::{AnyElement, Context, ElementId, FontWeight, IntoElement, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, ElementId, FontWeight, IntoElement, div, prelude::*, rgb};
 
 use crate::app::Yourust;
-use crate::tema::{self, Tema};
+use crate::tema::{self, EfectoLetra, Tema};
 use crate::vistas::dialogo::{boton_listo, chip, tarjeta};
 
 /// Ancho de la ventanita (más ancha que las otras: es una grilla)
@@ -32,12 +33,12 @@ pub fn dibujar(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
         .any(|otro| otro.clave == tema::PROPIO);
 
     tarjeta("Temas")
-        .w(px(ANCHO))
+        .w(tema::z(ANCHO))
         // La grilla de vistas previas
         .child(
             div()
                 .id("grilla-de-temas")
-                .max_h(px(ALTO_GRILLA))
+                .max_h(tema::z(ALTO_GRILLA))
                 .overflow_y_scroll()
                 .flex()
                 .flex_row()
@@ -88,6 +89,10 @@ pub fn dibujar(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                         ),
                 ),
         )
+        // El efecto de la letra
+        .child(seccion_efecto(cx))
+        // La fuente
+        .child(seccion_fuente(cx))
         // El tema propio
         .child(
             div()
@@ -117,6 +122,195 @@ pub fn dibujar(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
         .into_any_element()
 }
 
+fn seccion_efecto(cx: &Context<Yourust>) -> impl IntoElement {
+    let elegido = tema::efecto_elegido();
+    let del_tema = tema::tema().efecto_letra;
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Efecto de la letra"),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(chip(
+                    "efecto-del-tema",
+                    format!("El del tema ({})", del_tema.nombre()),
+                    elegido.is_none(),
+                    cx,
+                    |app, cx| app.poner_efecto_letra(None, cx),
+                ))
+                .children(
+                    EfectoLetra::TODOS
+                        .iter()
+                        .enumerate()
+                        .map(|(numero, &efecto)| {
+                            chip(
+                                ElementId::named_usize("efecto", numero),
+                                efecto
+                                    .nombre()
+                                    .to_owned(),
+                                elegido == Some(efecto),
+                                cx,
+                                move |app, cx| app.poner_efecto_letra(Some(efecto), cx),
+                            )
+                        }),
+                ),
+        )
+}
+
+fn seccion_fuente(cx: &Context<Yourust>) -> impl IntoElement {
+    let elegida = tema::fuente_elegida();
+    let en_uso = tema::fuente();
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Fuente"),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(tema::texto_suave())
+                        .child(if elegida.is_some() {
+                            format!("{en_uso} (elegida)")
+                        } else {
+                            format!("{en_uso} (la del tema)")
+                        }),
+                ),
+        )
+        .when(elegida.is_some(), |fila| {
+            fila.child(chip(
+                "fuente-del-tema",
+                "La del tema".into(),
+                false,
+                cx,
+                |app, cx| app.poner_fuente(None, cx),
+            ))
+        })
+        .child(chip(
+            "elegir-fuente",
+            "Elegir ›".into(),
+            false,
+            cx,
+            |app, cx| app.abrir_fuentes(cx),
+        ))
+}
+
+/// La lista de fuentes instaladas, cada una escrita con ella misma
+pub fn dibujar_fuentes(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
+    let elegida = tema::fuente_elegida();
+    let fuentes = tema::fuentes_para_elegir();
+    tarjeta("Fuente")
+        .child(
+            div()
+                .text_sm()
+                .text_color(tema::texto_suave())
+                .child(format!(
+                    "{} fuentes instaladas. Elige una para toda la app (encima del tema).",
+                    fuentes.len()
+                )),
+        )
+        .child(
+            div()
+                .id("lista-de-fuentes")
+                .max_h(tema::z(ALTO_GRILLA))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .child(fila_de_fuente(0, None, elegida.is_none(), cx))
+                .children(
+                    fuentes
+                        .into_iter()
+                        .enumerate()
+                        .map(|(numero, fuente)| {
+                            let es_la_elegida = elegida.as_deref() == Some(fuente.as_str());
+                            fila_de_fuente(numero + 1, Some(fuente), es_la_elegida, cx)
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_between()
+                .child(
+                    div()
+                        .id("volver-a-temas")
+                        .px_4()
+                        .py_2()
+                        .text_sm()
+                        .text_color(tema::texto_suave())
+                        .hover(|estilo| estilo.text_color(tema::texto()))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|app, _, _, cx| app.abrir_temas(cx)))
+                        .child("← Temas"),
+                )
+                .child(boton_listo(cx)),
+        )
+        .into_any_element()
+}
+
+/// Una fuente de la lista (o "la del tema", con `None`), escrita con ella misma
+fn fila_de_fuente(
+    numero: usize,
+    fuente: Option<String>,
+    elegida: bool,
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
+    let nombre = fuente
+        .clone()
+        .unwrap_or_else(|| "La del tema".to_owned());
+    let para_el_clic = fuente.clone();
+    div()
+        .id(ElementId::named_usize("fuente", numero))
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .when(elegida, |fila| fila.bg(tema::superficie_hover()))
+        .hover(|estilo| estilo.bg(tema::superficie_hover()))
+        .cursor_pointer()
+        .on_click(cx.listener(move |app, _, _, cx| app.poner_fuente(para_el_clic.clone(), cx)))
+        .child(
+            div()
+                .when_some(fuente, |texto, fuente| texto.font_family(fuente))
+                .when(elegida, |texto| {
+                    texto
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tema::acento())
+                })
+                .child(nombre),
+        )
+        .when(elegida, |fila| {
+            fila.child(
+                div()
+                    .text_xs()
+                    .text_color(tema::texto_suave())
+                    .child("✓"),
+            )
+        })
+}
+
 /// Cómo armar un tema propio (y si ya hay uno)
 fn explicacion_del_tema_propio(hay_propio: bool) -> String {
     let archivo = tema::archivo_del_tema_propio()
@@ -131,7 +325,7 @@ fn explicacion_del_tema_propio(hay_propio: bool) -> String {
         "Cuando exista, aparece al final de la lista."
     };
     format!(
-        "Tema propio: {archivo} con \"fondo\", \"texto\" y \"acento\" (\"#rrggbb\"), y si quieres \"claro\", \"fondo_ahora_suena\" (animado, degradado, portada o liso), \"redondeo\", \"letra\" (normal, grande o enorme) y \"letra_al_centro\". {estado}"
+        "Tema propio: {archivo} con \"fondo\", \"texto\" y \"acento\" (\"#rrggbb\"), y si quieres \"claro\", \"fondo_ahora_suena\" (animado, degradado, portada o liso), \"redondeo\", \"letra\" (normal, grande o enorme), \"letra_al_centro\", \"efecto_letra\" (simple, profundidad o brillo) y \"fuente\". {estado}"
     )
 }
 
@@ -157,7 +351,7 @@ fn vista_previa(
 
     div()
         .id(ElementId::named_usize("tema", numero))
-        .w(px(PREVIA))
+        .w(tema::z(PREVIA))
         .flex()
         .flex_col()
         .gap_1()
@@ -165,8 +359,8 @@ fn vista_previa(
         .on_click(cx.listener(move |app, _, _, cx| app.poner_tema(&clave, cx)))
         .child(
             div()
-                .h(px(80.0))
-                .rounded(px(redondeo.max(4.0)))
+                .h(tema::z(80.0))
+                .rounded(tema::z(redondeo.max(4.0)))
                 .overflow_hidden()
                 .border_2()
                 .border_color(borde)
@@ -183,8 +377,8 @@ fn vista_previa(
                         .gap_2()
                         .child(
                             div()
-                                .size(px(26.0))
-                                .rounded(px(redondeo / 2.0))
+                                .size(tema::z(26.0))
+                                .rounded(tema::z(redondeo / 2.0))
                                 .bg(rgb(colores.superficie)),
                         )
                         .child(
@@ -201,8 +395,8 @@ fn vista_previa(
                                 )
                                 .child(
                                     div()
-                                        .w(px(48.0))
-                                        .h(px(4.0))
+                                        .w(tema::z(48.0))
+                                        .h(tema::z(4.0))
                                         .rounded_full()
                                         .bg(rgb(colores.texto_suave)),
                                 ),
@@ -211,15 +405,15 @@ fn vista_previa(
                 // La barra del reproductor, con su progreso en el acento
                 .child(
                     div()
-                        .h(px(16.0))
+                        .h(tema::z(16.0))
                         .bg(rgb(colores.fondo_barras))
                         .flex()
                         .items_center()
                         .px_2()
                         .child(
                             div()
-                                .w(px(56.0))
-                                .h(px(3.0))
+                                .w(tema::z(56.0))
+                                .h(tema::z(3.0))
                                 .rounded_full()
                                 .bg(rgb(colores.acento)),
                         ),
@@ -247,9 +441,9 @@ fn punto_de_color(
 ) -> impl IntoElement {
     div()
         .id(ElementId::named_usize("acento", numero))
-        .size(px(26.0))
+        .size(tema::z(26.0))
         .rounded_full()
-        .p(px(3.0))
+        .p(tema::z(3.0))
         .border_2()
         .border_color(if elegido {
             tema::texto()

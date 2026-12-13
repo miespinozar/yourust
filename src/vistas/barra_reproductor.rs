@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui::{
     Bounds, Context, DragMoveEvent, EmptyView, FontWeight, IntoElement, MouseButton,
-    MouseDownEvent, Pixels, Point, ScrollDelta, ScrollEvent, canvas, div, prelude::*, px, relative,
+    MouseDownEvent, Pixels, Point, ScrollDelta, ScrollEvent, canvas, div, prelude::*, relative,
 };
 
 use crate::app::Yourust;
@@ -35,7 +35,7 @@ pub enum Deslizador {
 pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
         // Tamaño y orden: tres columnas
-        .h(px(80.0))
+        .h(tema::z(80.0))
         .w_full()
         .flex()
         .flex_row()
@@ -114,7 +114,7 @@ fn cancion_actual(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
 
     div()
         .id("cancion-actual")
-        .w(px(280.0))
+        .w(tema::z(280.0))
         .flex()
         .flex_row()
         .items_center()
@@ -163,7 +163,7 @@ fn controles(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
 
     div()
         .flex_1()
-        .max_w(px(560.0))
+        .max_w(tema::z(560.0))
         .flex()
         .flex_col()
         .items_center()
@@ -237,7 +237,7 @@ fn controles(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
 fn volumen(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
         .id("zona-volumen")
-        .w(px(280.0))
+        .w(tema::z(280.0))
         .flex()
         .flex_row()
         .items_center()
@@ -268,7 +268,7 @@ fn volumen(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .child(Icono::Volumen.dibujar(20.0, tema::texto_suave()))
         .child(
             div()
-                .w(px(110.0))
+                .w(tema::z(110.0))
                 .flex()
                 .child(deslizador(
                     Deslizador::Volumen,
@@ -294,7 +294,7 @@ fn boton_play(fase: Fase, cx: &Context<Yourust>) -> impl IntoElement {
 
     div()
         .id("play")
-        .size(px(40.0))
+        .size(tema::z(40.0))
         .rounded_full()
         .flex()
         .items_center()
@@ -440,7 +440,7 @@ fn boton_salto(segundos: i64, cx: &Context<Yourust>) -> impl IntoElement {
         .child(
             div()
                 .absolute()
-                .text_size(px(9.0))
+                .text_size(tema::z(9.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(tema::texto())
                 .child(
@@ -470,7 +470,7 @@ fn deslizador(
         .id(id)
         // Más alto que la barra, para que sea fácil atinarle con el mouse
         .flex_1()
-        .h(px(14.0))
+        .h(tema::z(14.0))
         .flex()
         .items_center()
         .relative()
@@ -532,7 +532,7 @@ fn fraccion_en(posicion: Point<Pixels>, limites: Bounds<Pixels>) -> f32 {
 fn barra(lleno: f32) -> impl IntoElement {
     div()
         .flex_1()
-        .h(px(4.0))
+        .h(tema::z(4.0))
         .relative()
         .rounded_full()
         .bg(tema::superficie_hover())
@@ -549,9 +549,9 @@ fn barra(lleno: f32) -> impl IntoElement {
             div()
                 .absolute()
                 .left(relative(lleno))
-                .top(px(2.0 - BOLITA / 2.0))
-                .ml(px(-BOLITA / 2.0))
-                .size(px(BOLITA))
+                .top(tema::z(2.0 - BOLITA / 2.0))
+                .ml(tema::z(-BOLITA / 2.0))
+                .size(tema::z(BOLITA))
                 .rounded_full()
                 .bg(tema::acento())
                 .shadow_sm(),
@@ -577,6 +577,7 @@ pub fn formatear_tiempo(tiempo: Duration) -> String {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use gpui::px;
 
     fn limites_de_prueba() -> Bounds<Pixels> {
         // Barra de 200 px de ancho que empieza en x = 100

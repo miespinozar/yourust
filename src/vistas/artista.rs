@@ -6,7 +6,7 @@
 
 use gpui::{
     Context, Div, ElementId, FontWeight, IntoElement, ObjectFit, Stateful, StyledImage, div, img,
-    prelude::*, px,
+    prelude::*,
 };
 
 use crate::app::{EstadoArtista, Yourust};
@@ -131,7 +131,7 @@ fn cabecera(app: &Yourust, artista: &Artista) -> impl IntoElement {
     div()
         .relative()
         .mx_8()
-        .h(px(BANNER))
+        .h(tema::z(BANNER))
         .rounded_lg()
         .overflow_hidden()
         .bg(tema::superficie())
@@ -234,7 +234,7 @@ fn fila(
         .on_click(cx.listener(move |app, _, _, cx| app.tocar_cancion_del_artista(indice, cx)))
         .child(
             div()
-                .w(px(24.0))
+                .w(tema::z(24.0))
                 .flex()
                 .justify_end()
                 .text_sm()

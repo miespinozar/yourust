@@ -2,7 +2,7 @@
 // (como la página de álbum de YouTube Music), abajo sus canciones.
 // La que suena queda en rojo; un clic en cualquiera la hace sonar.
 
-use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px};
+use gpui::{Context, FontWeight, IntoElement, div, prelude::*};
 
 use crate::app::Yourust;
 use crate::audio::Fase;
@@ -194,7 +194,7 @@ fn fila(
         // Número, o el parlante si es la que suena
         .child(
             div()
-                .w(px(24.0))
+                .w(tema::z(24.0))
                 .flex()
                 .justify_end()
                 .text_sm()
