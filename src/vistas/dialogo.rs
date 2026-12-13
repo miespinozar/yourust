@@ -14,8 +14,10 @@ use gpui::{
 use crate::app::{Dialogo, Yourust};
 use crate::biblioteca::OpcionPlaylist;
 use crate::cancion::Cancion;
+use crate::ecualizador::{PRESETS, nombre_del_preset};
 use crate::iconos::Icono;
 use crate::tema;
+use crate::vistas::ecualizador as vista_ecualizador;
 
 /// Ancho de la ventanita
 const ANCHO: f32 = 420.0;
@@ -35,6 +37,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> Option<AnyElement> {
         Dialogo::Renombrar { .. } => con_nombre(app, "Cambiar nombre", "Guardar", cx),
         Dialogo::Borrar { titulo, .. } => borrar(titulo, cx),
         Dialogo::Opciones => opciones(app, cx),
+        Dialogo::Ecualizador => ecualizador(app, cx),
     };
 
     Some(
@@ -343,6 +346,8 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
         )
         // Velocidad y tono
         .child(seccion_velocidad(app, cx))
+        // Crossfade y el botón del ecualizador
+        .child(seccion_crossfade(app, cx))
         // Saltar silencios
         .child(
             div()
@@ -378,6 +383,154 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
             div()
                 .flex()
                 .justify_end()
+                .child(boton_listo(cx)),
+        )
+        .into_any_element()
+}
+
+/// Los segundos de crossfade que se ofrecen (0: apagado)
+const SEGUNDOS_DE_CROSSFADE: [u32; 5] = [
+    0, 3, 6, 9, 12,
+];
+
+fn seccion_crossfade(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+    let estado = &app
+        .audio
+        .estado;
+    let actual = estado
+        .crossfade()
+        .as_secs() as u32;
+    let barras = estado
+        .ecualizador
+        .barras();
+    let curva = match nombre_del_preset(&barras) {
+        Some(nombre) => nombre.to_owned(),
+        None => "Personalizado".to_owned(),
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Crossfade"),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(tema::texto_suave())
+                .child(
+                    "La canción que termina se va apagando mientras la siguiente sube. Apagado, pasan pegadas sin pausa.",
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .children(
+                    SEGUNDOS_DE_CROSSFADE.map(|segundos| {
+                        let texto = if segundos == 0 {
+                            "Apagado".to_owned()
+                        } else {
+                            format!("{segundos} s")
+                        };
+                        chip(
+                            gpui::ElementId::named_usize("crossfade", segundos as usize),
+                            texto,
+                            actual == segundos,
+                            cx,
+                            move |app, cx| app.poner_crossfade(segundos, cx),
+                        )
+                    }),
+                ),
+        )
+        // El ecualizador, en su propia ventanita
+        .child(
+            div()
+                .id("abrir-ecualizador")
+                .mt_2()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .px_3()
+                .py_2()
+                .rounded_lg()
+                .border_1()
+                .border_color(tema::borde())
+                .hover(|estilo| estilo.bg(tema::superficie_hover()))
+                .cursor_pointer()
+                .on_click(cx.listener(|app, _, _, cx| app.abrir_ecualizador(cx)))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Ecualizador"),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(tema::texto_suave())
+                        .child(format!("{curva} ›")),
+                ),
+        )
+}
+
+// ---- Ecualizador ----
+
+fn ecualizador(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
+    let barras = app
+        .audio
+        .estado
+        .ecualizador
+        .barras();
+    let elegido = nombre_del_preset(&barras);
+
+    tarjeta("Ecualizador")
+        .w(px(560.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .children(
+                    PRESETS
+                        .iter()
+                        .enumerate()
+                        .map(|(numero, (nombre, curva))| {
+                            let curva = *curva;
+                            chip(
+                                gpui::ElementId::named_usize("preset", numero),
+                                (*nombre).to_owned(),
+                                elegido == Some(*nombre),
+                                cx,
+                                move |app, cx| app.poner_ecualizador(curva, cx),
+                            )
+                        }),
+                ),
+        )
+        .child(vista_ecualizador::barras(app, cx))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_between()
+                .child(
+                    div()
+                        .id("volver-a-opciones")
+                        .px_4()
+                        .py_2()
+                        .text_sm()
+                        .text_color(tema::texto_suave())
+                        .hover(|estilo| estilo.text_color(tema::texto()))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|app, _, _, cx| app.abrir_opciones(cx)))
+                        .child("← Opciones"),
+                )
                 .child(boton_listo(cx)),
         )
         .into_any_element()

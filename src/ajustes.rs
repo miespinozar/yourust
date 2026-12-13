@@ -1,5 +1,5 @@
 // Las preferencias que se recuerdan al volver a abrir la app: repetir, aleatorio,
-// saltar el silencio del final, y la velocidad y el tono. Van en ~/.config/yourust/ajustes.json.
+// saltar el silencio del final, la velocidad y el tono, el crossfade y el ecualizador. Van en ~/.config/yourust/ajustes.json.
 //
 // Como en la caché, un archivo que no se entiende (o al que le falta algo) no rompe
 // nada: lo que no se pudo leer queda como viene de fábrica.
@@ -31,6 +31,10 @@ pub struct Ajustes {
     pub velocidad: f32,
     pub mantener_tono: bool,
     pub semitonos: i32,
+    /// Segundos (0: apagado)
+    pub crossfade_s: u32,
+    /// Las barras del ecualizador, en dB
+    pub ecualizador: [f32; 10],
 }
 
 impl Default for Ajustes {
@@ -42,6 +46,8 @@ impl Default for Ajustes {
             velocidad: 1.0,
             mantener_tono: true,
             semitonos: 0,
+            crossfade_s: 0,
+            ecualizador: [0.0; 10],
         }
     }
 }
@@ -99,6 +105,10 @@ impl Ajustes {
             semitonos: valor["semitonos"]
                 .as_i64()
                 .map_or(de_fabrica.semitonos, |semitonos| semitonos as i32),
+            crossfade_s: valor["crossfade_s"]
+                .as_u64()
+                .map_or(de_fabrica.crossfade_s, |segundos| segundos.min(12) as u32),
+            ecualizador: leer_ecualizador(&valor["ecualizador"]).unwrap_or(de_fabrica.ecualizador),
         }
     }
 
@@ -115,8 +125,26 @@ impl Ajustes {
             "velocidad": self.velocidad,
             "mantener_tono": self.mantener_tono,
             "semitonos": self.semitonos,
+            "crossfade_s": self.crossfade_s,
+            "ecualizador": self.ecualizador,
         })
     }
+}
+
+/// Las 10 barras del ecualizador, si están las 10 y son números
+fn leer_ecualizador(valor: &Value) -> Option<[f32; 10]> {
+    let barras = valor.as_array()?;
+    if barras.len() != 10 {
+        return None;
+    }
+    let mut leidas = [0.0; 10];
+    for (barra, valor) in leidas
+        .iter_mut()
+        .zip(barras)
+    {
+        *barra = valor.as_f64()? as f32;
+    }
+    Some(leidas)
 }
 
 // ---- Pruebas -------------------------------------------------------------------
@@ -134,6 +162,10 @@ mod pruebas {
             velocidad: 1.25,
             mantener_tono: false,
             semitonos: -2,
+            crossfade_s: 6,
+            ecualizador: [
+                1.0, 2.0, 3.0, 0.0, -1.5, 0.0, 0.0, 4.0, 5.0, 6.0,
+            ],
         };
         assert_eq!(Ajustes::leer(&ajustes.escribir()), ajustes);
     }

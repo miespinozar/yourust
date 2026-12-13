@@ -12,6 +12,7 @@ pub mod caja_texto;
 pub mod cola;
 pub mod contenido;
 pub mod dialogo;
+pub mod ecualizador;
 pub mod explorar;
 pub mod marco;
 pub mod me_gusta;
