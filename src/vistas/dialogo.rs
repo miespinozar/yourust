@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, Context, Focusable, FontWeight, IntoElement, MouseButton, Rgba, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 
 use crate::app::{Dialogo, Yourust};
@@ -40,6 +40,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> Option<AnyElement> {
         Dialogo::Opciones => opciones(app, cx),
         Dialogo::Ecualizador => ecualizador(app, cx),
         Dialogo::Temas => vista_temas::dibujar(app, cx),
+        Dialogo::Fuentes => vista_temas::dibujar_fuentes(app, cx),
     };
 
     Some(
@@ -70,7 +71,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> Option<AnyElement> {
 /// La tarjeta de la ventanita: un clic adentro no la cierra
 pub(crate) fn tarjeta(titulo: &str) -> gpui::Div {
     div()
-        .w(px(ANCHO))
+        .w(tema::z(ANCHO))
         .flex()
         .flex_col()
         .gap_4()
@@ -98,7 +99,7 @@ fn agregar(
 ) -> AnyElement {
     let lista = div()
         .id("playlists-para-agregar")
-        .max_h(px(ALTO_LISTA))
+        .max_h(tema::z(ALTO_LISTA))
         .overflow_y_scroll()
         .flex()
         .flex_col()
@@ -346,8 +347,9 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                         )),
                 ),
         )
-        // El tema
+        // El tema y el zoom
         .child(seccion_tema(cx))
+        .child(seccion_zoom(cx))
         // Velocidad y tono
         .child(seccion_velocidad(app, cx))
         // Crossfade y el botón del ecualizador
@@ -390,6 +392,49 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                 .child(boton_listo(cx)),
         )
         .into_any_element()
+}
+
+/// El zoom de toda la app (también con Ctrl+= / Ctrl+- / Ctrl+0)
+fn seccion_zoom(cx: &Context<Yourust>) -> impl IntoElement {
+    let actual = tema::zoom();
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_baseline()
+                .gap_2()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Zoom"),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(tema::texto_suave())
+                        .child("Ctrl+= / Ctrl+- / Ctrl+0"),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .children(tema::ZOOMS.map(|porcentaje| {
+                    chip(
+                        gpui::ElementId::named_usize("zoom", porcentaje as usize),
+                        format!("{porcentaje} %"),
+                        porcentaje == actual,
+                        cx,
+                        move |app, cx| app.poner_zoom(porcentaje, cx),
+                    )
+                })),
+        )
 }
 
 /// El tema que se usa, y el botón para elegir otro (en su propia ventanita)
@@ -524,7 +569,7 @@ fn ecualizador(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
     let elegido = nombre_del_preset(&barras);
 
     tarjeta("Ecualizador")
-        .w(px(560.0))
+        .w(tema::z(560.0))
         .child(
             div()
                 .flex()
@@ -755,16 +800,16 @@ fn interruptor(prendido: bool) -> impl IntoElement {
     };
     div()
         .flex_none()
-        .w(px(40.0))
-        .h(px(22.0))
-        .p(px(3.0))
+        .w(tema::z(40.0))
+        .h(tema::z(22.0))
+        .p(tema::z(3.0))
         .rounded_full()
         .bg(fondo)
         .flex()
         .when(prendido, |interruptor| interruptor.justify_end())
         .child(
             div()
-                .size(px(16.0))
+                .size(tema::z(16.0))
                 .rounded_full()
                 .bg(tema::texto()),
         )

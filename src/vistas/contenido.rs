@@ -3,7 +3,7 @@
 // En Explorar, los estrenos, rankings y ánimos de YouTube Music.
 // El Inicio sin sesión todavía es de mentira, para ver cómo queda el diseño.
 
-use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px};
+use gpui::{Context, FontWeight, IntoElement, div, prelude::*};
 
 use crate::app::{Pagina, Yourust};
 use crate::tema;
@@ -100,14 +100,14 @@ fn seccion(titulo: &'static str) -> impl IntoElement {
 /// Tarjeta de un álbum o playlist: portada cuadrada y dos líneas de texto
 fn tarjeta(numero: usize) -> impl IntoElement {
     div()
-        .w(px(160.0))
+        .w(tema::z(160.0))
         .flex()
         .flex_col()
         .gap_2()
         // Portada (todavía sin imagen)
         .child(
             div()
-                .size(px(160.0))
+                .size(tema::z(160.0))
                 .rounded_lg()
                 .bg(tema::superficie()),
         )

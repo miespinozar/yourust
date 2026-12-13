@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui::{
     Bounds, Context, DragMoveEvent, EmptyView, FontWeight, IntoElement, MouseButton,
-    MouseDownEvent, Pixels, Point, canvas, div, prelude::*, px,
+    MouseDownEvent, Pixels, Point, canvas, div, prelude::*,
 };
 
 use crate::app::Yourust;
@@ -100,8 +100,8 @@ fn deslizador(
     div()
         .id(("banda-del-ecualizador", banda))
         // Más ancha que la línea, para atinarle fácil
-        .w(px(28.0))
-        .h(px(ALTO))
+        .w(tema::z(28.0))
+        .h(tema::z(ALTO))
         .relative()
         .flex()
         .justify_center()
@@ -109,7 +109,7 @@ fn deslizador(
         // La línea de fondo
         .child(
             div()
-                .w(px(4.0))
+                .w(tema::z(4.0))
                 .h_full()
                 .rounded_full()
                 .bg(tema::borde()),
@@ -118,9 +118,9 @@ fn deslizador(
         .child(
             div()
                 .absolute()
-                .top(px(arriba_del_lleno))
-                .w(px(4.0))
-                .h(px(alto_lleno))
+                .top(tema::z(arriba_del_lleno))
+                .w(tema::z(4.0))
+                .h(tema::z(alto_lleno))
                 .rounded_full()
                 .bg(tema::acento()),
         )
@@ -128,17 +128,17 @@ fn deslizador(
         .child(
             div()
                 .absolute()
-                .top(px(ALTO / 2.0 - 0.5))
-                .w(px(12.0))
-                .h(px(1.0))
+                .top(tema::z(ALTO / 2.0 - 0.5))
+                .w(tema::z(12.0))
+                .h(tema::z(1.0))
                 .bg(tema::texto_suave()),
         )
         // La bolita
         .child(
             div()
                 .absolute()
-                .top(px(desde_arriba * ALTO - 6.0))
-                .size(px(12.0))
+                .top(tema::z(desde_arriba * ALTO - 6.0))
+                .size(tema::z(12.0))
                 .rounded_full()
                 .bg(tema::texto()),
         )
@@ -195,6 +195,7 @@ fn fraccion_en(posicion: Point<Pixels>, limites: Bounds<Pixels>) -> f32 {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use gpui::px;
     use gpui::{point, size};
 
     #[test]

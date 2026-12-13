@@ -10,7 +10,7 @@
 // ventanita → "Mantener por encima de otras" (el mismo menú de la ventana grande).
 
 use gpui::{
-    Context, Entity, FontWeight, IntoElement, MouseButton, Render, Window, div, prelude::*, px,
+    Context, Entity, FontWeight, IntoElement, MouseButton, Render, Window, div, prelude::*,
     relative,
 };
 
@@ -92,7 +92,10 @@ impl Render for MiniReproductor {
         let paleta = app.paleta_actual();
         let segundos = app.segundos();
 
+        // El zoom y la fuente, como en la ventana grande
+        window.set_rem_size(tema::rem());
         let contenido = div()
+            .font_family(tema::fuente())
             .size_full()
             .relative()
             .rounded_lg()
@@ -173,7 +176,7 @@ impl Render for MiniReproductor {
                             // Progreso (solo para mirar: adelantar se hace en la grande)
                             .child(
                                 div()
-                                    .h(px(3.0))
+                                    .h(tema::z(3.0))
                                     .w_full()
                                     .rounded_full()
                                     .bg(tema::superficie_hover())
@@ -220,7 +223,7 @@ fn boton_play(fase: Fase, cx: &mut Context<MiniReproductor>) -> impl IntoElement
     };
     div()
         .id("mini-play")
-        .size(px(32.0))
+        .size(tema::z(32.0))
         .rounded_full()
         .flex()
         .items_center()

@@ -279,6 +279,14 @@ impl Yourust {
         audio.crossfade(ajustes.crossfade_s);
         tema::poner_tema(&ajustes.tema);
         tema::poner_acento_propio(ajustes.acento_propio);
+        tema::poner_fuente_propia(ajustes.fuente);
+        tema::poner_efecto_propio(
+            ajustes
+                .efecto_letra
+                .as_deref()
+                .and_then(tema::EfectoLetra::desde_clave),
+        );
+        tema::poner_zoom(ajustes.zoom);
         audio
             .estado
             .ecualizador
@@ -1986,6 +1994,8 @@ impl Render for Yourust {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Los temas con acento de portada lo sacan de la canción que suena
         tema::poner_color_de_portada(self.color_de_portada());
+        // El zoom: los textos y espacios de GPUI van en rems
+        window.set_rem_size(tema::rem());
 
         let app = div()
             // Ventana completa, en columna: barra de título, cuerpo y reproductor
@@ -1995,7 +2005,7 @@ impl Render for Yourust {
             // Colores y fuente
             .bg(tema::fondo())
             .text_color(tema::texto())
-            .font_family(tema::FUENTE)
+            .font_family(tema::fuente())
             // Barra de título propia
             .child(barra_titulo::dibujar(window.is_maximized()))
             // Cuerpo: barra lateral + contenido

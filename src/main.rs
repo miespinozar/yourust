@@ -36,13 +36,34 @@ mod velocidad;
 mod vistas;
 
 use gpui::{
-    App, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowOptions, prelude::*, px, size,
+    App, Bounds, KeyBinding, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,
+    WindowDecorations, WindowOptions, actions, prelude::*, px, size,
 };
 use gpui_platform::application;
 
+use crate::ajustes::Ajustes;
 use crate::app::Yourust;
 use crate::iconos::Recursos;
+
+// El zoom con el teclado: Ctrl+= (o Ctrl++) más grande, Ctrl+- más chico, Ctrl+0 normal.
+// Son acciones globales: funcionan esté donde esté el foco.
+actions!(
+    yourust,
+    [
+        AcercarZoom,
+        AlejarZoom,
+        ZoomNormal,
+    ]
+);
+
+/// Pone el zoom, lo guarda en los ajustes y redibuja todas las ventanas
+fn cambiar_zoom(porcentaje: u32, cx: &mut App) {
+    tema::poner_zoom(porcentaje);
+    let mut ajustes = Ajustes::cargar();
+    ajustes.zoom = tema::zoom();
+    ajustes.guardar();
+    cx.refresh_windows();
+}
 
 fn main() {
     // `yourust --entrar <carpeta>`: la app se abrió a sí misma como la ventanita de
@@ -74,6 +95,12 @@ fn main() {
     application()
         .with_assets(Recursos)
         .run(|cx: &mut App| {
+            // Las fuentes instaladas, para no usar una que no está (ver tema.rs)
+            tema::anotar_fuentes(
+                cx.text_system()
+                    .all_font_names(),
+            );
+
             // Tamaño inicial de la ventana, centrada en la pantalla
             let tamano = Bounds::centered(None, size(px(1200.0), px(780.0)), cx);
 
@@ -99,6 +126,17 @@ fn main() {
 
             // Las teclas de la caja de texto (borrar, flechas, copiar, pegar, Enter…)
             cx.bind_keys(vistas::caja_texto::teclas());
+
+            // El zoom
+            cx.bind_keys([
+                KeyBinding::new("ctrl-=", AcercarZoom, None),
+                KeyBinding::new("ctrl-+", AcercarZoom, None),
+                KeyBinding::new("ctrl--", AlejarZoom, None),
+                KeyBinding::new("ctrl-0", ZoomNormal, None),
+            ]);
+            cx.on_action(|_: &AcercarZoom, cx| cambiar_zoom(tema::zoom_movido(1), cx));
+            cx.on_action(|_: &AlejarZoom, cx| cambiar_zoom(tema::zoom_movido(-1), cx));
+            cx.on_action(|_: &ZoomNormal, cx| cambiar_zoom(100, cx));
 
             cx.activate(true);
         });

@@ -1,7 +1,7 @@
 // La página Buscar: la caja de texto y, abajo, lo que encontró YouTube Music.
 // Un clic en una canción la hace sonar; en un álbum, lo carga en la cola y suena.
 
-use gpui::{Context, FontWeight, IntoElement, MouseButton, div, prelude::*, px, relative};
+use gpui::{Context, FontWeight, IntoElement, MouseButton, div, prelude::*, relative};
 
 use crate::app::{Busqueda, Yourust};
 use crate::audio::Fase;
@@ -40,7 +40,7 @@ fn caja(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             cx.listener(|app, _, window, cx| app.enfocar_busqueda(window, cx)),
         )
         .cursor_text()
-        .max_w(px(640.0))
+        .max_w(tema::z(640.0))
         .flex()
         .flex_row()
         .items_center()
@@ -320,7 +320,7 @@ fn tarjeta_artista(
 
     div()
         .id(("resultado-artista", indice))
-        .w(px(FOTO_ARTISTA))
+        .w(tema::z(FOTO_ARTISTA))
         .flex()
         .flex_col()
         .items_center()
@@ -332,7 +332,7 @@ fn tarjeta_artista(
         // La foto, redonda
         .child(
             div()
-                .size(px(FOTO_ARTISTA))
+                .size(tema::z(FOTO_ARTISTA))
                 .rounded_full()
                 .overflow_hidden()
                 .child(portada::dibujar(foto, FOTO_ARTISTA)),
@@ -401,7 +401,7 @@ fn tarjeta_album(
 
     div()
         .id(("resultado-album", indice))
-        .w(px(TARJETA))
+        .w(tema::z(TARJETA))
         .flex()
         .flex_col()
         .gap_2()

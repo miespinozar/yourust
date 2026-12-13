@@ -2,7 +2,7 @@
 // cuenta (página Inicio). Sin sesión, la Biblioteca invita a entrar.
 // Un clic en una canción la hace sonar; en un álbum o playlist, la carga y suena.
 
-use gpui::{Context, ElementId, FontWeight, IntoElement, SharedString, div, prelude::*, px};
+use gpui::{Context, ElementId, FontWeight, IntoElement, SharedString, div, prelude::*};
 
 use crate::app::{EstadoBiblioteca, EstadoCuenta, Yourust};
 use crate::biblioteca::{Estante, Tarjeta};
@@ -301,7 +301,7 @@ pub(crate) fn dibujar_tarjeta(
 
     div()
         .id(id)
-        .w(px(TARJETA))
+        .w(tema::z(TARJETA))
         .flex()
         .flex_col()
         .gap_2()

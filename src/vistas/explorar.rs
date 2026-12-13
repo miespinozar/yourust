@@ -2,7 +2,7 @@
 // país las tiene), las listas de éxitos, los artistas del momento y los botones de
 // ánimos y géneros. Y la página de un ánimo: sus carruseles de playlists.
 
-use gpui::{Context, ElementId, FontWeight, IntoElement, Rgba, SharedString, div, prelude::*, px};
+use gpui::{Context, ElementId, FontWeight, IntoElement, Rgba, SharedString, div, prelude::*};
 
 use crate::app::{EstadoAnimo, EstadoExplorar, Yourust};
 use crate::biblioteca::Tarjeta;
@@ -221,7 +221,7 @@ fn fila_cancion(
         // Su puesto en el ranking
         .child(
             div()
-                .w(px(24.0))
+                .w(tema::z(24.0))
                 .flex()
                 .justify_end()
                 .text_sm()
@@ -324,8 +324,8 @@ fn boton_animo(
         .clone();
     div()
         .id(ElementId::named_usize(format!("animo-{grupo}"), indice))
-        .w(px(ANCHO_ANIMO))
-        .h(px(48.0))
+        .w(tema::z(ANCHO_ANIMO))
+        .h(tema::z(48.0))
         .flex()
         .flex_row()
         .items_center()
@@ -338,7 +338,7 @@ fn boton_animo(
         // La rayita
         .child(
             div()
-                .w(px(6.0))
+                .w(tema::z(6.0))
                 .h_full()
                 .bg(color_de(animo.color)),
         )

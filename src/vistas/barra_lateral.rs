@@ -1,7 +1,7 @@
 // Barra lateral: los botones para cambiar de página y, abajo, la cuenta.
 // (El logo está en la barra de título.)
 
-use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px};
+use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*};
 
 use crate::app::{EstadoCuenta, Pagina, Yourust};
 use crate::tema;
@@ -9,7 +9,7 @@ use crate::tema;
 pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
         // Tamaño y orden
-        .w(px(240.0))
+        .w(tema::z(240.0))
         .h_full()
         .flex()
         .flex_col()
