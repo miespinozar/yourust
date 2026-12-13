@@ -12,8 +12,8 @@ use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
-use crate::vistas::me_gusta;
 use crate::vistas::portada;
+use crate::vistas::{agregar, me_gusta};
 
 /// Tamaño de la portada grande de la cabecera
 const PORTADA: f32 = 160.0;
@@ -244,6 +244,13 @@ fn fila(
             16.0,
             cx,
         ))
+        .children(agregar::boton(
+            app,
+            ("agregar-de-la-cola", indice),
+            cancion,
+            16.0,
+            cx,
+        ))
         // Duración
         .child(
             div()
@@ -275,6 +282,7 @@ mod pruebas {
             album: None,
             portada: None,
             artista_id: None,
+            entrada: None,
             origen: Origen::YouTube("x".into()),
         }
     }

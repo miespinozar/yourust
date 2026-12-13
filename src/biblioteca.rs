@@ -227,6 +227,10 @@ fn guardadas(sesion: &Sesion, token: &str) -> anyhow::Result<(Vec<Tarjeta>, Opti
 /// La primera página de una playlist
 pub struct PaginaDePlaylist {
     pub titulo: String,
+    /// La carátula de la cabecera, si viene
+    pub portada: Option<String>,
+    /// Si es tuya (se puede editar): YouTube manda otra cabecera para esas
+    pub propia: bool,
     pub canciones: Vec<Cancion>,
     /// La ficha para pedir el resto (ver `resto_de_playlist`), si hay más
     pub siguiente: Option<String>,
@@ -303,6 +307,212 @@ pub fn me_gusta(sesion: &Sesion, video_id: &str, gusta: bool) -> anyhow::Result<
     };
     sesion::cambiar_music(sesion, ruta, json!({ "target": { "videoId": video_id } }))?;
     Ok(())
+}
+
+// ---- Tus playlists ---------------------------------------------------------------
+
+/// Una de tus playlists, en el menú de "Agregar a playlist"
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpcionPlaylist {
+    pub id: String,
+    pub titulo: String,
+    /// Si la canción ya está ahí
+    pub ya_esta: bool,
+}
+
+/// Tus playlists (las que puedes editar) y si la canción ya está en cada una.
+/// Se le pregunta a youtube.com: la respuesta de YouTube Music trae las playlists,
+/// pero no dice en cuáles está la canción.
+pub fn playlists_para_agregar(
+    sesion: &Sesion,
+    video_id: &str,
+) -> anyhow::Result<Vec<OpcionPlaylist>> {
+    let respuesta = sesion::pedir_youtube(
+        sesion,
+        "playlist/get_add_to_playlist",
+        json!({ "videoIds": [video_id], "excludeWatchLater": true }),
+    )?;
+    leer_opciones(&respuesta).context("YouTube no mandó tus playlists")
+}
+
+/// Crea una playlist privada (con la canción adentro, si se da una) y devuelve su ID
+pub fn crear_playlist(
+    sesion: &Sesion,
+    titulo: &str,
+    video_id: Option<&str>,
+) -> anyhow::Result<String> {
+    let mut cuerpo = json!({
+        "title": titulo_permitido(titulo),
+        "description": "",
+        "privacyStatus": "PRIVATE",
+    });
+    if let Some(video_id) = video_id {
+        cuerpo["videoIds"] = json!([video_id]);
+    }
+    let respuesta = sesion::cambiar_music(sesion, "playlist/create", cuerpo)?;
+    respuesta["playlistId"]
+        .as_str()
+        .map(str::to_owned)
+        .context("YouTube Music no devolvió la playlist nueva")
+}
+
+/// Le cambia el nombre a una playlist tuya
+pub fn renombrar_playlist(sesion: &Sesion, id: &str, titulo: &str) -> anyhow::Result<()> {
+    editar_playlist(
+        sesion,
+        id,
+        json!({ "action": "ACTION_SET_PLAYLIST_NAME", "playlistName": titulo_permitido(titulo) }),
+    )
+}
+
+/// Borra una playlist tuya. YouTube confirma cuál borró; si no dice que fue esa, falla.
+pub fn borrar_playlist(sesion: &Sesion, id: &str) -> anyhow::Result<()> {
+    let respuesta = sesion::cambiar_music(sesion, "playlist/delete", json!({ "playlistId": id }))?;
+    anyhow::ensure!(
+        playlist_borrada(&respuesta) == Some(id),
+        "YouTube Music no confirmó que la borró"
+    );
+    Ok(())
+}
+
+/// Agrega una canción al final de una playlist tuya. `Ok(false)`: ya estaba ahí y no
+/// se agregó otra vez (YouTube revisa los repetidos y ofrece agregarla igual).
+pub fn agregar_a_playlist(sesion: &Sesion, id: &str, video_id: &str) -> anyhow::Result<bool> {
+    let respuesta = sesion::pedir_music(
+        sesion,
+        "browse/edit_playlist",
+        json!({
+            "playlistId": id,
+            "actions": [{
+                "action": "ACTION_ADD_VIDEO",
+                "addedVideoId": video_id,
+                "dedupeOption": "DEDUPE_OPTION_CHECK",
+            }],
+        }),
+    )?;
+    if pregunta_por_repetidas(&respuesta) {
+        return Ok(false);
+    }
+    anyhow::ensure!(
+        sesion::cambio_aceptado(&respuesta),
+        "YouTube Music no aceptó el cambio"
+    );
+    Ok(true)
+}
+
+/// Saca una canción de una playlist tuya. Con su `entrada` sale justo esa (si está
+/// repetida, las otras se quedan); sin ella, sale donde esté.
+pub fn sacar_de_playlist(
+    sesion: &Sesion,
+    id: &str,
+    video_id: &str,
+    entrada: Option<&str>,
+) -> anyhow::Result<()> {
+    let accion = match entrada {
+        Some(entrada) => json!({
+            "action": "ACTION_REMOVE_VIDEO",
+            "removedVideoId": video_id,
+            "setVideoId": entrada,
+        }),
+        None => json!({ "action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID", "removedVideoId": video_id }),
+    };
+    editar_playlist(sesion, id, accion)
+}
+
+/// Mueve una canción de una playlist tuya (por su `entrada`) justo antes de otra, o
+/// al final si `antes_de` es `None`
+pub fn mover_en_playlist(
+    sesion: &Sesion,
+    id: &str,
+    entrada: &str,
+    antes_de: Option<&str>,
+) -> anyhow::Result<()> {
+    editar_playlist(sesion, id, accion_mover(entrada, antes_de))
+}
+
+/// Un cambio a una playlist (`browse/edit_playlist`)
+fn editar_playlist(sesion: &Sesion, id: &str, accion: Value) -> anyhow::Result<()> {
+    sesion::cambiar_music(
+        sesion,
+        "browse/edit_playlist",
+        json!({ "playlistId": id, "actions": [accion] }),
+    )?;
+    Ok(())
+}
+
+fn accion_mover(entrada: &str, antes_de: Option<&str>) -> Value {
+    let mut accion = json!({ "action": "ACTION_MOVE_VIDEO_BEFORE", "setVideoId": entrada });
+    if let Some(siguiente) = antes_de {
+        accion["movedSetVideoIdSuccessor"] = siguiente.into();
+    }
+    accion
+}
+
+/// YouTube Music falla con los nombres que tienen `<` o `>`: se sacan
+fn titulo_permitido(titulo: &str) -> String {
+    titulo
+        .chars()
+        .filter(|letra| !matches!(letra, '<' | '>'))
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Las opciones de "Guardar en playlist", estén donde estén en la respuesta.
+/// `None` si no viene ninguna (eso no es una respuesta).
+fn leer_opciones(respuesta: &Value) -> Option<Vec<OpcionPlaylist>> {
+    fn juntar<'a>(valor: &'a Value, opciones: &mut Vec<&'a Value>) {
+        match valor {
+            Value::Object(mapa) => match mapa.get("playlistAddToOptionRenderer") {
+                Some(opcion) => opciones.push(opcion),
+                None => mapa
+                    .values()
+                    .for_each(|hijo| juntar(hijo, opciones)),
+            },
+            Value::Array(lista) => lista
+                .iter()
+                .for_each(|hijo| juntar(hijo, opciones)),
+            _ => {}
+        }
+    }
+    let mut encontradas = Vec::new();
+    juntar(respuesta, &mut encontradas);
+    if encontradas.is_empty() {
+        return None;
+    }
+    Some(
+        encontradas
+            .into_iter()
+            .filter_map(|opcion| {
+                let id = opcion["playlistId"].as_str()?;
+                Some(OpcionPlaylist {
+                    id: id
+                        .strip_prefix("VL")
+                        .unwrap_or(id)
+                        .to_owned(),
+                    titulo: texto(&opcion["title"])?,
+                    ya_esta: opcion["containsSelectedVideos"].as_str() == Some("ALL"),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// El ID de la playlist que YouTube dice que borró
+fn playlist_borrada(respuesta: &Value) -> Option<&str> {
+    respuesta["command"]["commandExecutorCommand"]["commands"]
+        .as_array()?
+        .iter()
+        .find_map(|comando| comando["handlePlaylistDeletionCommand"]["playlistId"].as_str())
+}
+
+/// Si YouTube rechazó agregar porque la canción ya estaba, ofreciendo agregarla igual
+/// (eso viene como la misma acción con la revisión apagada, en cualquier idioma)
+fn pregunta_por_repetidas(respuesta: &Value) -> bool {
+    !sesion::cambio_aceptado(respuesta)
+        && respuesta["actions"]
+            .to_string()
+            .contains("DEDUPE_OPTION_SKIP")
 }
 
 // ---- Leer las respuestas -------------------------------------------------------
@@ -474,6 +684,7 @@ pub(crate) fn tarjeta(r: &Value) -> Option<Tarjeta> {
             album: None,
             portada: portada.clone(),
             artista_id: id_de_artista(&r["subtitle"]),
+            entrada: None,
             origen: Origen::YouTube(video_id.to_owned()),
         })
     } else if let Some(lista) = navegar["watchPlaylistEndpoint"]["playlistId"].as_str() {
@@ -566,6 +777,9 @@ fn cancion_de_fila(r: &Value) -> Option<Cancion> {
         album: texto(columna(2)),
         portada: portada(&r["thumbnail"]["musicThumbnailRenderer"]),
         artista_id: id_de_artista(columna(1)),
+        entrada: r["playlistItemData"]["playlistSetVideoId"]
+            .as_str()
+            .map(str::to_owned),
         origen: Origen::YouTube(video_id.to_owned()),
     })
 }
@@ -590,20 +804,27 @@ fn leer_playlist(respuesta: &Value) -> Option<PaginaDePlaylist> {
     // El título está en la cabecera, que según la página viene con uno u otro nombre
     let cabecera =
         &dos_columnas["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"]["contents"][0];
-    let titulo = [
-        "musicResponsiveHeaderRenderer",
-        "musicEditablePlaylistDetailHeaderRenderer",
+    let propia = !cabecera["musicEditablePlaylistDetailHeaderRenderer"].is_null();
+    let cabecera = [
+        &cabecera["musicResponsiveHeaderRenderer"],
+        &cabecera["musicEditablePlaylistDetailHeaderRenderer"]["header"]
+            ["musicResponsiveHeaderRenderer"],
+        &cabecera["musicEditablePlaylistDetailHeaderRenderer"],
     ]
-    .iter()
-    .find_map(|nombre| {
-        let cabecera = &cabecera[nombre];
-        texto(&cabecera["title"])
-            .or_else(|| texto(&cabecera["header"]["musicResponsiveHeaderRenderer"]["title"]))
-    })
-    .unwrap_or_else(|| "Playlist".into());
+    .into_iter()
+    .find(|cabecera| !cabecera["title"].is_null());
+    let titulo = cabecera
+        .and_then(|cabecera| texto(&cabecera["title"]))
+        .unwrap_or_else(|| "Playlist".into());
+    let portada = cabecera.and_then(|cabecera| {
+        portada(&cabecera["thumbnail"]["musicThumbnailRenderer"])
+            .or_else(|| portada(&cabecera["thumbnail"]["croppedSquareThumbnailRenderer"]))
+    });
 
     Some(PaginaDePlaylist {
         titulo,
+        portada,
+        propia,
         canciones,
         siguiente,
     })
@@ -787,10 +1008,14 @@ mod pruebas {
 
         let PaginaDePlaylist {
             titulo,
+            portada,
+            propia,
             canciones,
             siguiente,
         } = leer_playlist(&respuesta).unwrap();
         assert_eq!(titulo, "Canciones que te gustan");
+        assert_eq!(portada, None);
+        assert!(!propia);
         assert_eq!(siguiente, None);
         assert_eq!(canciones.len(), 2);
         let primera = &canciones[0];
@@ -809,6 +1034,119 @@ mod pruebas {
                 .as_deref(),
             Some("https://cancion")
         );
+    }
+
+    #[test]
+    fn una_playlist_tuya_se_puede_editar_y_sus_canciones_saben_su_lugar() {
+        let mut fila = fila_de_cancion("N_o44QYm2wE", "Eight Beat Berserker");
+        fila["musicResponsiveListItemRenderer"]["playlistItemData"] =
+            json!({ "videoId": "N_o44QYm2wE", "playlistSetVideoId": "lugar-1" });
+        let respuesta = json!({ "contents": { "twoColumnBrowseResultsRenderer": {
+            "tabs": [ { "tabRenderer": { "content": { "sectionListRenderer": { "contents": [
+                { "musicEditablePlaylistDetailHeaderRenderer": { "header": { "musicResponsiveHeaderRenderer": {
+                    "title": { "runs": [{ "text": "Para programar" }] },
+                    "thumbnail": { "musicThumbnailRenderer": miniatura("https://mia") }
+                } } } }
+            ] } } } } ],
+            "secondaryContents": { "sectionListRenderer": { "contents": [
+                { "musicPlaylistShelfRenderer": { "contents": [ fila ] } }
+            ] } }
+        } } });
+
+        let pagina = leer_playlist(&respuesta).unwrap();
+        assert_eq!(pagina.titulo, "Para programar");
+        assert_eq!(
+            pagina
+                .portada
+                .as_deref(),
+            Some("https://mia")
+        );
+        assert!(pagina.propia);
+        assert_eq!(
+            pagina.canciones[0]
+                .entrada
+                .as_deref(),
+            Some("lugar-1")
+        );
+    }
+
+    #[test]
+    fn las_playlists_para_agregar_dicen_si_ya_esta() {
+        let opcion = |id: &str, titulo: &str, tiene: &str| {
+            json!({ "playlistAddToOptionRenderer": {
+                "playlistId": id,
+                "title": { "simpleText": titulo },
+                "containsSelectedVideos": tiene
+            } })
+        };
+        let respuesta = json!({ "contents": [ { "addToPlaylistRenderer": { "playlists": [
+            opcion("PLuno", "Para programar", "NONE"),
+            opcion("VLPLdos", "Rock", "ALL"),
+            // Sin título no sirve en el menú
+            { "playlistAddToOptionRenderer": { "playlistId": "PLtres" } }
+        ] } } ] });
+
+        assert_eq!(
+            leer_opciones(&respuesta).unwrap(),
+            vec![
+                OpcionPlaylist {
+                    id: "PLuno".into(),
+                    titulo: "Para programar".into(),
+                    ya_esta: false,
+                },
+                OpcionPlaylist {
+                    id: "PLdos".into(),
+                    titulo: "Rock".into(),
+                    ya_esta: true,
+                },
+            ]
+        );
+        // Sin ninguna opción no es una respuesta
+        assert_eq!(leer_opciones(&json!({})), None);
+    }
+
+    #[test]
+    fn borrar_se_confirma_con_el_id_de_la_playlist() {
+        let respuesta = json!({ "command": { "commandExecutorCommand": { "commands": [
+            { "otroComando": {} },
+            { "handlePlaylistDeletionCommand": { "playlistId": "PLuno" } }
+        ] } } });
+        assert_eq!(playlist_borrada(&respuesta), Some("PLuno"));
+        assert_eq!(playlist_borrada(&json!({})), None);
+    }
+
+    #[test]
+    fn agregar_una_repetida_se_reconoce() {
+        let repetida = json!({
+            "status": "STATUS_FAILED",
+            "actions": [{ "confirmDialogEndpoint": { "content": { "confirmButton": {
+                "playlistEditEndpoint": { "actions": [{ "dedupeOption": "DEDUPE_OPTION_SKIP" }] }
+            } } } }]
+        });
+        assert!(pregunta_por_repetidas(&repetida));
+        assert!(!pregunta_por_repetidas(
+            &json!({ "status": "STATUS_SUCCEEDED" })
+        ));
+        assert!(!pregunta_por_repetidas(
+            &json!({ "status": "STATUS_FAILED" })
+        ));
+    }
+
+    #[test]
+    fn mover_antes_de_otra_o_al_final() {
+        assert_eq!(
+            accion_mover("a", Some("b")),
+            json!({ "action": "ACTION_MOVE_VIDEO_BEFORE", "setVideoId": "a", "movedSetVideoIdSuccessor": "b" })
+        );
+        assert_eq!(
+            accion_mover("a", None),
+            json!({ "action": "ACTION_MOVE_VIDEO_BEFORE", "setVideoId": "a" })
+        );
+    }
+
+    #[test]
+    fn los_nombres_pierden_los_signos_que_youtube_no_acepta() {
+        assert_eq!(titulo_permitido("  <Mi> playlist  "), "Mi playlist");
     }
 
     #[test]

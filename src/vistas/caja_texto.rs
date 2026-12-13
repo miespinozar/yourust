@@ -121,6 +121,19 @@ impl CajaTexto {
             .to_string()
     }
 
+    /// Deja un texto en la caja, todo seleccionado: lo que se escriba lo reemplaza
+    pub fn poner_texto(&mut self, texto: &str, cx: &mut Context<Self>) {
+        self.texto = texto
+            .to_owned()
+            .into();
+        self.seleccion = 0..self
+            .texto
+            .len();
+        self.al_reves = false;
+        self.marcado = None;
+        cx.notify();
+    }
+
     // ---- Acciones del teclado ----
 
     fn izquierda(&mut self, _: &Izquierda, window: &mut Window, cx: &mut Context<Self>) {

@@ -145,6 +145,7 @@ fn cancion_de_artista(
         album,
         portada: biblioteca::portada(&fila["thumbnail"]["musicThumbnailRenderer"]),
         artista_id: id_de_artista(columna(1)).or_else(|| Some(id_del_artista.to_owned())),
+        entrada: None,
         origen: Origen::YouTube(video_id.to_owned()),
     })
 }

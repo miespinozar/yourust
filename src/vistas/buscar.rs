@@ -12,8 +12,8 @@ use crate::innertube::Album;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
-use crate::vistas::me_gusta;
 use crate::vistas::portada;
+use crate::vistas::{agregar, me_gusta};
 
 /// Tamaño de la portada de cada canción en la lista
 const PORTADA_FILA: f32 = 44.0;
@@ -249,6 +249,13 @@ fn fila_cancion(
         .children(me_gusta::boton(
             app,
             ("me-gusta-resultado", indice),
+            cancion,
+            16.0,
+            cx,
+        ))
+        .children(agregar::boton(
+            app,
+            ("agregar-resultado", indice),
             cancion,
             16.0,
             cx,
