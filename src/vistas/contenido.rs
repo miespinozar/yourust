@@ -1,13 +1,13 @@
-// Contenido de la página actual. En Inicio va la cola de verdad y en Buscar
-// la búsqueda;
-// lo demás son datos de mentira, para ver cómo queda el diseño
-// antes de conectarlo a YouTube Music.
+// Contenido de la página actual. En Inicio va la cola y, con sesión, los carruseles
+// de la cuenta; en Buscar la búsqueda; en Biblioteca la de la cuenta.
+// Explorar (y el Inicio sin sesión) todavía son datos de mentira, para ver cómo
+// queda el diseño.
 
 use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px};
 
 use crate::app::{Pagina, Yourust};
 use crate::tema;
-use crate::vistas::{buscar, cola};
+use crate::vistas::{biblioteca, buscar, cola};
 
 pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
@@ -38,24 +38,31 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .when(app.pagina == Pagina::Buscar, |contenido| {
             contenido.child(buscar::dibujar(app, cx))
         })
-        // Secciones según la página
+        // En Biblioteca, la de la cuenta
+        .when(app.pagina == Pagina::Biblioteca, |contenido| {
+            contenido.child(biblioteca::dibujar(app, cx))
+        })
+        // En Inicio con sesión, los carruseles de la cuenta en vez de los de mentira
+        .when_some(
+            (app.pagina == Pagina::Inicio)
+                .then(|| biblioteca::estantes_del_inicio(app, cx))
+                .flatten(),
+            |contenido, estantes| contenido.child(estantes),
+        )
+        // Secciones de mentira según la página
         .children(match app.pagina {
-            Pagina::Inicio => vec![
+            Pagina::Inicio if biblioteca::estantes_del_inicio(app, cx).is_none() => vec![
                 seccion("Escuchar de nuevo"),
                 seccion("Selección rápida"),
                 seccion("Tus mixes"),
             ],
+            Pagina::Inicio => vec![],
             Pagina::Buscar | Pagina::AhoraSuena => vec![],
             Pagina::Explorar => vec![
                 seccion("Nuevos lanzamientos"),
                 seccion("Rankings"),
             ],
-            Pagina::Biblioteca => {
-                vec![
-                    seccion("Canciones que te gustan"),
-                    seccion("Tus playlists"),
-                ]
-            }
+            Pagina::Biblioteca => vec![],
         })
 }
 

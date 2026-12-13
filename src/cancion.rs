@@ -11,7 +11,7 @@ pub enum Origen {
     YouTube(String),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Cancion {
     pub titulo: String,
     pub artista: String,

@@ -254,7 +254,7 @@ fn cancion_de_detalles(video_id: &str, detalles: &Value) -> Cancion {
 }
 
 /// Los textos de YouTube vienen como `{"runs": [{"text": "…"}, …]}` o `{"simpleText": "…"}`
-fn texto(valor: &Value) -> Option<String> {
+pub(crate) fn texto(valor: &Value) -> Option<String> {
     if let Some(simple) = valor["simpleText"].as_str() {
         return Some(simple.to_owned());
     }
@@ -267,7 +267,7 @@ fn texto(valor: &Value) -> Option<String> {
 }
 
 /// "3:26" → 3 min 26 s, "1:02:03" → 1 h 2 min 3 s
-fn leer_duracion(texto: &str) -> Option<Duration> {
+pub(crate) fn leer_duracion(texto: &str) -> Option<Duration> {
     let mut segundos = 0;
     for parte in texto.split(':') {
         segundos = segundos * 60
