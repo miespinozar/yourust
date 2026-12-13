@@ -5,11 +5,17 @@
 // Se abre con un clic en la portada o el título del reproductor de abajo.
 // Detrás va el fondo animado con los colores de la portada (ver fondo.rs).
 
-use gpui::{Context, FontWeight, IntoElement, ScrollHandle, div, point, prelude::*, px};
+use std::time::Duration;
+
+use gpui::{
+    Context, FontWeight, HighlightStyle, IntoElement, ScrollHandle, StyledText, div, point,
+    prelude::*, px,
+};
 
 use crate::app::{EstadoLetra, Yourust};
 use crate::fondo;
-use crate::letras::Letra;
+use crate::karaoke;
+use crate::letras::{Letra, Linea};
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::{agregar, me_gusta, portada};
@@ -136,16 +142,16 @@ fn letra(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             contenedor.child(aviso(&format!("No se pudo buscar la letra: {error}")))
         }
         Some(EstadoLetra::Lista(None)) => {
-            contenedor.child(aviso("No encontré la letra de esta canción en LRCLib."))
+            contenedor.child(aviso("No encontré la letra de esta canción."))
         }
         Some(EstadoLetra::Lista(Some(letra))) => {
-            let actual = letra.linea_actual(
-                app.audio
-                    .estado
-                    .posicion(),
-            );
+            let posicion = app
+                .audio
+                .estado
+                .posicion();
+            let actual = letra.linea_actual(posicion);
             contenedor
-                .child(lineas(letra, actual, &app.scroll_letra, cx))
+                .child(lineas(letra, actual, posicion, &app.scroll_letra, cx))
                 .child(
                     div()
                         .py_2()
@@ -175,6 +181,7 @@ fn aviso(texto: &str) -> impl IntoElement {
 fn lineas(
     letra: &Letra,
     actual: Option<usize>,
+    posicion: Duration,
     scroll: &ScrollHandle,
     cx: &Context<Yourust>,
 ) -> impl IntoElement {
@@ -216,6 +223,12 @@ fn lineas(
                             .texto
                             .clone()
                     };
+                    // Palabra por palabra: la actual se va pintando a medida que se canta
+                    let karaoke = (es_la_actual
+                        && !linea
+                            .palabras
+                            .is_empty())
+                    .then(|| texto_cantado(linea, posicion));
 
                     div()
                         .id(("linea", indice))
@@ -237,9 +250,50 @@ fn lineas(
                                     }))
                             },
                         )
-                        .child(texto)
+                        .when_some(karaoke, |linea, cantado| linea.child(cantado))
+                        .when(
+                            !es_la_actual
+                                || linea
+                                    .palabras
+                                    .is_empty(),
+                            |linea| linea.child(texto),
+                        )
                 }),
         )
+}
+
+/// La línea que suena, palabra por palabra: lo ya cantado en rojo, la palabra que suena
+/// pintándose letra por letra, y lo que falta en blanco apagado. Es un solo texto (con
+/// colores por tramo), así se corta en varias filas igual que las demás líneas.
+fn texto_cantado(linea: &Linea, posicion: Duration) -> StyledText {
+    let texto: String = linea
+        .palabras
+        .iter()
+        .map(|palabra| {
+            palabra
+                .texto
+                .as_str()
+        })
+        .collect();
+    let cantado = karaoke::cantado_hasta(&linea.palabras, posicion).min(texto.len());
+    let estilo = |color: gpui::Rgba| HighlightStyle {
+        color: Some(color.into()),
+        ..HighlightStyle::default()
+    };
+    let mut tramos = Vec::new();
+    if cantado > 0 {
+        tramos.push((0..cantado, estilo(tema::acento())));
+    }
+    if cantado < texto.len() {
+        tramos.push((
+            cantado..texto.len(),
+            estilo(gpui::Rgba {
+                a: 0.55,
+                ..tema::texto()
+            }),
+        ));
+    }
+    StyledText::new(texto).with_highlights(tramos)
 }
 
 // ---- Centrar la línea actual ---------------------------------------------------

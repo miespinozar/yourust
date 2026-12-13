@@ -17,6 +17,7 @@ mod explorar;
 mod fondo;
 mod iconos;
 mod innertube;
+mod karaoke;
 mod letras;
 mod limitador;
 mod mpris;

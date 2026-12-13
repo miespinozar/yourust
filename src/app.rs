@@ -119,6 +119,10 @@ const MINI_ALTO: f32 = 132.0;
 /// Cada cuánto se mira el motor de audio para redibujar el reproductor
 const REFRESCO: Duration = Duration::from_millis(200);
 
+/// Y mientras "Ahora suena" muestra una letra palabra por palabra, para que la palabra
+/// que suena se vea llenándose sin saltos
+const REFRESCO_KARAOKE: Duration = Duration::from_millis(50);
+
 /// Cuánto sube o baja el volumen cada paso de la ruedita del mouse
 const PASO_VOLUMEN: f32 = 0.05;
 
@@ -440,6 +444,18 @@ impl Yourust {
     }
 
     /// Cómo va la letra de la canción actual (`None` si no es de YouTube)
+    /// Si "Ahora suena" está mostrando una letra palabra por palabra
+    fn karaoke_a_la_vista(&self) -> bool {
+        self.pagina == Pagina::AhoraSuena
+            && matches!(
+                self.estado_letra(),
+                Some(EstadoLetra::Lista(Some(letra))) if letra
+                    .lineas
+                    .iter()
+                    .any(|linea| !linea.palabras.is_empty())
+            )
+    }
+
     pub fn estado_letra(&self) -> Option<&EstadoLetra> {
         let video_id = self
             .cola
@@ -1767,9 +1783,10 @@ impl Yourust {
             let mut fase_anterior = estado.fase();
             let mut terminadas_vistas = estado.terminadas();
             let mut encadenadas_vistas = estado.encadenadas();
+            let mut espera = REFRESCO;
             loop {
                 cx.background_executor()
-                    .timer(REFRESCO)
+                    .timer(espera)
                     .await;
 
                 let fase = estado.fase();
@@ -1803,10 +1820,16 @@ impl Yourust {
                     if redibujar || hubo_pedidos {
                         cx.notify();
                     }
+                    app.karaoke_a_la_vista()
                 });
-                if seguir.is_err() {
+                let Ok(karaoke) = seguir else {
                     break;
-                }
+                };
+                espera = if karaoke && fase == Fase::Sonando {
+                    REFRESCO_KARAOKE
+                } else {
+                    REFRESCO
+                };
                 fase_anterior = fase;
                 terminadas_vistas = terminadas;
                 encadenadas_vistas = encadenadas;
