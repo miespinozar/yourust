@@ -7,11 +7,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    Bounds, Context, Entity, Focusable, Image, IntoElement, Pixels, Render, ScrollHandle, Window,
-    div, prelude::*,
+    Bounds, Context, Entity, Focusable, Image, IntoElement, Pixels, Render, ScrollHandle,
+    TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
+    WindowHandle, WindowOptions, div, point, prelude::*, px, size,
 };
 
 use crate::audio::{Audio, Fase};
@@ -21,6 +22,7 @@ use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::enlace::{self, Enlace};
 use crate::entrar;
+use crate::fondo::Paleta;
 use crate::iconos::Icono;
 use crate::innertube::{self, Album, Resultados};
 use crate::letras::{self, Letra};
@@ -31,6 +33,7 @@ use crate::solver;
 use crate::tema;
 use crate::vistas::barra_reproductor::Deslizador;
 use crate::vistas::caja_texto::{CajaTexto, Enviado};
+use crate::vistas::mini::MiniReproductor;
 use crate::vistas::{
     ahora_suena, barra_lateral, barra_reproductor, barra_titulo, contenido, marco,
 };
@@ -78,6 +81,10 @@ impl Pagina {
 }
 
 // ---- Estado de la app --------------------------------------------------------
+
+/// Tamaño del mini reproductor
+const MINI_ANCHO: f32 = 380.0;
+const MINI_ALTO: f32 = 132.0;
 
 /// Cada cuánto se mira el motor de audio para redibujar el reproductor
 const REFRESCO: Duration = Duration::from_millis(200);
@@ -166,6 +173,12 @@ pub struct Yourust {
     /// a qué punto de la barra corresponde un clic (ver `deslizador`)
     pub limites_progreso: Rc<Cell<Bounds<Pixels>>>,
     pub limites_volumen: Rc<Cell<Bounds<Pixels>>>,
+    /// Los colores de cada portada, para el fondo animado (por la misma clave que la portada)
+    paletas: HashMap<String, Paleta>,
+    /// Desde cuándo corre la app: el reloj del fondo animado
+    inicio: Instant,
+    /// La ventana del mini reproductor, si se abrió
+    mini: Option<WindowHandle<MiniReproductor>>,
 }
 
 impl Yourust {
@@ -213,6 +226,9 @@ impl Yourust {
             linea_centrada: None,
             limites_progreso: Rc::default(),
             limites_volumen: Rc::default(),
+            paletas: HashMap::new(),
+            inicio: Instant::now(),
+            mini: None,
         };
 
         // Si ya había entrado antes, la sesión está en el llavero
@@ -907,6 +923,10 @@ impl Yourust {
             cx.spawn(async move |vista, cx| {
                 let resultado = tarea.await;
                 let _ = vista.update(cx, |app, cx| {
+                    // Con la portada, sus colores para el fondo animado
+                    if let Ok(imagen) = &resultado {
+                        app.calcular_paleta(clave.clone(), imagen.clone(), cx);
+                    }
                     app.portadas
                         .terminar(&clave, resultado);
                     cx.notify();
@@ -914,6 +934,94 @@ impl Yourust {
             })
             .detach();
         }
+    }
+
+    // ---- Fondo animado ----
+
+    /// Saca los colores de una portada en segundo plano (decodificarla cuesta un poco)
+    fn calcular_paleta(&mut self, clave: String, imagen: Arc<Image>, cx: &mut Context<Self>) {
+        if self
+            .paletas
+            .contains_key(&clave)
+        {
+            return;
+        }
+        let tarea = cx.background_spawn(async move { Paleta::de_imagen(&imagen.bytes) });
+        cx.spawn(async move |vista, cx| {
+            let Some(paleta) = tarea.await else {
+                return;
+            };
+            let _ = vista.update(cx, |app, cx| {
+                app.paletas
+                    .insert(clave, paleta);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Los colores de la canción que suena (los de la app si todavía no llegan)
+    pub fn paleta_actual(&self) -> Paleta {
+        self.cola
+            .actual()
+            .and_then(Cancion::video_id)
+            .and_then(|video_id| {
+                self.paletas
+                    .get(video_id)
+            })
+            .copied()
+            .unwrap_or_else(Paleta::por_defecto)
+    }
+
+    /// Los segundos desde que abrió la app: el reloj del fondo animado
+    pub fn segundos(&self) -> f32 {
+        self.inicio
+            .elapsed()
+            .as_secs_f32()
+    }
+
+    // ---- Mini reproductor ----
+
+    /// Abre la ventanita del mini reproductor, o la trae al frente si ya está abierta
+    pub fn abrir_mini(&mut self, cx: &mut Context<Self>) {
+        if let Some(mini) = &self.mini
+            && mini
+                .update(cx, |_, window, _| window.activate_window())
+                .is_ok()
+        {
+            return;
+        }
+
+        let app = cx.entity();
+        // Abajo a la derecha de la pantalla (KDE la acomoda si no cabe)
+        let tamano = size(px(MINI_ANCHO), px(MINI_ALTO));
+        let opciones = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                point(px(80.0), px(80.0)),
+                tamano,
+            ))),
+            titlebar: Some(TitlebarOptions {
+                title: Some("yourust · mini".into()),
+                ..Default::default()
+            }),
+            app_id: Some("yourust".into()),
+            window_min_size: Some(tamano),
+            is_resizable: false,
+            // Sin el marco de KDE, igual que la ventana principal
+            window_decorations: Some(WindowDecorations::Client),
+            window_background: WindowBackgroundAppearance::Transparent,
+            ..Default::default()
+        };
+        let abrir = cx.open_window(opciones, move |_, cx| {
+            cx.new(|cx| MiniReproductor::new(app, cx))
+        });
+        cx.spawn(async move |vista, cx| match abrir.await {
+            Ok(ventana) => {
+                let _ = vista.update(cx, |app, _| app.mini = Some(ventana));
+            }
+            Err(error) => log::error!("no se pudo abrir el mini reproductor: {error:#}"),
+        })
+        .detach();
     }
 
     /// La portada de una canción, si ya llegó

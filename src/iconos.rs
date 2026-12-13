@@ -23,6 +23,8 @@ pub enum Icono {
     /// Flecha en círculo hacia adelante (botón +5 s)
     Avanzar,
     Volumen,
+    /// Abrir el mini reproductor
+    MiniReproductor,
     // Barra lateral
     Inicio,
     Buscar,
@@ -46,6 +48,7 @@ impl Icono {
             Icono::Retroceder => "iconos/rotate-ccw.svg",
             Icono::Avanzar => "iconos/rotate-cw.svg",
             Icono::Volumen => "iconos/volume-2.svg",
+            Icono::MiniReproductor => "iconos/picture-in-picture-2.svg",
             Icono::Inicio => "iconos/house.svg",
             Icono::Buscar => "iconos/search.svg",
             Icono::Explorar => "iconos/compass.svg",
@@ -94,6 +97,10 @@ const ARCHIVOS: &[(&str, &[u8])] = &[
     (
         "iconos/rotate-cw.svg",
         include_bytes!("../assets/iconos/rotate-cw.svg"),
+    ),
+    (
+        "iconos/picture-in-picture-2.svg",
+        include_bytes!("../assets/iconos/picture-in-picture-2.svg"),
     ),
     (
         "iconos/volume-2.svg",

@@ -8719,6 +8719,7 @@ dependencies = [
  "env_logger",
  "gpui",
  "gpui_platform",
+ "image",
  "keyring",
  "log",
  "rodio",
