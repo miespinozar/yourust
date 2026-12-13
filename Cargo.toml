@@ -47,6 +47,8 @@ wry = "0.57"
 tao = "0.37"
 sha1 = "0.10"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+rquickjs = "0.14"
+url = "2"
 
 # Las dependencias van optimizadas también en `cargo run`.
 # Sin esto, Symphonia decodifica tan lento que la tarjeta de sonido se queda

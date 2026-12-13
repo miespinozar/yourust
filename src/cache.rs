@@ -163,6 +163,9 @@ pub fn ahora() -> u64 {
 pub struct DatosCancion {
     pub duracion: Option<Duration>,
     pub sonoridad_db: Option<f32>,
+    /// Si se bajó en calidad Premium. Con Premium, una guardada sin Premium se vuelve a
+    /// bajar en la calidad buena. (Las guardadas antes de esto cuentan como sin Premium.)
+    pub premium: bool,
 }
 
 /// El audio de un video y sus datos, si ya estaba guardado
@@ -191,6 +194,7 @@ fn escribir_datos(datos: &DatosCancion) -> String {
         "version": VERSION_CANCIONES,
         "duracion_ms": datos.duracion.map(|duracion| duracion.as_millis() as u64),
         "sonoridad_db": datos.sonoridad_db,
+        "premium": datos.premium,
     })
     .to_string()
 }
@@ -208,6 +212,9 @@ fn leer_datos(texto: &str) -> Option<DatosCancion> {
         sonoridad_db: valor["sonoridad_db"]
             .as_f64()
             .map(|db| db as f32),
+        premium: valor["premium"]
+            .as_bool()
+            .unwrap_or(false),
     })
 }
 
@@ -253,12 +260,14 @@ mod pruebas {
         let datos = DatosCancion {
             duracion: Some(Duration::from_millis(206_000)),
             sonoridad_db: Some(3.5),
+            premium: true,
         };
         assert_eq!(leer_datos(&escribir_datos(&datos)), Some(datos));
 
         let sin_nada = DatosCancion {
             duracion: None,
             sonoridad_db: None,
+            premium: false,
         };
         assert_eq!(leer_datos(&escribir_datos(&sin_nada)), Some(sin_nada));
     }

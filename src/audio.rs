@@ -23,7 +23,7 @@ use crate::cancion::Origen;
 use crate::limitador::{Limitado, SUBIDA_MAXIMA_DB};
 use crate::opus::Opus;
 use crate::stream::{self, Compartido, Fuente, Lector};
-use crate::{innertube, red};
+use crate::{innertube, premium, red, sesion};
 
 /// Cada cuánto el motor revisa la posición si no le llegan órdenes
 const PULSO: Duration = Duration::from_millis(100);
@@ -627,6 +627,7 @@ impl Motor {
             buscable,
             sonoridad_db,
             guardar_como,
+            premium,
         } = abierta;
 
         // Cuando termine de bajar, guardarla para la próxima vez
@@ -634,6 +635,7 @@ impl Motor {
             let datos = DatosCancion {
                 duracion: duracion_de_respaldo,
                 sonoridad_db,
+                premium,
             };
             (video_id, compartido.clone(), datos)
         });
@@ -974,6 +976,8 @@ struct Abierta {
     /// El video con el que guardarla en la caché cuando termine de bajar
     /// (`None` si vino de la caché o no es de YouTube)
     guardar_como: Option<String>,
+    /// Si viene en calidad Premium (para anotarlo al guardarla)
+    premium: bool,
 }
 
 /// Averigua de dónde sale el audio, empieza el streaming y prepara el decodificador.
@@ -981,8 +985,10 @@ struct Abierta {
 /// `preparar`: es para dejarla lista sin que suene (baja solo su cabeza).
 fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
     // ¿Ya sonó entera antes? Sale del disco, sin preguntarle nada a YouTube
+    // (con Premium, una guardada sin Premium se salta: se baja de nuevo en la calidad buena)
     if let Origen::YouTube(video_id) = origen
         && let Some((audio, datos)) = cache::cancion(video_id)
+        && (datos.premium || !sesion::tiene_premium())
     {
         log::info!("{video_id} sale de la caché, sin internet");
         let opus = audio.starts_with(&INICIO_WEBM);
@@ -999,19 +1005,27 @@ fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
             buscable: true,
             sonoridad_db: datos.sonoridad_db,
             guardar_como: None,
+            premium: datos.premium,
         });
     }
 
     // Un MP4 parte sin adelantar (ver el comentario del motor);
     // el WebM/Opus y el OGG adelantan barato y parten pudiendo.
-    let (fuente, duracion, opus, sonoridad_db) = match origen {
-        Origen::Url(url) => (Fuente::directa(url), None, false, None),
+    let (fuente, duracion, opus, sonoridad_db, premium) = match origen {
+        Origen::Url(url) => (Fuente::directa(url), None, false, None, false),
         Origen::YouTube(video_id) => {
-            let audio = innertube::audio_de(video_id)?;
+            let audio = audio_de_youtube(video_id)?;
             let duracion = audio.duracion;
             let sonoridad_db = audio.sonoridad_db;
             let opus = audio.opus;
-            (audio.fuente(video_id), duracion, opus, sonoridad_db)
+            let premium = audio.premium;
+            (
+                audio.fuente(video_id),
+                duracion,
+                opus,
+                sonoridad_db,
+                premium,
+            )
         }
     };
     let buscable = match origen {
@@ -1036,7 +1050,22 @@ fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
         buscable,
         sonoridad_db,
         guardar_como,
+        premium,
     })
+}
+
+/// El audio de un video de YouTube: con Premium, en calidad Premium (ver premium.rs);
+/// si eso falla, o sin Premium, por el camino de siempre (el cliente visionOS)
+fn audio_de_youtube(video_id: &str) -> anyhow::Result<innertube::Audio> {
+    if sesion::tiene_premium() {
+        match premium::audio(video_id) {
+            Ok(audio) => return Ok(audio),
+            Err(error) => {
+                log::warn!("{video_id}: sin calidad Premium esta vez ({error:#}); va la normal")
+            }
+        }
+    }
+    innertube::audio_de(video_id)
 }
 
 /// El decodificador que corresponde: el de Opus para un WebM, o el de rodio para lo demás
@@ -1198,6 +1227,7 @@ mod pruebas {
         let datos = DatosCancion {
             duracion: abierta.duracion,
             sonoridad_db: abierta.sonoridad_db,
+            premium: abierta.premium,
         };
         cache::guardar_cancion("jNQXAC9IVRw", &audio, &datos);
 

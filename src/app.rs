@@ -26,6 +26,7 @@ use crate::letras::{self, Letra};
 use crate::mpris::{Mpris, Pedido};
 use crate::portadas::{self, Portadas};
 use crate::sesion::{self, Cuenta};
+use crate::solver;
 use crate::tema;
 use crate::vistas::barra_reproductor::Deslizador;
 use crate::vistas::caja_texto::{CajaTexto, Enviado};
@@ -479,6 +480,16 @@ impl Yourust {
                 app.cuenta = match resultado {
                     Ok(cuenta) => {
                         log::info!("cuenta lista (Premium: {})", cuenta.premium);
+                        // Con Premium, dejar preparado el reproductor de YouTube (unos
+                        // segundos la primera vez), así la primera canción no espera
+                        if cuenta.premium {
+                            cx.background_spawn(async {
+                                if let Err(error) = solver::reproductor() {
+                                    log::warn!("no se pudo preparar el solver: {error:#}");
+                                }
+                            })
+                            .detach();
+                        }
                         EstadoCuenta::Lista(cuenta)
                     }
                     Err(error) => {
