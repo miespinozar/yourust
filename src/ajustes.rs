@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::cola::Repetir;
-use crate::tema::Tema;
+use crate::tema;
 
 /// Dónde se guardan (para probar sin tocar los de verdad: `YOURUST_AJUSTES=<archivo>`)
 fn archivo() -> Option<PathBuf> {
@@ -25,7 +25,7 @@ fn archivo() -> Option<PathBuf> {
     )
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Ajustes {
     pub repetir: Repetir,
     pub aleatorio: bool,
@@ -37,7 +37,10 @@ pub struct Ajustes {
     pub crossfade_s: u32,
     /// Las barras del ecualizador, en dB
     pub ecualizador: [f32; 10],
-    pub tema: Tema,
+    /// La clave del tema (ver tema.rs)
+    pub tema: String,
+    /// Un acento propio encima del tema, si se eligió uno
+    pub acento_propio: Option<u32>,
 }
 
 impl Default for Ajustes {
@@ -51,7 +54,8 @@ impl Default for Ajustes {
             semitonos: 0,
             crossfade_s: 0,
             ecualizador: [0.0; 10],
-            tema: Tema::Oscuro,
+            tema: tema::POR_DEFECTO.to_owned(),
+            acento_propio: None,
         }
     }
 }
@@ -115,7 +119,10 @@ impl Ajustes {
             ecualizador: leer_ecualizador(&valor["ecualizador"]).unwrap_or(de_fabrica.ecualizador),
             tema: valor["tema"]
                 .as_str()
-                .map_or(de_fabrica.tema, Tema::desde_clave),
+                .map_or(de_fabrica.tema, str::to_owned),
+            acento_propio: valor["acento_propio"]
+                .as_str()
+                .and_then(tema::leer_hex),
         }
     }
 
@@ -134,7 +141,8 @@ impl Ajustes {
             "semitonos": self.semitonos,
             "crossfade_s": self.crossfade_s,
             "ecualizador": self.ecualizador,
-            "tema": self.tema.clave(),
+            "tema": self.tema,
+            "acento_propio": self.acento_propio.map(tema::escribir_hex),
         })
     }
 }
@@ -174,7 +182,8 @@ mod pruebas {
             ecualizador: [
                 1.0, 2.0, 3.0, 0.0, -1.5, 0.0, 0.0, 4.0, 5.0, 6.0,
             ],
-            tema: Tema::Teto,
+            tema: "teto".into(),
+            acento_propio: Some(0x38bdf8),
         };
         assert_eq!(Ajustes::leer(&ajustes.escribir()), ajustes);
     }

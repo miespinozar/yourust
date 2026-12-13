@@ -177,12 +177,13 @@ fn boton_reproducir(cx: &Context<Yourust>) -> impl IntoElement {
         .py_2()
         .rounded_full()
         .bg(tema::acento())
+        .text_color(tema::sobre_acento())
         .text_sm()
         .font_weight(FontWeight::SEMIBOLD)
         .hover(|estilo| estilo.opacity(0.85))
         .cursor_pointer()
         .on_click(cx.listener(|app, _, _, cx| app.tocar_de_la_playlist(0, cx)))
-        .child(Icono::Play.dibujar(16.0, tema::texto()))
+        .child(Icono::Play.dibujar(16.0, tema::sobre_acento()))
         .child("Reproducir")
 }
 

@@ -8,11 +8,26 @@
 // Los colores se sacan una vez por portada, en segundo plano: la imagen se achica a
 // 24×24, se juntan los píxeles parecidos y se eligen los más presentes (con un
 // empujoncito a los más vivos, para que no ganen siempre el blanco o el negro).
-// Después se oscurecen, para que el texto blanco se siga leyendo encima.
+// Después se oscurecen, para que el texto blanco se siga leyendo encima (en los temas
+// claros, en cambio, se aclaran: ahí el texto es oscuro).
+//
+// Cada tema elige cómo es este fondo (ver `dibujar_segun_tema`): animado, un degradado
+// quieto, la portada misma detrás de un velo, o el color liso del tema.
 
-use gpui::{Div, Rgba, div, linear_color_stop, linear_gradient, prelude::*};
+use std::sync::Arc;
 
-use crate::tema;
+use gpui::{
+    Div, Image, ObjectFit, Rgba, StyledImage, div, img, linear_color_stop, linear_gradient,
+    prelude::*,
+};
+
+use crate::tema::{self, FondoAhoraSuena};
+
+/// Cuánto tapa el velo encima de la portada (en el modo "portada")
+const VELO: f32 = 0.72;
+
+/// El ángulo del degradado quieto
+const ANGULO_QUIETO: f32 = 135.0;
 
 /// Cuántos colores tiene una paleta
 const COLORES: usize = 3;
@@ -189,6 +204,60 @@ fn luminancia(color: Rgba) -> f32 {
 
 // ---- El movimiento -------------------------------------------------------------
 
+/// Un color oscurecido de la paleta, llevado a un pastel claro (para los temas claros):
+/// conserva su tono y queda casi blanco
+pub fn aclarar(color: Rgba) -> Rgba {
+    let aclarado = |canal: f32| (0.80 + canal * 0.9).min(1.0);
+    Rgba {
+        r: aclarado(color.r),
+        g: aclarado(color.g),
+        b: aclarado(color.b),
+        a: color.a,
+    }
+}
+
+/// El fondo de "Ahora suena" como lo pide el tema. `portada`: la de la canción que
+/// suena, si ya llegó (sin ella, el modo "portada" usa el degradado quieto).
+pub fn dibujar_segun_tema(paleta: &Paleta, segundos: f32, portada: Option<Arc<Image>>) -> Div {
+    let paleta = if tema::es_claro() {
+        Paleta {
+            colores: paleta
+                .colores
+                .map(aclarar),
+        }
+    } else {
+        *paleta
+    };
+    let quieto = ANGULO_QUIETO / GRADOS_POR_SEGUNDO;
+    match (tema::fondo_ahora_suena(), portada) {
+        (FondoAhoraSuena::Animado, _) => dibujar(&paleta, segundos),
+        (FondoAhoraSuena::Degradado, _) | (FondoAhoraSuena::Portada, None) => {
+            dibujar(&paleta, quieto)
+        }
+        (FondoAhoraSuena::Portada, Some(portada)) => div()
+            .size_full()
+            .relative()
+            .child(
+                img(portada)
+                    .absolute()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .bg(Rgba {
+                        a: VELO,
+                        ..tema::fondo()
+                    }),
+            ),
+        (FondoAhoraSuena::Liso, _) => div()
+            .size_full()
+            .bg(tema::fondo()),
+    }
+}
+
 /// El ángulo del degradado (en grados, de 0 a 360) a los `segundos` de empezar
 pub fn angulo(segundos: f32) -> f32 {
     (segundos * GRADOS_POR_SEGUNDO).rem_euclid(360.0)
@@ -287,6 +356,20 @@ mod pruebas {
             20, 20, 30,
         ]);
         assert_eq!(oscurecer(oscuro), oscuro);
+    }
+
+    #[test]
+    fn aclarar_deja_un_pastel_con_el_mismo_tono() {
+        let oscuro_rojizo = Rgba {
+            r: 0.2,
+            g: 0.05,
+            b: 0.05,
+            a: 1.0,
+        };
+        let claro = aclarar(oscuro_rojizo);
+        assert!(claro.r > 0.9 && claro.g > 0.8 && claro.b > 0.8);
+        // Sigue siendo más rojo que verde
+        assert!(claro.r > claro.g);
     }
 
     #[test]

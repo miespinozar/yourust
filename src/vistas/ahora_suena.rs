@@ -16,7 +16,7 @@ use crate::app::{EstadoLetra, Yourust};
 use crate::fondo;
 use crate::karaoke;
 use crate::letras::{Letra, Linea};
-use crate::tema;
+use crate::tema::{self, TamanoLetra};
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::{agregar, me_gusta, portada};
 
@@ -39,7 +39,13 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             div()
                 .absolute()
                 .size_full()
-                .child(fondo::dibujar(&app.paleta_actual(), app.segundos())),
+                .child(fondo::dibujar_segun_tema(
+                    &app.paleta_actual(),
+                    app.segundos(),
+                    app.cola
+                        .actual()
+                        .and_then(|cancion| app.portada_de(cancion)),
+                )),
         )
         // Adelante: portada a la izquierda, letra a la derecha
         .child(
@@ -232,7 +238,9 @@ fn lineas(
 
                     div()
                         .id(("linea", indice))
-                        .text_2xl()
+                        // El tamaño y la alineación dependen del tema
+                        .text_size(px(tamano_de_letra()))
+                        .when(tema::letra_al_centro(), |linea| linea.text_center())
                         .font_weight(FontWeight::BOLD)
                         .text_color(color)
                         .when(apagada, |linea| linea.opacity(0.6))
@@ -294,6 +302,15 @@ fn texto_cantado(linea: &Linea, posicion: Duration) -> StyledText {
         ));
     }
     StyledText::new(texto).with_highlights(tramos)
+}
+
+/// El tamaño de la letra, según el tema
+fn tamano_de_letra() -> f32 {
+    match tema::tamano_letra() {
+        TamanoLetra::Normal => 24.0,
+        TamanoLetra::Grande => 30.0,
+        TamanoLetra::Enorme => 38.0,
+    }
 }
 
 // ---- Centrar la línea actual ---------------------------------------------------

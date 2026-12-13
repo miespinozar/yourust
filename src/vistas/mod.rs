@@ -19,3 +19,4 @@ pub mod me_gusta;
 pub mod mini;
 pub mod playlist;
 pub mod portada;
+pub mod temas;

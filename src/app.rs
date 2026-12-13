@@ -277,7 +277,8 @@ impl Yourust {
         audio.saltar_silencios(ajustes.saltar_silencios);
         audio.velocidad(ajustes.velocidad, ajustes.mantener_tono, ajustes.semitonos);
         audio.crossfade(ajustes.crossfade_s);
-        tema::poner_tema(ajustes.tema);
+        tema::poner_tema(&ajustes.tema);
+        tema::poner_acento_propio(ajustes.acento_propio);
         audio
             .estado
             .ecualizador
@@ -1576,6 +1577,18 @@ impl Yourust {
     }
 
     /// Los colores de la canción que suena (los de la app si todavía no llegan)
+    /// El color principal de la portada que suena (para los temas con acento de
+    /// portada), si ya se sacaron sus colores
+    fn color_de_portada(&self) -> Option<gpui::Rgba> {
+        let video_id = self
+            .cola
+            .actual()?
+            .video_id()?;
+        self.paletas
+            .get(video_id)
+            .map(|paleta| paleta.colores[0])
+    }
+
     pub fn paleta_actual(&self) -> Paleta {
         self.cola
             .actual()
@@ -1971,6 +1984,9 @@ fn destino_salto(posicion: Duration, duracion: Duration, segundos: i64) -> Durat
 
 impl Render for Yourust {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Los temas con acento de portada lo sacan de la canción que suena
+        tema::poner_color_de_portada(self.color_de_portada());
+
         let app = div()
             // Ventana completa, en columna: barra de título, cuerpo y reproductor
             .size_full()

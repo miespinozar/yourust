@@ -19,7 +19,7 @@ use crate::azar::Azar;
 use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::ecualizador::MAX_DB;
-use crate::tema::{self, Tema};
+use crate::tema;
 
 use super::{Dialogo, Yourust};
 
@@ -223,16 +223,30 @@ impl Yourust {
                 .estado
                 .ecualizador
                 .barras(),
-            tema: tema::tema(),
+            tema: tema::tema().clave,
+            acento_propio: tema::acento_propio(),
         }
         .guardar();
     }
 
     /// Cambia el tema de la app (y del mini reproductor, que también se redibuja)
-    pub fn poner_tema(&mut self, nuevo: Tema, cx: &mut Context<Self>) {
-        tema::poner_tema(nuevo);
+    pub fn poner_tema(&mut self, clave: &str, cx: &mut Context<Self>) {
+        tema::poner_tema(clave);
         self.guardar_ajustes();
         cx.refresh_windows();
+    }
+
+    /// Un acento propio encima del tema (`None`: vuelve el del tema)
+    pub fn poner_acento(&mut self, color: Option<u32>, cx: &mut Context<Self>) {
+        tema::poner_acento_propio(color);
+        self.guardar_ajustes();
+        cx.refresh_windows();
+    }
+
+    /// Abre la ventanita de los temas
+    pub fn abrir_temas(&mut self, cx: &mut Context<Self>) {
+        self.dialogo = Some(Dialogo::Temas);
+        cx.notify();
     }
 
     // ---- Crossfade y ecualizador ----
