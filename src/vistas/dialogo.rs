@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, Context, Focusable, FontWeight, IntoElement, MouseButton, Rgba, Window, div,
-    prelude::*,
+    prelude::*, relative,
 };
 
 use crate::app::{Dialogo, Yourust};
@@ -63,7 +63,15 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> Option<AnyElement> {
                 MouseButton::Left,
                 cx.listener(|app, _, _, cx| app.cerrar_dialogo(cx)),
             )
-            .child(tarjeta)
+            // Si la ventanita es más alta que la ventana, se recorre con la ruedita
+            // (con un margen arriba y abajo, para que se vea que sigue)
+            .child(
+                div()
+                    .id("contenido-del-dialogo")
+                    .max_h(relative(0.92))
+                    .overflow_y_scroll()
+                    .child(tarjeta),
+            )
             .into_any_element(),
     )
 }
@@ -367,6 +375,7 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .child(
@@ -719,6 +728,7 @@ fn seccion_velocidad(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .child("Mantener el tono")
