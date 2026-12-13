@@ -23,6 +23,7 @@ use crate::cancion::Origen;
 use crate::limitador::{Limitado, SUBIDA_MAXIMA_DB};
 use crate::opus::Opus;
 use crate::stream::{self, Compartido, Fuente, Lector};
+use crate::velocidad::{Tempo, Velocidad};
 use crate::{innertube, premium, red, sesion};
 
 /// Cada cuánto el motor revisa la posición si no le llegan órdenes
@@ -128,6 +129,8 @@ pub struct Estado {
     saltar_silencios: AtomicBool,
     /// Cuántos segundos le quedan al temporizador para dormir (`u64::MAX`: apagado)
     dormir_en_s: AtomicU64,
+    /// La velocidad y el tono (los lee cada `Tempo` desde el hilo de la tarjeta)
+    pub velocidad: Arc<Velocidad>,
 }
 
 impl Estado {
@@ -143,6 +146,7 @@ impl Estado {
             nivel: Arc::new(AtomicU32::new(0)),
             saltar_silencios: AtomicBool::new(false),
             dormir_en_s: AtomicU64::new(u64::MAX),
+            velocidad: Arc::new(Velocidad::default()),
         }
     }
 
@@ -239,6 +243,9 @@ enum Orden {
     OlvidarSiguiente,
     /// Pausar dentro de tanto tiempo, bajando el volumen el último minuto (`None`: apagar)
     Dormir(Option<Duration>),
+    /// Cambió la velocidad o el tono (ya están en `Estado::velocidad`): rodio tiene que
+    /// remuestrear por lo nuevo
+    Velocidad,
 
     // Estas las mandan los hilos que abren canciones, no la interfaz.
     // `generacion` dice de qué "Reproducir" vienen: si mientras tanto se pidió
@@ -315,6 +322,7 @@ impl Audio {
             salto_pedido: false,
             dormir: None,
             silencio_desde: None,
+            reloj: Arc::new(AtomicU64::new(0)),
         };
 
         thread::Builder::new()
@@ -363,6 +371,17 @@ impl Audio {
         self.estado
             .dormir_en_s
             .store(segundos, Ordering::Relaxed);
+    }
+
+    /// La velocidad (0.5 a 2), si se mantiene el tono y cuántos semitonos se transpone
+    pub fn velocidad(&self, velocidad: f32, mantener_tono: bool, semitonos: i32) {
+        let ajuste = &self
+            .estado
+            .velocidad;
+        ajuste.poner_velocidad(velocidad);
+        ajuste.poner_mantener_tono(mantener_tono);
+        ajuste.poner_semitonos(semitonos);
+        self.mandar(Orden::Velocidad);
     }
 
     /// Si se salta el silencio del final de las canciones (lo mira el motor solo)
@@ -442,6 +461,10 @@ struct Motor {
     salto_pedido: bool,
     /// El temporizador para dormir, si está puesto
     dormir: Option<Dormir>,
+    /// Dónde va la canción que suena, en ms desde donde partió su decodificador (lo
+    /// anota su `Tempo`). Reemplaza a `Player::get_pos`, que con otra velocidad no da
+    /// el tiempo de la canción.
+    reloj: Arc<AtomicU64>,
     /// Desde qué punto de la canción está todo callado (para saltar el final)
     silencio_desde: Option<Duration>,
 }
@@ -491,6 +514,8 @@ struct Encolada {
     empezo: Arc<AtomicBool>,
     /// Prenderla antes de que empiece la deja sin sonar: cambió lo que viene después
     anulada: Arc<AtomicBool>,
+    /// Su reloj (ver `Motor::reloj`): pasa a ser el de la actual cuando empieza
+    reloj: Arc<AtomicU64>,
     compartido: Arc<Compartido>,
     duracion: Duration,
     buscable: bool,
@@ -555,6 +580,15 @@ impl Motor {
                 self.anular_encolada();
                 self.preparada = None;
                 self.preparando = None;
+            }
+            Orden::Velocidad => {
+                let (_, remuestrear) = self
+                    .estado
+                    .velocidad
+                    .etapas();
+                if let Some(player) = &self.player {
+                    player.set_speed(remuestrear);
+                }
             }
             Orden::Dormir(en) => {
                 self.dormir = en.map(|en| Dormir::new(en, Instant::now()));
@@ -771,14 +805,21 @@ impl Motor {
         compartido.soltar();
         let empezo = Arc::new(AtomicBool::new(false));
         let anulada = Arc::new(AtomicBool::new(false));
-        player.append(Medidor::new(
-            Limitado::new(
-                Avisador::new(decodificador, empezo.clone(), anulada.clone()),
-                normalizacion,
+        let reloj = Arc::new(AtomicU64::new(0));
+        player.append(Tempo::new(
+            Medidor::new(
+                Limitado::new(
+                    Avisador::new(decodificador, empezo.clone(), anulada.clone()),
+                    normalizacion,
+                ),
+                self.estado
+                    .nivel
+                    .clone(),
             ),
             self.estado
-                .nivel
+                .velocidad
                 .clone(),
+            reloj.clone(),
         ));
         log::info!("siguiente encolada sin pausa");
 
@@ -786,6 +827,7 @@ impl Motor {
             origen,
             empezo,
             anulada,
+            reloj,
             compartido,
             duracion,
             buscable,
@@ -824,6 +866,7 @@ impl Motor {
         self.desfase = Duration::ZERO;
 
         self.compartido = Some(encolada.compartido);
+        self.reloj = encolada.reloj;
         self.por_guardar = encolada.por_guardar;
         self.buscable = encolada.buscable;
         self.normalizacion = encolada.normalizacion;
@@ -1024,7 +1067,7 @@ impl Motor {
     }
 
     /// Un Player nuevo con el volumen actual (y en pausa si se pide)
-    fn nuevo_player(&self, decodificador: Pista, en_pausa: bool) -> Option<Player> {
+    fn nuevo_player(&mut self, decodificador: Pista, en_pausa: bool) -> Option<Player> {
         let salida = self
             .salida
             .as_ref()?;
@@ -1033,11 +1076,25 @@ impl Motor {
         if en_pausa {
             player.pause();
         }
+        // La velocidad: rodio remuestrea, y `Tempo` estira y lleva el reloj
+        let (_, remuestrear) = self
+            .estado
+            .velocidad
+            .etapas();
+        player.set_speed(remuestrear);
+        self.reloj = Arc::new(AtomicU64::new(0));
         // Primero la normalización y el limitador; el volumen de la barra, después
-        player.append(Medidor::new(
-            Limitado::new(decodificador, self.normalizacion),
+        player.append(Tempo::new(
+            Medidor::new(
+                Limitado::new(decodificador, self.normalizacion),
+                self.estado
+                    .nivel
+                    .clone(),
+            ),
             self.estado
-                .nivel
+                .velocidad
+                .clone(),
+            self.reloj
                 .clone(),
         ));
         Some(player)
@@ -1213,7 +1270,11 @@ impl Motor {
             return;
         }
 
-        let posicion = self.desfase + player.get_pos();
+        let posicion = self.desfase
+            + Duration::from_millis(
+                self.reloj
+                    .load(Ordering::Relaxed),
+            );
         self.estado
             .posicion_ms
             .store(posicion.as_millis() as u64, Ordering::Relaxed);

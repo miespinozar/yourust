@@ -341,6 +341,8 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                         )),
                 ),
         )
+        // Velocidad y tono
+        .child(seccion_velocidad(app, cx))
         // Saltar silencios
         .child(
             div()
@@ -379,6 +381,153 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                 .child(boton_listo(cx)),
         )
         .into_any_element()
+}
+
+/// Las velocidades que se ofrecen de una (con − y + se afina de a 0.05)
+const VELOCIDADES: [f32; 6] = [
+    0.5, 0.75, 1.0, 1.25, 1.5, 2.0,
+];
+
+/// "1.25×" (sin ceros de más)
+pub fn texto_de_velocidad(velocidad: f32) -> String {
+    let texto = format!("{velocidad:.2}");
+    let texto = texto
+        .trim_end_matches('0')
+        .trim_end_matches('.');
+    format!("{texto}×")
+}
+
+fn seccion_velocidad(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+    let ajuste = &app
+        .audio
+        .estado
+        .velocidad;
+    let velocidad = ajuste.velocidad();
+    let mantener = ajuste.mantiene_tono();
+    let semitonos = ajuste.semitonos();
+    let tono = match semitonos {
+        0 => "Original".to_owned(),
+        1 => "+1 semitono".to_owned(),
+        -1 => "−1 semitono".to_owned(),
+        arriba if arriba > 0 => format!("+{arriba} semitonos"),
+        abajo => format!("−{} semitonos", -abajo),
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("Velocidad: {}", texto_de_velocidad(velocidad))),
+                )
+                .when(!ajuste.es_normal(), |fila| {
+                    fila.child(chip(
+                        "velocidad-normal",
+                        "Volver a lo normal".into(),
+                        false,
+                        cx,
+                        |app, cx| app.velocidad_normal(cx),
+                    ))
+                }),
+        )
+        // − / las de siempre / +
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(chip(
+                    "velocidad-menos",
+                    "−".into(),
+                    false,
+                    cx,
+                    |app, cx| app.mover_velocidad(-1, cx),
+                ))
+                .children(
+                    VELOCIDADES
+                        .iter()
+                        .enumerate()
+                        .map(|(numero, &opcion)| {
+                            chip(
+                                gpui::ElementId::named_usize("velocidad", numero),
+                                texto_de_velocidad(opcion),
+                                (velocidad - opcion).abs() < 0.001,
+                                cx,
+                                move |app, cx| app.poner_velocidad(opcion, cx),
+                            )
+                        }),
+                )
+                .child(chip(
+                    "velocidad-mas",
+                    "+".into(),
+                    false,
+                    cx,
+                    |app, cx| app.mover_velocidad(1, cx),
+                )),
+        )
+        // Mantener el tono
+        .child(
+            div()
+                .id("mantener-tono")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .cursor_pointer()
+                .on_click(cx.listener(|app, _, _, cx| app.alternar_mantener_tono(cx)))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .child("Mantener el tono")
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(tema::texto_suave())
+                                .child(
+                                    "Sin esto, más rápido suena más agudo, como un disco acelerado.",
+                                ),
+                        ),
+                )
+                .child(interruptor(mantener)),
+        )
+        // Transponer
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .child(format!("Tono: {tono}")),
+                )
+                .child(chip(
+                    "tono-menos",
+                    "−".into(),
+                    false,
+                    cx,
+                    |app, cx| app.mover_tono(-1, cx),
+                ))
+                .child(chip(
+                    "tono-mas",
+                    "+".into(),
+                    false,
+                    cx,
+                    |app, cx| app.mover_tono(1, cx),
+                )),
+        )
 }
 
 /// Una opción para elegir; la elegida queda roja

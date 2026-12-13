@@ -27,6 +27,7 @@ mod sesion;
 mod solver;
 mod stream;
 mod tema;
+mod velocidad;
 mod vistas;
 
 use gpui::{

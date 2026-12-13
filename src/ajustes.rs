@@ -1,5 +1,5 @@
-// Las preferencias que se recuerdan al volver a abrir la app: repetir, aleatorio y
-// saltar el silencio del final. Van en ~/.config/yourust/ajustes.json.
+// Las preferencias que se recuerdan al volver a abrir la app: repetir, aleatorio,
+// saltar el silencio del final, y la velocidad y el tono. Van en ~/.config/yourust/ajustes.json.
 //
 // Como en la caché, un archivo que no se entiende (o al que le falta algo) no rompe
 // nada: lo que no se pudo leer queda como viene de fábrica.
@@ -23,11 +23,27 @@ fn archivo() -> Option<PathBuf> {
     )
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ajustes {
     pub repetir: Repetir,
     pub aleatorio: bool,
     pub saltar_silencios: bool,
+    pub velocidad: f32,
+    pub mantener_tono: bool,
+    pub semitonos: i32,
+}
+
+impl Default for Ajustes {
+    fn default() -> Self {
+        Self {
+            repetir: Repetir::No,
+            aleatorio: false,
+            saltar_silencios: false,
+            velocidad: 1.0,
+            mantener_tono: true,
+            semitonos: 0,
+        }
+    }
 }
 
 impl Ajustes {
@@ -74,6 +90,15 @@ impl Ajustes {
             saltar_silencios: valor["saltar_silencios"]
                 .as_bool()
                 .unwrap_or(de_fabrica.saltar_silencios),
+            velocidad: valor["velocidad"]
+                .as_f64()
+                .map_or(de_fabrica.velocidad, |velocidad| velocidad as f32),
+            mantener_tono: valor["mantener_tono"]
+                .as_bool()
+                .unwrap_or(de_fabrica.mantener_tono),
+            semitonos: valor["semitonos"]
+                .as_i64()
+                .map_or(de_fabrica.semitonos, |semitonos| semitonos as i32),
         }
     }
 
@@ -87,6 +112,9 @@ impl Ajustes {
             "repetir": repetir,
             "aleatorio": self.aleatorio,
             "saltar_silencios": self.saltar_silencios,
+            "velocidad": self.velocidad,
+            "mantener_tono": self.mantener_tono,
+            "semitonos": self.semitonos,
         })
     }
 }
@@ -103,6 +131,9 @@ mod pruebas {
             repetir: Repetir::Una,
             aleatorio: true,
             saltar_silencios: true,
+            velocidad: 1.25,
+            mantener_tono: false,
+            semitonos: -2,
         };
         assert_eq!(Ajustes::leer(&ajustes.escribir()), ajustes);
     }

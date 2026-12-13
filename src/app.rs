@@ -259,6 +259,7 @@ impl Yourust {
         // Lo que se dejó puesto la vez anterior (repetir, aleatorio, saltar silencios)
         let ajustes = Ajustes::cargar();
         audio.saltar_silencios(ajustes.saltar_silencios);
+        audio.velocidad(ajustes.velocidad, ajustes.mantener_tono, ajustes.semitonos);
         Self::vigilar_audio(&audio, cx);
         Self::mantener_sesion(cx);
 
