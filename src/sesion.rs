@@ -9,13 +9,15 @@
 // Google va CAMBIANDO las cookies de una sesión a medida que se usa (`Set-Cookie` en las
 // respuestas), y una copia que nunca toma las nuevas parece robada y se corta. Así que,
 // como ytm-rs, cada respuesta firmada se revisa y las cookies nuevas se guardan.
-// (ytm-rs además le pide cookies nuevas a Google cada tantos minutos con RotateCookies;
-// eso queda para después.)
+// Y además, igual que una pestaña de YouTube abierta (y que ytm-rs), cada 10 minutos se
+// le piden cookies nuevas a Google con RotateCookies (ver `mantener`). Si Google dice que
+// la sesión ya no existe, se confirma dos veces antes de creerle y cerrarla.
 //
 // Ojo: las cookies son la llave de la cuenta. Nunca van al registro ni a la caché.
 
+use std::fmt;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
@@ -303,7 +305,19 @@ fn pedir_firmado(
         .send_json(&cuerpo)
         .with_context(|| format!("YouTube no respondió a {ruta}"))?;
 
-    // Las cookies nuevas de la sesión
+    tomar_cookies_nuevas(sesion, &respuesta);
+
+    Ok(respuesta
+        .body_mut()
+        .with_config()
+        .limit(10 * 1024 * 1024)
+        .read_json()?)
+}
+
+/// Las cookies nuevas que mandó Google en una respuesta (`Set-Cookie`): quedan como la
+/// sesión actual y se guardan en el llavero. Si mientras tanto la sesión cambió (otro
+/// pedido ya trajo las suyas, o salió de la cuenta), estas se ignoran.
+fn tomar_cookies_nuevas(sesion: &Sesion, respuesta: &ureq::http::Response<ureq::Body>) {
     let nuevas: Vec<String> = respuesta
         .headers()
         .get_all("set-cookie")
@@ -315,26 +329,163 @@ fn pedir_firmado(
         })
         .map(str::to_owned)
         .collect();
-    if let Some(renovada) = sesion.con_cookies_nuevas(
+    let Some(renovada) = sesion.con_cookies_nuevas(
         nuevas
             .iter()
             .map(String::as_str),
-    ) {
-        let mut actual = actual_candado();
-        if actual.as_ref() == Some(sesion) {
-            *actual = Some(renovada.clone());
-            drop(actual);
-            if let Err(error) = guardar(&renovada) {
-                log::warn!("{error:#}");
+    ) else {
+        return;
+    };
+    let mut actual = actual_candado();
+    if actual.as_ref() == Some(sesion) {
+        *actual = Some(renovada.clone());
+        drop(actual);
+        if let Err(error) = guardar(&renovada) {
+            log::warn!("{error:#}");
+        }
+    }
+}
+
+// ---- Renovar las cookies ---------------------------------------------------------
+
+/// Cada cuánto se le piden cookies nuevas a Google (lo mismo que ytm-rs)
+pub const RENOVAR_CADA: Duration = Duration::from_secs(10 * 60);
+
+/// No dos veces en menos de esto: Google responde 429 (y las cookies ya están frescas)
+const ENTRE_RENOVACIONES: u64 = 60;
+
+/// Cuándo se renovó la última vez (segundos desde 1970)
+static ULTIMA_RENOVACION: AtomicU64 = AtomicU64::new(0);
+
+/// Google dijo que la sesión ya no existe (respondió 401 al renovar)
+#[derive(Debug)]
+pub struct SesionCerrada;
+
+impl fmt::Display for SesionCerrada {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Google cerró esta sesión")
+    }
+}
+
+impl std::error::Error for SesionCerrada {}
+
+/// Cómo resultó mantener la sesión
+#[derive(Debug, PartialEq, Eq)]
+pub enum Mantenimiento {
+    /// Sin sesión, o recién renovada: nada que hacer
+    Bien,
+    /// No se pudo esta vez (sin internet, por ejemplo): se intenta en 10 minutos
+    Fallo(String),
+    /// Google la cerró de verdad (se confirmó dos veces): hay que entrar de nuevo
+    Cerrada,
+}
+
+/// Lo que se hace cada 10 minutos: pedir cookies nuevas y, si Google dice que la sesión
+/// ya no existe, confirmarlo antes de cerrarla. Usa internet (y puede esperar un minuto
+/// en la confirmación): se llama en segundo plano.
+pub fn mantener() -> Mantenimiento {
+    if actual().is_none() {
+        return Mantenimiento::Bien;
+    }
+    match renovar_cookies() {
+        Ok(()) => {
+            log::debug!("cookies de la sesión renovadas");
+            Mantenimiento::Bien
+        }
+        Err(error) if error.is::<SesionCerrada>() => {
+            if confirmar_cierre() {
+                Mantenimiento::Cerrada
+            } else {
+                Mantenimiento::Bien
+            }
+        }
+        Err(error) => Mantenimiento::Fallo(format!("{error:#}")),
+    }
+}
+
+/// Le pide cookies nuevas a Google, como una pestaña de YouTube abierta cada tantos
+/// minutos (y ytm-rs, de quien es el cuerpo del pedido)
+fn renovar_cookies() -> anyhow::Result<()> {
+    let sesion = actual().context("no hay sesión")?;
+    let ahora = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs();
+    if !toca_renovar(ULTIMA_RENOVACION.load(Ordering::Relaxed), ahora) {
+        return Ok(());
+    }
+    ULTIMA_RENOVACION.store(ahora, Ordering::Relaxed);
+
+    let respuesta = red::cliente()
+        .post("https://accounts.youtube.com/RotateCookies")
+        .header("User-Agent", AGENTE_WEB)
+        .header("Origin", "https://accounts.youtube.com")
+        .header("Content-Type", "application/json")
+        .header("Cookie", &sesion.cookies)
+        .send(r#"[000,"-0000000000000000000"]"#);
+    match respuesta {
+        Ok(respuesta) => {
+            tomar_cookies_nuevas(&sesion, &respuesta);
+            Ok(())
+        }
+        Err(error) if es_no_autorizado(&error) => Err(SesionCerrada.into()),
+        Err(error) => Err(anyhow::Error::new(error).context("Google no respondió a la renovación")),
+    }
+}
+
+/// Si ya pasó un minuto desde la última renovación
+fn toca_renovar(ultima: u64, ahora: u64) -> bool {
+    ahora.saturating_sub(ultima) >= ENTRE_RENOVACIONES
+}
+
+/// Si Google respondió 401 (no autorizado): la sesión no existe más
+fn es_no_autorizado(error: &ureq::Error) -> bool {
+    matches!(error, ureq::Error::StatusCode(401))
+}
+
+/// Un 401 al renovar no basta para cerrar la sesión: puede ser un tropiezo de Google.
+/// Como ytm-rs, se mira si YouTube todavía reconoce la cuenta, dos veces con un minuto
+/// entre medio (renovando antes de cada vez, que a veces la revive). `true` solo si las
+/// dos veces YouTube respondió sin cuenta. Si salió de la cuenta mientras tanto, o no hay
+/// internet, no se cierra nada.
+fn confirmar_cierre() -> bool {
+    for intento in 0..2 {
+        let Some(sesion) = actual() else {
+            return false;
+        };
+        if intento > 0 {
+            std::thread::sleep(Duration::from_secs(ENTRE_RENOVACIONES));
+            let _ = renovar_cookies();
+        }
+        let sesion = actual().unwrap_or(sesion);
+        match sigue_abierta(&sesion) {
+            Ok(true) => return false,
+            Ok(false) => log::warn!("YouTube no reconoce la sesión (vez {} de 2)", intento + 1),
+            Err(error) => {
+                log::info!("no se pudo confirmar si la sesión sigue: {error:#}");
+                return false;
             }
         }
     }
+    true
+}
 
-    Ok(respuesta
-        .body_mut()
-        .with_config()
-        .limit(10 * 1024 * 1024)
-        .read_json()?)
+/// Si YouTube todavía reconoce la sesión: su menú de cuenta trae la cuenta
+fn sigue_abierta(sesion: &Sesion) -> anyhow::Result<bool> {
+    let menu = pedir_firmado(
+        sesion,
+        "https://music.youtube.com",
+        "account/account_menu",
+        &WEB_REMIX,
+        json!({}),
+    )?;
+    Ok(menu_trae_cuenta(&menu))
+}
+
+fn menu_trae_cuenta(menu: &Value) -> bool {
+    buscar_clave(menu, "activeAccountHeaderRenderer")
+        .and_then(|cabecera| texto(&cabecera["accountName"]))
+        .is_some()
 }
 
 /// /player como la web de YouTube Music, con la sesión. `sts`: la marca de firma del
@@ -499,6 +650,53 @@ mod pruebas {
             "SAPISID=secreto; Domain=.youtube.com",
         ]);
         assert!(sin_cambios.is_none());
+    }
+
+    #[test]
+    fn no_se_renueva_dos_veces_en_un_minuto() {
+        assert!(toca_renovar(0, 1_700_000_000));
+        assert!(!toca_renovar(1_700_000_000, 1_700_000_030));
+        assert!(toca_renovar(1_700_000_000, 1_700_000_060));
+        // Si el reloj anduvo para atrás, no se traba para siempre
+        assert!(!toca_renovar(1_700_000_100, 1_700_000_000));
+    }
+
+    #[test]
+    fn un_401_es_una_sesion_cerrada() {
+        assert!(es_no_autorizado(&ureq::Error::StatusCode(401)));
+        assert!(!es_no_autorizado(&ureq::Error::StatusCode(429)));
+        assert!(!es_no_autorizado(&ureq::Error::StatusCode(500)));
+        // Y se reconoce como tal dentro de un anyhow
+        let error: anyhow::Error = SesionCerrada.into();
+        assert!(error.is::<SesionCerrada>());
+    }
+
+    #[test]
+    fn el_menu_dice_si_la_sesion_sigue() {
+        let con_cuenta = json!({ "actions": [ { "openPopupAction": { "popup": { "multiPageMenuRenderer": {
+            "header": { "activeAccountHeaderRenderer": { "accountName": { "runs": [{ "text": "uh oh" }] } } }
+        } } } } ] });
+        // Sin sesión, el menú trae el botón de acceder en vez de la cuenta
+        let sin_cuenta = json!({ "actions": [ { "openPopupAction": { "popup": { "multiPageMenuRenderer": {
+            "sections": [ { "multiPageMenuSectionRenderer": { "items": [] } } ]
+        } } } } ] });
+        assert!(menu_trae_cuenta(&con_cuenta));
+        assert!(!menu_trae_cuenta(&sin_cuenta));
+    }
+
+    #[test]
+    fn la_renovacion_toma_las_cookies_que_manda_google() {
+        // Lo que responde RotateCookies: cookies nuevas para todo youtube.com
+        let renovada = sesion()
+            .con_cookies_nuevas([
+                "__Secure-1PSIDTS=nueva; Domain=.youtube.com; Path=/; Secure; HttpOnly",
+                "__Secure-3PSIDTS=otra; Domain=.youtube.com; Path=/; Secure; HttpOnly",
+            ])
+            .unwrap();
+        assert_eq!(renovada.cookie("__Secure-1PSIDTS"), Some("nueva"));
+        assert_eq!(renovada.cookie("__Secure-3PSIDTS"), Some("otra"));
+        // Las de siempre siguen ahí
+        assert_eq!(renovada.cookie("SAPISID"), Some("secreto"));
     }
 
     #[test]

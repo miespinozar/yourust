@@ -76,6 +76,13 @@ fn cuenta(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                     }),
             )
             .child(enlace("salir", "Salir", cx, |app, cx| app.salir(cx))),
+        EstadoCuenta::SesionCerrada => caja
+            .child(nota(
+                "Google cerró tu sesión. Entra de nuevo para seguir con tu cuenta.",
+            ))
+            .child(boton("entrar", "Entrar con Google", cx, |app, cx| {
+                app.entrar(cx)
+            })),
         EstadoCuenta::Error(error) => caja
             .child(nota(&format!("No se pudo entrar: {error}")))
             .child(boton("entrar", "Intentar de nuevo", cx, |app, cx| {

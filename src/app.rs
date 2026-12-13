@@ -118,6 +118,8 @@ pub enum EstadoCuenta {
     Revisando,
     Lista(Cuenta),
     Error(String),
+    /// Google cerró la sesión (se confirmó dos veces): hay que entrar de nuevo
+    SesionCerrada,
 }
 
 /// En qué anda la biblioteca de la cuenta (ver biblioteca.rs)
@@ -190,6 +192,7 @@ impl Yourust {
 
         let audio = Audio::iniciar();
         Self::vigilar_audio(&audio, cx);
+        Self::mantener_sesion(cx);
 
         // Teclas multimedia y el reproductor del panel (MPRIS)
         let (mpris, pedidos_del_sistema) = match Mpris::iniciar(audio.clone()) {
@@ -533,6 +536,41 @@ impl Yourust {
         .detach();
     }
 
+    /// Cada 10 minutos le pide cookies nuevas a Google, como una pestaña de YouTube
+    /// abierta (ver `sesion::mantener`). Si Google cerró la sesión, avisa que hay que
+    /// entrar de nuevo.
+    fn mantener_sesion(cx: &mut Context<Self>) {
+        cx.spawn(async move |vista, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(sesion::RENOVAR_CADA)
+                    .await;
+                let resultado = cx
+                    .background_executor()
+                    .spawn(async { sesion::mantener() })
+                    .await;
+                let seguir = vista.update(cx, |app, cx| match resultado {
+                    sesion::Mantenimiento::Bien => {}
+                    sesion::Mantenimiento::Fallo(error) => {
+                        log::info!("no se pudieron renovar las cookies: {error}");
+                    }
+                    sesion::Mantenimiento::Cerrada => {
+                        log::warn!("Google cerró la sesión");
+                        sesion::salir();
+                        app.cuenta = EstadoCuenta::SesionCerrada;
+                        app.biblioteca = EstadoBiblioteca::Nada;
+                        cx.notify();
+                    }
+                });
+                // Si la ventana se cerró, terminar
+                if seguir.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     /// Cerrar sesión: se borra del llavero
     pub fn salir(&mut self, cx: &mut Context<Self>) {
         sesion::salir();
@@ -574,7 +612,59 @@ impl Yourust {
                         .inicio
                         .len()
                 );
+                let siguientes = cargada
+                    .siguientes
+                    .clone();
                 app.biblioteca = EstadoBiblioteca::Lista(cargada);
+                app.pedir_portadas(cx);
+                // La primera página de cada cosa ya se ve; el resto llega después
+                if siguientes.falta_algo() {
+                    app.completar_biblioteca(siguientes, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Trae las páginas que faltan de la biblioteca y las agrega
+    fn completar_biblioteca(&mut self, siguientes: biblioteca::Siguientes, cx: &mut Context<Self>) {
+        let Some(actual) = sesion::actual() else {
+            return;
+        };
+        let tarea = cx.background_spawn(async move { biblioteca::completar(&actual, &siguientes) });
+        cx.spawn(async move |vista, cx| {
+            let resto = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                // Si mientras tanto salió de la cuenta, esto llegó tarde
+                let EstadoBiblioteca::Lista(cargada) = &mut app.biblioteca else {
+                    return;
+                };
+                if sesion::actual().is_none() {
+                    return;
+                }
+                log::info!(
+                    "biblioteca completa: {} canciones que te gustan, {} playlists y {} álbumes más",
+                    resto
+                        .gustadas
+                        .len(),
+                    resto
+                        .playlists
+                        .len(),
+                    resto
+                        .albumes
+                        .len()
+                );
+                cargada
+                    .gustadas
+                    .extend(resto.gustadas);
+                cargada
+                    .playlists
+                    .extend(resto.playlists);
+                cargada
+                    .albumes
+                    .extend(resto.albumes);
+                cargada.siguientes = biblioteca::Siguientes::default();
                 app.pedir_portadas(cx);
                 cx.notify();
             });
@@ -621,16 +711,24 @@ impl Yourust {
             let resultado = tarea.await;
             let _ = vista.update(cx, |app, cx| {
                 match resultado {
-                    Ok((titulo, canciones)) if !canciones.is_empty() => {
+                    Ok(pagina)
+                        if !pagina
+                            .canciones
+                            .is_empty() =>
+                    {
                         app.cola = Cola {
                             tipo: Some("Playlist".into()),
-                            titulo: Some(titulo),
-                            canciones,
+                            titulo: Some(pagina.titulo),
+                            canciones: pagina.canciones,
                             actual: 0,
                         };
                         app.aviso = None;
                         app.tocar_actual();
                         app.pedir_portadas(cx);
+                        // La primera página ya suena; el resto llega después
+                        if let Some(ficha) = pagina.siguiente {
+                            app.completar_playlist(ficha, cx);
+                        }
                     }
                     Ok(_) => app.aviso = Some("La playlist está vacía".into()),
                     Err(error) => {
@@ -638,6 +736,64 @@ impl Yourust {
                         app.aviso = Some(format!("No se pudo cargar la playlist: {error}"));
                     }
                 }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Trae el resto de la playlist que está en la cola (las páginas después de la
+    /// primera) y lo agrega al final, si para entonces la cola sigue siendo esa
+    fn completar_playlist(&mut self, ficha: String, cx: &mut Context<Self>) {
+        let Some(actual) = sesion::actual() else {
+            return;
+        };
+        // Para reconocer la cola cuando lleguen: su título y su primera canción
+        let titulo = self
+            .cola
+            .titulo
+            .clone();
+        let primera = self
+            .cola
+            .canciones
+            .first()
+            .cloned();
+
+        let tarea =
+            cx.background_spawn(async move { biblioteca::resto_de_playlist(&actual, &ficha) });
+        cx.spawn(async move |vista, cx| {
+            let resto = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                let sigue_siendo_esa = app
+                    .cola
+                    .titulo
+                    == titulo
+                    && app
+                        .cola
+                        .canciones
+                        .first()
+                        == primera.as_ref();
+                if !sigue_siendo_esa || resto.is_empty() {
+                    return;
+                }
+                log::info!("playlist: {} canciones más", resto.len());
+                let habia_siguiente = app
+                    .cola
+                    .hay_siguiente();
+                app.cola
+                    .canciones
+                    .extend(resto);
+                // Si la que suena era la última de la primera página, ahora hay siguiente:
+                // queda preparada
+                if !habia_siguiente
+                    && let Some(siguiente) = app
+                        .cola
+                        .siguiente()
+                {
+                    app.audio
+                        .preparar(&siguiente.origen);
+                }
+                app.pedir_portadas(cx);
                 cx.notify();
             });
         })

@@ -8,8 +8,10 @@
 // - El inicio: FEmusic_home con la cuenta, sus carruseles ("Escuchar de nuevo",
 //   "Selección rápida", tus mixes…).
 //
-// Diferencia con ytm-rs: ellos siguen las páginas siguientes (continuaciones) hasta
-// traer todo; aquí nos quedamos con la primera página de cada cosa, que ya es harto.
+// Cada cosa llega por páginas: la primera trae una "ficha" (continuation token) para
+// pedir la siguiente, y así. Igual que ytm-rs, se siguen hasta traer todo, con un tope
+// de 100 páginas para no colgarse con listas de miles. La primera página se muestra
+// altiro y el resto se agrega cuando llega (ver `completar` y `resto_de_playlist`).
 //
 // Las cookies nunca salen de sesion.rs; aquí solo llegan las respuestas.
 
@@ -28,6 +30,10 @@ const TUS_ALBUMES: &str = "4qmFsgIoEhRGRW11c2ljX2xpa2VkX2FsYnVtcxoQZ2dNR0tnUUlBQ
 
 /// La playlist de "Canciones que te gustan"
 pub const GUSTADAS: &str = "LM";
+
+/// Lo más que se siguen las páginas de una lista (como ytm-rs): unas 10.000 canciones
+/// o miles de playlists, más de lo que tiene casi cualquiera
+const TOPE_PAGINAS: usize = 100;
 
 // ---- Lo que sale de aquí -------------------------------------------------------
 
@@ -80,6 +86,37 @@ pub struct Biblioteca {
     pub playlists: Vec<Tarjeta>,
     pub albumes: Vec<Tarjeta>,
     pub inicio: Vec<Estante>,
+    /// Las fichas de las páginas que faltan (ver `completar`)
+    pub siguientes: Siguientes,
+}
+
+/// Dónde sigue cada parte de la biblioteca después de la primera página
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Siguientes {
+    pub gustadas: Option<String>,
+    pub playlists: Option<String>,
+    pub albumes: Option<String>,
+}
+
+impl Siguientes {
+    pub fn falta_algo(&self) -> bool {
+        self.gustadas
+            .is_some()
+            || self
+                .playlists
+                .is_some()
+            || self
+                .albumes
+                .is_some()
+    }
+}
+
+/// Lo que faltaba de la biblioteca (las páginas después de la primera)
+#[derive(Default)]
+pub struct Resto {
+    pub gustadas: Vec<Cancion>,
+    pub playlists: Vec<Tarjeta>,
+    pub albumes: Vec<Tarjeta>,
 }
 
 // ---- Pedirla -------------------------------------------------------------------
@@ -88,7 +125,9 @@ pub struct Biblioteca {
 /// igual llegan: esa queda vacía y se anota en el registro.
 pub fn cargar(sesion: &Sesion) -> Biblioteca {
     let (gustadas, playlists, albumes, inicio) = std::thread::scope(|hilos| {
-        let gustadas = hilos.spawn(|| playlist(sesion, GUSTADAS).map(|(_, canciones)| canciones));
+        let gustadas = hilos.spawn(|| {
+            playlist(sesion, GUSTADAS).map(|pagina| (pagina.canciones, pagina.siguiente))
+        });
         let playlists = hilos.spawn(|| guardadas(sesion, TUS_PLAYLISTS));
         let albumes = hilos.spawn(|| guardadas(sesion, TUS_ALBUMES));
         let inicio = hilos.spawn(|| {
@@ -103,12 +142,59 @@ pub fn cargar(sesion: &Sesion) -> Biblioteca {
         )
     });
 
+    let (gustadas, siguiente_gustadas) = o_vacio("canciones que te gustan", gustadas);
+    let (playlists, siguiente_playlists) = o_vacio("tus playlists", playlists);
+    let (albumes, siguiente_albumes) = o_vacio("tus álbumes", albumes);
     Biblioteca {
-        gustadas: o_vacio("canciones que te gustan", gustadas),
-        playlists: o_vacio("tus playlists", playlists),
-        albumes: o_vacio("tus álbumes", albumes),
+        gustadas,
+        playlists,
+        albumes,
         inicio: o_vacio("el inicio", inicio),
+        siguientes: Siguientes {
+            gustadas: siguiente_gustadas,
+            playlists: siguiente_playlists,
+            albumes: siguiente_albumes,
+        },
     }
+}
+
+/// Las páginas que faltan de la biblioteca, las tres partes a la vez. Si una página
+/// falla, se queda con lo que ya trajo (como ytm-rs).
+pub fn completar(sesion: &Sesion, siguientes: &Siguientes) -> Resto {
+    std::thread::scope(|hilos| {
+        let gustadas = hilos.spawn(|| {
+            siguientes
+                .gustadas
+                .as_deref()
+                .map(|ficha| resto_de_playlist(sesion, ficha))
+                .unwrap_or_default()
+        });
+        let playlists = hilos.spawn(|| {
+            siguientes
+                .playlists
+                .as_deref()
+                .map(|ficha| resto_de_guardadas(sesion, ficha))
+                .unwrap_or_default()
+        });
+        let albumes = hilos.spawn(|| {
+            siguientes
+                .albumes
+                .as_deref()
+                .map(|ficha| resto_de_guardadas(sesion, ficha))
+                .unwrap_or_default()
+        });
+        Resto {
+            gustadas: gustadas
+                .join()
+                .unwrap_or_default(),
+            playlists: playlists
+                .join()
+                .unwrap_or_default(),
+            albumes: albumes
+                .join()
+                .unwrap_or_default(),
+        }
+    })
 }
 
 /// Lo que llegó, o vacío (con un aviso en el registro) si falló
@@ -126,17 +212,77 @@ fn o_vacio<T: Default>(que: &str, resultado: std::thread::Result<anyhow::Result<
     }
 }
 
-/// Las playlists o álbumes guardados (la primera página)
-fn guardadas(sesion: &Sesion, token: &str) -> anyhow::Result<Vec<Tarjeta>> {
+/// Las playlists o álbumes guardados: la primera página y la ficha de la siguiente
+fn guardadas(sesion: &Sesion, token: &str) -> anyhow::Result<(Vec<Tarjeta>, Option<String>)> {
     let respuesta = sesion::browse_music(sesion, json!({ "continuation": token }))?;
     Ok(leer_guardadas(&respuesta))
 }
 
-/// Una playlist con la sesión (puede ser privada, como LM): su título y sus canciones
-/// (la primera página, unas 100)
-pub fn playlist(sesion: &Sesion, id: &str) -> anyhow::Result<(String, Vec<Cancion>)> {
+/// La primera página de una playlist
+pub struct PaginaDePlaylist {
+    pub titulo: String,
+    pub canciones: Vec<Cancion>,
+    /// La ficha para pedir el resto (ver `resto_de_playlist`), si hay más
+    pub siguiente: Option<String>,
+}
+
+/// Una playlist con la sesión (puede ser privada, como LM): su título y la primera
+/// página de canciones (unas 100). El resto se pide con `resto_de_playlist`.
+pub fn playlist(sesion: &Sesion, id: &str) -> anyhow::Result<PaginaDePlaylist> {
     let respuesta = sesion::browse_music(sesion, json!({ "browseId": format!("VL{id}") }))?;
     leer_playlist(&respuesta).context("YouTube no mandó las canciones de la playlist")
+}
+
+/// Las canciones de una playlist después de la primera página, siguiendo las fichas.
+/// Cada página dice cuál es la siguiente, así que van una tras otra.
+pub fn resto_de_playlist(sesion: &Sesion, ficha: &str) -> Vec<Cancion> {
+    seguir_paginas(
+        sesion,
+        ficha,
+        "una página de la playlist",
+        leer_mas_canciones,
+    )
+}
+
+/// Las playlists o álbumes guardados después de la primera página
+fn resto_de_guardadas(sesion: &Sesion, ficha: &str) -> Vec<Tarjeta> {
+    seguir_paginas(
+        sesion,
+        ficha,
+        "una página de la biblioteca",
+        leer_mas_tarjetas,
+    )
+}
+
+/// Pide página tras página desde `ficha`, hasta que no haya más o se llegue al tope.
+/// Una página que falla se queda con lo ya traído.
+fn seguir_paginas<T>(
+    sesion: &Sesion,
+    ficha: &str,
+    que: &str,
+    leer: impl Fn(&Value) -> (Vec<T>, Option<String>),
+) -> Vec<T> {
+    let mut todo = Vec::new();
+    let mut ficha = Some(ficha.to_owned());
+    for _ in 0..TOPE_PAGINAS {
+        let Some(esta) = ficha.take() else {
+            break;
+        };
+        let respuesta = match sesion::browse_music(sesion, json!({ "continuation": esta })) {
+            Ok(respuesta) => respuesta,
+            Err(error) => {
+                log::warn!("no se pudo traer {que}: {error:#}");
+                break;
+            }
+        };
+        let (mas, siguiente) = leer(&respuesta);
+        if mas.is_empty() {
+            break;
+        }
+        todo.extend(mas);
+        ficha = siguiente;
+    }
+    todo
 }
 
 // ---- Leer las respuestas -------------------------------------------------------
@@ -172,20 +318,120 @@ fn leer_inicio(respuesta: &Value) -> Vec<Estante> {
         .collect()
 }
 
-/// Las tarjetas de una página de guardadas: viene como continuación de una grilla
-fn leer_guardadas(respuesta: &Value) -> Vec<Tarjeta> {
+/// Las tarjetas de la primera página de guardadas (viene como continuación de una
+/// grilla) y la ficha de la siguiente
+fn leer_guardadas(respuesta: &Value) -> (Vec<Tarjeta>, Option<String>) {
     let desde_continuacion =
         respuesta["continuationContents"]["sectionListContinuation"]["contents"]
             .as_array()
             .map(Vec::as_slice)
             .unwrap_or_default();
-    desde_continuacion
+    let grillas: Vec<&Value> = desde_continuacion
         .iter()
         .chain(secciones(respuesta))
-        .filter_map(|seccion| seccion["gridRenderer"]["items"].as_array())
+        .map(|seccion| &seccion["gridRenderer"])
+        .filter(|grilla| !grilla.is_null())
+        .collect();
+    let tarjetas = grillas
+        .iter()
+        .filter_map(|grilla| grilla["items"].as_array())
         .flatten()
         .filter_map(|elemento| tarjeta(&elemento["musicTwoRowItemRenderer"]))
-        .collect()
+        .collect();
+    let siguiente = grillas
+        .iter()
+        .find_map(|grilla| ficha_de_grilla(grilla));
+    (tarjetas, siguiente)
+}
+
+// ---- Las fichas de la página siguiente -----------------------------------------
+//
+// YouTube las manda de dos formas, según la página y la época (ytm-rs lee las dos):
+// - en `continuations[0].nextContinuationData.continuation` del estante o la grilla
+// - como un último elemento "cargar más" (`continuationItemRenderer`) entre los demás
+
+/// La ficha que viene en `continuations` de un estante o una grilla
+fn ficha_de_continuaciones(contenedor: &Value) -> Option<String> {
+    contenedor["continuations"][0]["nextContinuationData"]["continuation"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// La ficha de un último elemento "cargar más"
+fn ficha_de_elementos(elementos: &[Value]) -> Option<String> {
+    elementos
+        .iter()
+        .find_map(|elemento| {
+            elemento["continuationItemRenderer"]["continuationEndpoint"]["continuationCommand"]
+                ["token"]
+                .as_str()
+                .map(str::to_owned)
+        })
+}
+
+/// La ficha de una grilla, venga como venga
+fn ficha_de_grilla(grilla: &Value) -> Option<String> {
+    ficha_de_continuaciones(grilla).or_else(|| {
+        ficha_de_elementos(
+            grilla["items"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+        )
+    })
+}
+
+/// Una página siguiente de canciones de playlist: las nuevas como elementos agregados
+/// (`appendContinuationItemsAction`) o como continuación del estante
+fn leer_mas_canciones(respuesta: &Value) -> (Vec<Cancion>, Option<String>) {
+    let filas = |elementos: &[Value]| -> Vec<Cancion> {
+        elementos
+            .iter()
+            .filter_map(|fila| cancion_de_fila(&fila["musicResponsiveListItemRenderer"]))
+            .collect()
+    };
+    if let Some(agregados) =
+        respuesta["onResponseReceivedActions"][0]["appendContinuationItemsAction"]
+            ["continuationItems"]
+            .as_array()
+    {
+        return (filas(agregados), ficha_de_elementos(agregados));
+    }
+    let continuacion = &respuesta["continuationContents"];
+    let estante = if continuacion["musicPlaylistShelfContinuation"].is_null() {
+        &continuacion["musicShelfContinuation"]
+    } else {
+        &continuacion["musicPlaylistShelfContinuation"]
+    };
+    let elementos = estante["contents"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let siguiente = ficha_de_elementos(elementos).or_else(|| ficha_de_continuaciones(estante));
+    (filas(elementos), siguiente)
+}
+
+/// Una página siguiente de playlists o álbumes guardados
+fn leer_mas_tarjetas(respuesta: &Value) -> (Vec<Tarjeta>, Option<String>) {
+    let tarjetas = |elementos: &[Value]| -> Vec<Tarjeta> {
+        elementos
+            .iter()
+            .filter_map(|elemento| tarjeta(&elemento["musicTwoRowItemRenderer"]))
+            .collect()
+    };
+    if let Some(agregados) =
+        respuesta["onResponseReceivedActions"][0]["appendContinuationItemsAction"]
+            ["continuationItems"]
+            .as_array()
+    {
+        return (tarjetas(agregados), ficha_de_elementos(agregados));
+    }
+    let grilla = &respuesta["continuationContents"]["gridContinuation"];
+    let elementos = grilla["items"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    (tarjetas(elementos), ficha_de_grilla(grilla))
 }
 
 /// Una tarjeta cuadrada (`musicTwoRowItemRenderer`), como `two_row` de ytm-rs
@@ -301,7 +547,7 @@ fn cancion_de_fila(r: &Value) -> Option<Cancion> {
 
 /// El título y las canciones de una página de playlist (dos columnas: la cabecera a
 /// un lado y las canciones al otro), como `parse_playlist` de ytm-rs
-fn leer_playlist(respuesta: &Value) -> Option<(String, Vec<Cancion>)> {
+fn leer_playlist(respuesta: &Value) -> Option<PaginaDePlaylist> {
     let dos_columnas = &respuesta["contents"]["twoColumnBrowseResultsRenderer"];
     let estante = &dos_columnas["secondaryContents"]["sectionListRenderer"]["contents"][0];
     let estante = if estante["musicPlaylistShelfRenderer"].is_null() {
@@ -309,11 +555,12 @@ fn leer_playlist(respuesta: &Value) -> Option<(String, Vec<Cancion>)> {
     } else {
         &estante["musicPlaylistShelfRenderer"]
     };
-    let canciones: Vec<Cancion> = estante["contents"]
-        .as_array()?
+    let elementos = estante["contents"].as_array()?;
+    let canciones: Vec<Cancion> = elementos
         .iter()
         .filter_map(|fila| cancion_de_fila(&fila["musicResponsiveListItemRenderer"]))
         .collect();
+    let siguiente = ficha_de_elementos(elementos).or_else(|| ficha_de_continuaciones(estante));
 
     // El título está en la cabecera, que según la página viene con uno u otro nombre
     let cabecera =
@@ -330,7 +577,11 @@ fn leer_playlist(respuesta: &Value) -> Option<(String, Vec<Cancion>)> {
     })
     .unwrap_or_else(|| "Playlist".into());
 
-    Some((titulo, canciones))
+    Some(PaginaDePlaylist {
+        titulo,
+        canciones,
+        siguiente,
+    })
 }
 
 /// La portada más grande de un `musicThumbnailRenderer`
@@ -485,8 +736,9 @@ mod pruebas {
         let respuesta = json!({ "continuationContents": { "sectionListContinuation": { "contents": [
             { "gridRenderer": { "items": [ tarjeta_de_playlist(), tarjeta_de_album() ] } }
         ] } } });
-        let tarjetas = leer_guardadas(&respuesta);
+        let (tarjetas, siguiente) = leer_guardadas(&respuesta);
         assert_eq!(tarjetas.len(), 2);
+        assert_eq!(siguiente, None);
         assert_eq!(tarjetas[0].titulo, "Para programar");
     }
 
@@ -506,8 +758,13 @@ mod pruebas {
             ] } }
         } } });
 
-        let (titulo, canciones) = leer_playlist(&respuesta).unwrap();
+        let PaginaDePlaylist {
+            titulo,
+            canciones,
+            siguiente,
+        } = leer_playlist(&respuesta).unwrap();
         assert_eq!(titulo, "Canciones que te gustan");
+        assert_eq!(siguiente, None);
         assert_eq!(canciones.len(), 2);
         let primera = &canciones[0];
         assert_eq!(primera.titulo, "Eight Beat Berserker");
@@ -525,6 +782,126 @@ mod pruebas {
                 .as_deref(),
             Some("https://cancion")
         );
+    }
+
+    #[test]
+    fn la_primera_pagina_de_una_playlist_trae_la_ficha_de_la_siguiente() {
+        // Como último elemento "cargar más"
+        let respuesta = json!({ "contents": { "twoColumnBrowseResultsRenderer": {
+            "secondaryContents": { "sectionListRenderer": { "contents": [
+                { "musicPlaylistShelfRenderer": { "contents": [
+                    fila_de_cancion("N_o44QYm2wE", "Eight Beat Berserker"),
+                    { "continuationItemRenderer": { "continuationEndpoint": {
+                        "continuationCommand": { "token": "PAGINA2" }
+                    } } }
+                ] } }
+            ] } }
+        } } });
+        let pagina = leer_playlist(&respuesta).unwrap();
+        assert_eq!(
+            pagina
+                .canciones
+                .len(),
+            1
+        );
+        assert_eq!(
+            pagina
+                .siguiente
+                .as_deref(),
+            Some("PAGINA2")
+        );
+
+        // O en las continuaciones del estante (la forma antigua)
+        let respuesta = json!({ "contents": { "twoColumnBrowseResultsRenderer": {
+            "secondaryContents": { "sectionListRenderer": { "contents": [
+                { "musicPlaylistShelfRenderer": {
+                    "contents": [ fila_de_cancion("N_o44QYm2wE", "Eight Beat Berserker") ],
+                    "continuations": [ { "nextContinuationData": { "continuation": "VIEJA2" } } ]
+                } }
+            ] } }
+        } } });
+        assert_eq!(
+            leer_playlist(&respuesta)
+                .unwrap()
+                .siguiente
+                .as_deref(),
+            Some("VIEJA2")
+        );
+    }
+
+    #[test]
+    fn las_paginas_siguientes_de_una_playlist() {
+        // Agregadas al final, con la ficha de la que sigue
+        let respuesta = json!({ "onResponseReceivedActions": [ { "appendContinuationItemsAction": {
+            "continuationItems": [
+                fila_de_cancion("dW0oA3Yx7Qk", "Losers"),
+                { "continuationItemRenderer": { "continuationEndpoint": {
+                    "continuationCommand": { "token": "PAGINA3" }
+                } } }
+            ]
+        } } ] });
+        let (canciones, siguiente) = leer_mas_canciones(&respuesta);
+        assert_eq!(canciones.len(), 1);
+        assert_eq!(canciones[0].titulo, "Losers");
+        assert_eq!(siguiente.as_deref(), Some("PAGINA3"));
+
+        // Como continuación del estante, y la última (sin ficha)
+        let respuesta = json!({ "continuationContents": { "musicPlaylistShelfContinuation": {
+            "contents": [ fila_de_cancion("qZ45JnHxWKE", "Yoake no kyoukai") ]
+        } } });
+        let (canciones, siguiente) = leer_mas_canciones(&respuesta);
+        assert_eq!(canciones.len(), 1);
+        assert_eq!(siguiente, None);
+
+        // Una respuesta de otra forma no trae nada (y ahí se para)
+        let (canciones, siguiente) = leer_mas_canciones(&json!({}));
+        assert!(canciones.is_empty());
+        assert_eq!(siguiente, None);
+    }
+
+    #[test]
+    fn las_paginas_siguientes_de_las_guardadas() {
+        // La primera trae la ficha en la grilla
+        let respuesta = json!({ "continuationContents": { "sectionListContinuation": { "contents": [
+            { "gridRenderer": {
+                "items": [ tarjeta_de_playlist() ],
+                "continuations": [ { "nextContinuationData": { "continuation": "G2" } } ]
+            } }
+        ] } } });
+        let (_, siguiente) = leer_guardadas(&respuesta);
+        assert_eq!(siguiente.as_deref(), Some("G2"));
+
+        // Las siguientes, como continuación de la grilla
+        let respuesta = json!({ "continuationContents": { "gridContinuation": {
+            "items": [ tarjeta_de_album() ],
+            "continuations": [ { "nextContinuationData": { "continuation": "G3" } } ]
+        } } });
+        let (tarjetas, siguiente) = leer_mas_tarjetas(&respuesta);
+        assert_eq!(tarjetas.len(), 1);
+        assert_eq!(siguiente.as_deref(), Some("G3"));
+
+        // O agregadas, con un "cargar más" al final
+        let respuesta = json!({ "onResponseReceivedActions": [ { "appendContinuationItemsAction": {
+            "continuationItems": [
+                tarjeta_de_playlist(),
+                { "continuationItemRenderer": { "continuationEndpoint": {
+                    "continuationCommand": { "token": "G4" }
+                } } }
+            ]
+        } } ] });
+        let (tarjetas, siguiente) = leer_mas_tarjetas(&respuesta);
+        assert_eq!(tarjetas.len(), 1);
+        assert_eq!(siguiente.as_deref(), Some("G4"));
+    }
+
+    #[test]
+    fn falta_algo_si_queda_alguna_ficha() {
+        assert!(!Siguientes::default().falta_algo());
+        let siguientes = Siguientes {
+            albumes: Some("x".into()),
+            ..Siguientes::default()
+        };
+        assert!(siguientes.falta_algo());
     }
 
     /// Usa internet y la cuenta del llavero (no imprime nada de ella):
