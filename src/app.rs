@@ -19,11 +19,13 @@ use crate::cache;
 use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::enlace::{self, Enlace};
+use crate::entrar;
 use crate::iconos::Icono;
 use crate::innertube::{self, Album, Resultados};
 use crate::letras::{self, Letra};
 use crate::mpris::{Mpris, Pedido};
 use crate::portadas::{self, Portadas};
+use crate::sesion::{self, Cuenta};
 use crate::tema;
 use crate::vistas::barra_reproductor::Deslizador;
 use crate::vistas::caja_texto::{CajaTexto, Enviado};
@@ -98,6 +100,17 @@ pub enum EstadoLetra {
     Fallo(String),
 }
 
+/// En qué anda la cuenta de YouTube
+pub enum EstadoCuenta {
+    SinSesion,
+    /// La ventanita de Google está abierta
+    Entrando,
+    /// Ya hay sesión; preguntando el nombre y si tiene Premium
+    Revisando,
+    Lista(Cuenta),
+    Error(String),
+}
+
 /// En qué anda la búsqueda
 pub enum Busqueda {
     /// Todavía no se busca nada
@@ -128,6 +141,8 @@ pub struct Yourust {
     /// Lo que pide el sistema y necesita la cola o la ventana (siguiente, anterior…)
     pedidos_del_sistema: Option<Receiver<Pedido>>,
     pub busqueda: Busqueda,
+    /// La cuenta de YouTube (ver sesion.rs)
+    pub cuenta: EstadoCuenta,
     /// La página donde se estaba antes de abrir "Ahora suena" (para volver)
     pub pagina_anterior: Pagina,
     /// Las letras ya pedidas, por video
@@ -178,6 +193,7 @@ impl Yourust {
             mpris,
             pedidos_del_sistema,
             busqueda: Busqueda::Nada,
+            cuenta: EstadoCuenta::SinSesion,
             pagina_anterior: Pagina::Inicio,
             letras: HashMap::new(),
             scroll_letra: ScrollHandle::new(),
@@ -185,6 +201,11 @@ impl Yourust {
             limites_progreso: Rc::default(),
             limites_volumen: Rc::default(),
         };
+
+        // Si ya había entrado antes, la sesión está en el llavero
+        if sesion::cargar().is_some() {
+            app.revisar_cuenta(cx);
+        }
 
         // Dejar listo lo de YouTube mientras se mira la app (como ytm-rs):
         // así la primera canción no espera la página de music.youtube.com
@@ -396,6 +417,86 @@ impl Yourust {
                 .adelantar(inicio);
             cx.notify();
         }
+    }
+
+    // ---- La cuenta ----
+
+    /// "Entrar con Google": abre la ventanita (en otro proceso) y espera
+    pub fn entrar(&mut self, cx: &mut Context<Self>) {
+        if matches!(
+            self.cuenta,
+            EstadoCuenta::Entrando | EstadoCuenta::Revisando
+        ) {
+            return;
+        }
+        self.cuenta = EstadoCuenta::Entrando;
+        cx.notify();
+
+        let tarea = cx.background_spawn(async move {
+            let carpeta =
+                entrar::carpeta_perfil().ok_or_else(|| "no hay carpeta de datos".to_owned())?;
+            let resultado = entrar::abrir(&carpeta);
+            // La copia del navegador no se guarda: la sesión queda solo en el llavero
+            entrar::olvidar(&carpeta);
+            match resultado {
+                entrar::Resultado::Cookies(cookies) => sesion::iniciar(&cookies)
+                    .map(|_| true)
+                    .map_err(|error| format!("{error:#}")),
+                entrar::Resultado::Cancelado => Ok(false),
+                entrar::Resultado::Fallo(motivo) => Err(motivo),
+            }
+        });
+        cx.spawn(async move |vista, cx| {
+            let resultado = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                match resultado {
+                    Ok(true) => app.revisar_cuenta(cx),
+                    Ok(false) => app.cuenta = EstadoCuenta::SinSesion,
+                    Err(error) => {
+                        log::warn!("no se pudo entrar: {error}");
+                        app.cuenta = EstadoCuenta::Error(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Pregunta el nombre de la cuenta y si tiene Premium
+    fn revisar_cuenta(&mut self, cx: &mut Context<Self>) {
+        let Some(actual) = sesion::actual() else {
+            self.cuenta = EstadoCuenta::SinSesion;
+            return;
+        };
+        self.cuenta = EstadoCuenta::Revisando;
+        let tarea = cx.background_spawn(async move {
+            sesion::cuenta(&actual).map_err(|error| format!("{error:#}"))
+        });
+        cx.spawn(async move |vista, cx| {
+            let resultado = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                app.cuenta = match resultado {
+                    Ok(cuenta) => {
+                        log::info!("cuenta lista (Premium: {})", cuenta.premium);
+                        EstadoCuenta::Lista(cuenta)
+                    }
+                    Err(error) => {
+                        log::warn!("no se pudo revisar la cuenta: {error}");
+                        EstadoCuenta::Error(error)
+                    }
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Cerrar sesión: se borra del llavero
+    pub fn salir(&mut self, cx: &mut Context<Self>) {
+        sesion::salir();
+        self.cuenta = EstadoCuenta::SinSesion;
+        cx.notify();
     }
 
     // ---- Buscar ----

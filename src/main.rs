@@ -7,6 +7,7 @@ mod cache;
 mod cancion;
 mod cola;
 mod enlace;
+mod entrar;
 mod iconos;
 mod innertube;
 mod letras;
@@ -15,6 +16,7 @@ mod mpris;
 mod opus;
 mod portadas;
 mod red;
+mod sesion;
 mod stream;
 mod tema;
 mod vistas;
@@ -29,6 +31,19 @@ use crate::app::Yourust;
 use crate::iconos::Recursos;
 
 fn main() {
+    // `yourust --entrar <carpeta>`: la app se abrió a sí misma como la ventanita de
+    // "Entrar con Google" (ver entrar.rs). Hace solo eso y termina.
+    let argumentos: Vec<String> = std::env::args().collect();
+    if argumentos
+        .get(1)
+        .map(String::as_str)
+        == Some(entrar::ARGUMENTO)
+        && let Some(carpeta) = argumentos.get(2)
+    {
+        entrar::ventanita(carpeta.into());
+        return;
+    }
+
     // Registro: avisos de todo, y más detalle de GPUI y de yourust.
     // Se puede cambiar con RUST_LOG, por ejemplo: RUST_LOG=debug cargo run
     env_logger::Builder::new()
