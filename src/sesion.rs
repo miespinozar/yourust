@@ -15,6 +15,7 @@
 // Ojo: las cookies son la llave de la cuenta. Nunca van al registro ni a la caché.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
@@ -173,6 +174,16 @@ impl Sesion {
 
 static ACTUAL: Mutex<Option<Sesion>> = Mutex::new(None);
 
+/// Si la cuenta tiene Premium (se sabe después de `cuenta`). Sin Premium, el reproductor
+/// web le pide a la sesión un PO token y googlevideo corta en 1 MiB, así que solo se usa
+/// con Premium (como ytm-rs).
+static PREMIUM: AtomicBool = AtomicBool::new(false);
+
+/// Si hay sesión con Premium: entonces suena en calidad Premium (ver premium.rs)
+pub fn tiene_premium() -> bool {
+    PREMIUM.load(Ordering::Relaxed) && actual().is_some()
+}
+
 fn actual_candado() -> std::sync::MutexGuard<'static, Option<Sesion>> {
     ACTUAL
         .lock()
@@ -222,6 +233,7 @@ pub fn iniciar(cookies: &str) -> anyhow::Result<Sesion> {
 /// Cerrar sesión: se borra del llavero y de la memoria
 pub fn salir() {
     *actual_candado() = None;
+    PREMIUM.store(false, Ordering::Relaxed);
     if let Ok(entrada) = keyring::Entry::new(LLAVERO_SERVICIO, LLAVERO_CUENTA) {
         match entrada.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => {}
@@ -325,6 +337,29 @@ fn pedir_firmado(
         .read_json()?)
 }
 
+/// /player como la web de YouTube Music, con la sesión. `sts`: la marca de firma del
+/// reproductor (ver solver.rs); sin ella responde "UNPLAYABLE: recarga la página".
+pub(crate) fn reproductor_web(sesion: &Sesion, video_id: &str, sts: u32) -> anyhow::Result<Value> {
+    let cuerpo = json!({
+        "videoId": video_id,
+        "playbackContext": {
+            "contentPlaybackContext": {
+                "html5Preference": "HTML5_PREF_WANTS",
+                "signatureTimestamp": sts,
+            }
+        },
+        "contentCheckOk": true,
+        "racyCheckOk": true,
+    });
+    pedir_firmado(
+        sesion,
+        "https://music.youtube.com",
+        "player",
+        &WEB_REMIX,
+        cuerpo,
+    )
+}
+
 // ---- La cuenta -----------------------------------------------------------------
 
 /// El nombre de la cuenta y si tiene Premium. Usa internet: en segundo plano.
@@ -348,12 +383,13 @@ pub fn cuenta(sesion: &Sesion) -> anyhow::Result<Cuenta> {
         &WEB,
         json!({ "browseId": "FEwhat_to_watch" }),
     )?;
-    let premium = tiene_premium(&portada);
+    let premium = portada_dice_premium(&portada);
+    PREMIUM.store(premium, Ordering::Relaxed);
 
     Ok(Cuenta { nombre, premium })
 }
 
-fn tiene_premium(portada: &Value) -> bool {
+fn portada_dice_premium(portada: &Value) -> bool {
     let logo = &portada["topbar"]["desktopTopbarRenderer"]["logo"]["topbarLogoRenderer"];
     logo["iconImage"]["iconType"] == "YOUTUBE_PREMIUM_LOGO"
         || logo["tooltipText"]
@@ -462,8 +498,8 @@ mod pruebas {
             "iconImage": { "iconType": "YOUTUBE_LOGO" },
             "tooltipText": { "runs": [{ "text": "Página principal de YouTube" }] }
         } } } } });
-        assert!(tiene_premium(&con));
-        assert!(!tiene_premium(&sin));
+        assert!(portada_dice_premium(&con));
+        assert!(!portada_dice_premium(&sin));
     }
 
     #[test]

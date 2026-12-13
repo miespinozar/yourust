@@ -18,7 +18,7 @@ use anyhow::{Context as _, bail};
 use serde_json::{Value, json};
 
 use crate::cancion::{Cancion, Origen};
-use crate::stream::{Fuente, Rango};
+use crate::stream::{Fuente, Rango, Renovar};
 use crate::{cache, red};
 
 // ---- El cliente visionOS -------------------------------------------------------
@@ -35,7 +35,7 @@ const SISTEMA_VERSION: &str = "26.5.23O471";
 pub const AGENTE_VISIONOS: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 
 /// Para leer music.youtube.com como un Chrome normal
-const AGENTE_WEB: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+pub(crate) const AGENTE_WEB: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 
 /// Acepta el aviso de cookies de Google, que en Europa tapa la página
 const CONSENTIMIENTO: &str = "SOCS=CAISAiAD";
@@ -67,20 +67,35 @@ pub struct Audio {
     pub sonoridad_db: Option<f32>,
     /// Opus en WebM (si no, AAC en MP4)
     pub opus: bool,
+    /// Vino del reproductor web con la sesión (calidad Premium, ver premium.rs)
+    pub premium: bool,
 }
 
 impl Audio {
     /// googlevideo quiere los rangos como `&range=` en la URL y el mismo
     /// navegador con el que se pidió /player. Si rechaza la URL a mitad de
     /// canción, se le pide una nueva a /player para el mismo video.
+    /// Las de Premium (ver premium.rs) se piden con el navegador web y se renuevan por
+    /// el mismo camino.
     pub fn fuente(self, video_id: &str) -> Fuente {
         let video_id = video_id.to_owned();
+        let (agente, renovar): (&'static str, Renovar) = if self.premium {
+            (
+                AGENTE_WEB,
+                Arc::new(move || crate::premium::audio(&video_id).map(|audio| audio.url)),
+            )
+        } else {
+            (
+                AGENTE_VISIONOS,
+                Arc::new(move || audio_de(&video_id).map(|audio| audio.url)),
+            )
+        };
         Fuente {
             url: self.url,
             tamano: Some(self.tamano),
             rango: Rango::Parametro,
-            agente: AGENTE_VISIONOS,
-            renovar: Some(Arc::new(move || audio_de(&video_id).map(|audio| audio.url))),
+            agente,
+            renovar: Some(renovar),
         }
     }
 }
@@ -737,6 +752,7 @@ fn elegir_audio(respuesta: &Value) -> Option<Audio> {
                     .map(Duration::from_millis),
                 sonoridad_db: sonoridad(respuesta, formato),
                 opus: itag == ITAG_OPUS,
+                premium: false,
             };
             log::info!(
                 "YouTube: itag {itag}, {} kbps, {} KB",
@@ -753,7 +769,7 @@ fn elegir_audio(respuesta: &Value) -> Option<Audio> {
 /// Qué tan fuerte suena el formato, en dB sobre el objetivo de YouTube.
 /// Viene en el formato; si no, se calcula con lo de toda la canción
 /// (`playerConfig.audioConfig`), como hace ytm-rs.
-fn sonoridad(respuesta: &Value, formato: &Value) -> Option<f32> {
+pub(crate) fn sonoridad(respuesta: &Value, formato: &Value) -> Option<f32> {
     if let Some(db) = formato["loudnessDb"].as_f64() {
         return Some(db as f32);
     }
@@ -769,7 +785,7 @@ fn sonoridad(respuesta: &Value, formato: &Value) -> Option<f32> {
 
 /// El formato `itag` en el idioma original. Los videos doblados traen cada itag
 /// una vez por idioma; el original es el que viene marcado por defecto.
-fn formato_original(formatos: &[Value], itag: u64) -> Option<&Value> {
+pub(crate) fn formato_original(formatos: &[Value], itag: u64) -> Option<&Value> {
     let con_itag = || {
         formatos
             .iter()
