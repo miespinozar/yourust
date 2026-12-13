@@ -205,7 +205,7 @@ fn dibujar_estante(
 // ---- Piezas --------------------------------------------------------------------
 
 /// Un título y sus tarjetas, que bajan de línea si no caben
-fn seccion_de_tarjetas(
+pub(crate) fn seccion_de_tarjetas(
     app: &Yourust,
     titulo: &str,
     nombre: &str,

@@ -17,6 +17,7 @@ use std::time::Duration;
 use anyhow::{Context as _, bail};
 use serde_json::{Value, json};
 
+use crate::biblioteca::{Destino, Tarjeta};
 use crate::cancion::{Cancion, Origen};
 use crate::stream::{Fuente, Rango, Renovar};
 use crate::{cache, red};
@@ -188,6 +189,7 @@ fn leer_lista(respuesta: &Value) -> Option<Lista> {
                 duracion: texto(&video["lengthText"]).and_then(|duracion| leer_duracion(&duracion)),
                 album: None,
                 portada: None,
+                artista_id: id_de_artista(&video["shortBylineText"]),
                 origen: Origen::YouTube(
                     video["videoId"]
                         .as_str()?
@@ -249,8 +251,23 @@ fn cancion_de_detalles(video_id: &str, detalles: &Value) -> Cancion {
             .map(Duration::from_secs),
         album: None,
         portada: None,
+        // El canal que subió el video: YouTube Music lo abre como la página del artista
+        artista_id: detalles["channelId"]
+            .as_str()
+            .map(str::to_owned),
         origen: Origen::YouTube(video_id.to_owned()),
     }
+}
+
+/// El canal del artista en unos `runs` de YouTube ("KISIDA… • álbum • 3:26"): el
+/// primero que lleve a una página "UC…" (la de un artista o su canal)
+pub(crate) fn id_de_artista(valor: &Value) -> Option<String> {
+    valor["runs"]
+        .as_array()?
+        .iter()
+        .filter_map(|parte| parte["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str())
+        .find(|id| id.starts_with("UC"))
+        .map(str::to_owned)
 }
 
 /// Los textos de YouTube vienen como `{"runs": [{"text": "…"}, …]}` o `{"simpleText": "…"}`
@@ -299,6 +316,8 @@ pub struct Album {
 pub struct Resultados {
     pub canciones: Vec<Cancion>,
     pub albumes: Vec<Album>,
+    /// Los artistas, como tarjetas que abren su página (ver artista.rs)
+    pub artistas: Vec<Tarjeta>,
 }
 
 /// La versión del cliente web de YouTube Music. ytm-rs la saca de la página y usa esta
@@ -309,20 +328,32 @@ const VERSION_WEB: &str = "1.20261006.10.00";
 /// Los filtros de búsqueda de YouTube Music (los mismos de ytm-rs)
 const SOLO_CANCIONES: &str = "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
 const SOLO_ALBUMES: &str = "EgWKAQIYAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
+const SOLO_ARTISTAS: &str = "EgWKAQIgAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
 
-/// Busca en YouTube Music: canciones y álbumes, las dos preguntas a la vez
+/// Busca en YouTube Music: canciones, álbumes y artistas, las tres preguntas a la vez
 pub fn buscar(texto: &str) -> anyhow::Result<Resultados> {
     let agente = red::cliente();
     let visitante = visitante(agente)?;
 
-    let (canciones, albumes) = std::thread::scope(|hilos| {
+    let (canciones, albumes, artistas) = std::thread::scope(|hilos| {
         let canciones = hilos.spawn(|| pedir_busqueda(agente, &visitante, texto, SOLO_CANCIONES));
         let albumes = hilos.spawn(|| pedir_busqueda(agente, &visitante, texto, SOLO_ALBUMES));
-        (canciones.join(), albumes.join())
+        let artistas = hilos.spawn(|| pedir_busqueda(agente, &visitante, texto, SOLO_ARTISTAS));
+        (canciones.join(), albumes.join(), artistas.join())
     });
     let canciones =
         canciones.map_err(|_| anyhow::anyhow!("se cayó la búsqueda de canciones"))??;
     let albumes = albumes.map_err(|_| anyhow::anyhow!("se cayó la búsqueda de álbumes"))??;
+    // Si fallan los artistas, la búsqueda sirve igual: quedan vacíos
+    let artistas = match artistas {
+        Ok(Ok(respuesta)) => filas(&respuesta)
+            .filter_map(leer_artista)
+            .collect(),
+        _ => {
+            log::warn!("no se pudieron buscar artistas");
+            Vec::new()
+        }
+    };
 
     Ok(Resultados {
         canciones: filas(&canciones)
@@ -331,6 +362,7 @@ pub fn buscar(texto: &str) -> anyhow::Result<Resultados> {
         albumes: filas(&albumes)
             .filter_map(leer_album)
             .collect(),
+        artistas,
     })
 }
 
@@ -347,6 +379,14 @@ fn pedir_busqueda(
     });
     llamar_web(agente, visitante, "search", cuerpo)
         .context("YouTube Music no respondió a la búsqueda")
+}
+
+/// Una página de YouTube Music (`browse`) sin sesión, como su cliente web: la de un
+/// artista, por ejemplo (ver artista.rs)
+pub(crate) fn browse_web(cuerpo: Value) -> anyhow::Result<Value> {
+    let agente = red::cliente();
+    let visitante = visitante(agente)?;
+    llamar_web(agente, &visitante, "browse", cuerpo)
 }
 
 /// Le pregunta algo a YouTube Music como su cliente web (`WEB_REMIX`): a `cuerpo`
@@ -445,7 +485,28 @@ fn leer_cancion(fila: &Value) -> Option<Cancion> {
         duracion,
         album,
         portada: portada_de_fila(fila),
+        artista_id: id_de_artista(
+            &fila["flexColumns"][1]["musicResponsiveListItemFlexColumnRenderer"]["text"],
+        ),
         origen: Origen::YouTube(video_id.to_owned()),
+    })
+}
+
+/// Un artista de la búsqueda: su nombre, "Artista • 1,11 M usuarios mensuales" y su página
+fn leer_artista(fila: &Value) -> Option<Tarjeta> {
+    let id = fila["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str()?;
+    let (nombre, partes) = columnas(fila);
+    // "Artista" sobra: ya se sabe que es un artista
+    let detalle = partes
+        .into_iter()
+        .filter(|parte| parte != "Artista")
+        .collect::<Vec<_>>()
+        .join(" • ");
+    Some(Tarjeta {
+        titulo: nombre?,
+        subtitulo: detalle,
+        portada: portada_de_fila(fila),
+        destino: Destino::Artista(id.to_owned()),
     })
 }
 
@@ -567,6 +628,7 @@ fn cancion_de_panel(video: &Value) -> Option<Cancion> {
         duracion: texto(&video["lengthText"]).and_then(|duracion| leer_duracion(&duracion)),
         album: (partes.len() >= 3).then(|| partes[1].clone()),
         portada,
+        artista_id: id_de_artista(&video["longBylineText"]),
         origen: Origen::YouTube(video_id.to_owned()),
     })
 }
@@ -1155,6 +1217,43 @@ mod pruebas {
         assert_eq!(canciones.len(), 1);
         // La miniatura de un video no sirve de portada cuadrada
         assert_eq!(canciones[0].portada, None);
+    }
+
+    #[test]
+    fn lee_los_artistas_de_la_busqueda() {
+        let artista = json!({
+            "navigationEndpoint": { "browseEndpoint": { "browseId": "UCSDwXTEapUN0qI5mBx9XzTw" } },
+            "flexColumns": [
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "KISIDA KYODAN & THE AKEBOSI ROCKETS" }] } } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
+                    { "text": "Artista" }, { "text": " • " }, { "text": "1,11 M usuarios mensuales" }
+                ] } } }
+            ]
+        });
+        let leido = leer_artista(&artista).unwrap();
+        assert_eq!(leido.titulo, "KISIDA KYODAN & THE AKEBOSI ROCKETS");
+        assert_eq!(leido.subtitulo, "1,11 M usuarios mensuales");
+        assert_eq!(
+            leido.destino,
+            Destino::Artista("UCSDwXTEapUN0qI5mBx9XzTw".into())
+        );
+    }
+
+    #[test]
+    fn el_artista_de_una_cancion_sale_de_sus_runs() {
+        let detalle = json!({ "runs": [
+            { "text": "KISIDA", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCSDwXTEapUN0qI5mBx9XzTw" } } },
+            { "text": " • " },
+            { "text": "BERSERKERS", "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_xkkPWP3dylQ" } } }
+        ] });
+        assert_eq!(
+            id_de_artista(&detalle).as_deref(),
+            Some("UCSDwXTEapUN0qI5mBx9XzTw")
+        );
+        assert_eq!(
+            id_de_artista(&json!({ "runs": [{ "text": "sin enlace" }] })),
+            None
+        );
     }
 
     #[test]

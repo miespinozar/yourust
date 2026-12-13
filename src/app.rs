@@ -15,6 +15,7 @@ use gpui::{
     WindowHandle, WindowOptions, div, point, prelude::*, px, size,
 };
 
+use crate::artista::{self, Artista};
 use crate::audio::{Audio, Fase};
 use crate::biblioteca::{self, Biblioteca, Destino, Tarjeta};
 use crate::cache;
@@ -35,7 +36,8 @@ use crate::vistas::barra_reproductor::Deslizador;
 use crate::vistas::caja_texto::{CajaTexto, Enviado};
 use crate::vistas::mini::MiniReproductor;
 use crate::vistas::{
-    ahora_suena, barra_lateral, barra_reproductor, barra_titulo, contenido, marco,
+    ahora_suena, artista as vista_artista, barra_lateral, barra_reproductor, barra_titulo,
+    contenido, marco,
 };
 
 // ---- Páginas -----------------------------------------------------------------
@@ -49,6 +51,8 @@ pub enum Pagina {
     Explorar,
     Biblioteca,
     AhoraSuena,
+    /// La página de un artista (ver `artista`)
+    Artista,
 }
 
 impl Pagina {
@@ -66,6 +70,7 @@ impl Pagina {
             Pagina::Explorar => "Explorar",
             Pagina::Biblioteca => "Biblioteca",
             Pagina::AhoraSuena => "Ahora suena",
+            Pagina::Artista => "Artista",
         }
     }
 
@@ -76,8 +81,17 @@ impl Pagina {
             Pagina::Explorar => Icono::Explorar,
             Pagina::Biblioteca => Icono::Biblioteca,
             Pagina::AhoraSuena => Icono::Volumen,
+            Pagina::Artista => Icono::Explorar,
         }
     }
+}
+
+/// En qué anda la página de artista
+pub enum EstadoArtista {
+    Nada,
+    Cargando(String),
+    Listo(Arc<Artista>),
+    Error(String),
 }
 
 // ---- Estado de la app --------------------------------------------------------
@@ -166,6 +180,14 @@ pub struct Yourust {
     pub biblioteca: EstadoBiblioteca,
     /// La página donde se estaba antes de abrir "Ahora suena" (para volver)
     pub pagina_anterior: Pagina,
+    /// La página de artista que se ve (ver artista.rs)
+    pub artista: EstadoArtista,
+    /// Los artistas ya pedidos, para volver a ellos sin esperar
+    artistas: HashMap<String, Arc<Artista>>,
+    /// Los artistas de antes, para "← Volver" (de un artista a uno parecido y de vuelta)
+    artistas_anteriores: Vec<String>,
+    /// Dónde se estaba antes de abrir el primer artista
+    pagina_antes_del_artista: Pagina,
     /// Las letras ya pedidas, por video
     pub letras: HashMap<String, EstadoLetra>,
     /// El scroll de la letra en "Ahora suena", y la línea que se dejó al centro
@@ -224,6 +246,10 @@ impl Yourust {
             cuenta: EstadoCuenta::SinSesion,
             biblioteca: EstadoBiblioteca::Nada,
             pagina_anterior: Pagina::Inicio,
+            artista: EstadoArtista::Nada,
+            artistas: HashMap::new(),
+            artistas_anteriores: Vec::new(),
+            pagina_antes_del_artista: Pagina::Inicio,
             letras: HashMap::new(),
             scroll_letra: ScrollHandle::new(),
             linea_centrada: None,
@@ -672,9 +698,126 @@ impl Yourust {
         .detach();
     }
 
-    /// Clic en una tarjeta de la biblioteca o del inicio
+    // ---- Artistas ----
+
+    /// Abre la página de un artista. Si ya se estaba en uno, queda para "← Volver".
+    pub fn abrir_artista(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.pagina == Pagina::Artista {
+            if let EstadoArtista::Listo(actual) = &self.artista
+                && actual.id != id
+            {
+                self.artistas_anteriores
+                    .push(
+                        actual
+                            .id
+                            .clone(),
+                    );
+            }
+        } else {
+            self.pagina_antes_del_artista = self.pagina;
+            self.artistas_anteriores
+                .clear();
+        }
+        self.pagina = Pagina::Artista;
+        self.mostrar_artista(id, cx);
+    }
+
+    /// "← Volver": al artista de antes, o a la página donde se estaba
+    pub fn volver_del_artista(&mut self, cx: &mut Context<Self>) {
+        match self
+            .artistas_anteriores
+            .pop()
+        {
+            Some(anterior) => self.mostrar_artista(&anterior, cx),
+            None => {
+                self.pagina = self.pagina_antes_del_artista;
+                self.artista = EstadoArtista::Nada;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Muestra un artista: al tiro si ya se pidió, si no lo pide en segundo plano
+    fn mostrar_artista(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(listo) = self
+            .artistas
+            .get(id)
+        {
+            self.artista = EstadoArtista::Listo(listo.clone());
+            cx.notify();
+            return;
+        }
+        self.artista = EstadoArtista::Cargando(id.to_owned());
+        cx.notify();
+
+        let id = id.to_owned();
+        let tarea = cx.background_spawn({
+            let id = id.clone();
+            async move { artista::pedir(&id).map_err(|error| format!("{error:#}")) }
+        });
+        cx.spawn(async move |vista, cx| {
+            let resultado = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                let sigue_siendo_este =
+                    matches!(&app.artista, EstadoArtista::Cargando(esperado) if *esperado == id);
+                match resultado {
+                    Ok(listo) => {
+                        let listo = Arc::new(listo);
+                        app.artistas
+                            .insert(id, listo.clone());
+                        if sigue_siendo_este {
+                            app.artista = EstadoArtista::Listo(listo);
+                            app.pedir_portadas(cx);
+                        }
+                    }
+                    Err(error) => {
+                        log::warn!("no se pudo traer el artista: {error}");
+                        if sigue_siendo_este {
+                            app.artista = EstadoArtista::Error(error);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Clic en una de las canciones más escuchadas: suenan todas desde esa
+    /// (como en YouTube Music)
+    pub fn tocar_cancion_del_artista(&mut self, indice: usize, cx: &mut Context<Self>) {
+        let EstadoArtista::Listo(artista) = &self.artista else {
+            return;
+        };
+        if indice
+            >= artista
+                .canciones
+                .len()
+        {
+            return;
+        }
+        self.cola = Cola {
+            tipo: Some("Artista".into()),
+            titulo: Some(format!("Lo más escuchado de {}", artista.nombre)),
+            canciones: artista
+                .canciones
+                .clone(),
+            actual: indice,
+        };
+        self.aviso = None;
+        self.tocar_actual();
+        self.pedir_portadas(cx);
+        cx.notify();
+    }
+
+    /// Clic en una tarjeta de la biblioteca, del inicio o de un artista
     pub fn tocar_tarjeta(&mut self, tarjeta: &Tarjeta, cx: &mut Context<Self>) {
         match &tarjeta.destino {
+            Destino::Artista(id) => {
+                let id = id.clone();
+                self.abrir_artista(&id, cx);
+                return;
+            }
             Destino::Cancion(cancion) => {
                 self.cola = Cola::de_una(cancion.clone());
                 self.aviso = None;
@@ -686,6 +829,15 @@ impl Yourust {
             Destino::Album(lista) => {
                 let enlace = Enlace::Lista {
                     lista: lista.clone(),
+                    desde: None,
+                };
+                self.cargar_enlace(enlace, true, cx);
+                self.pagina = Pagina::Inicio;
+            }
+            // Sin sesión, una playlist pública se pide como un álbum
+            Destino::Playlist(id) if sesion::actual().is_none() => {
+                let enlace = Enlace::Lista {
+                    lista: id.clone(),
                     desde: None,
                 };
                 self.cargar_enlace(enlace, true, cx);
@@ -1037,6 +1189,47 @@ impl Yourust {
                     .albumes
                     .iter()
                     .filter_map(portadas::de_album),
+            );
+        }
+
+        // Los artistas de la búsqueda
+        if let Busqueda::Lista { resultados, .. } = &self.busqueda {
+            pedidos.extend(
+                resultados
+                    .artistas
+                    .iter()
+                    .filter_map(|tarjeta| {
+                        let url = tarjeta
+                            .portada
+                            .as_ref()?;
+                        Some(portadas::de_url(&tarjeta.clave(), url))
+                    }),
+            );
+        }
+
+        // La página de artista: su banner (ancho, se pide tal cual), sus canciones y
+        // sus carruseles
+        if let EstadoArtista::Listo(artista) = &self.artista {
+            if let Some(banner) = &artista.banner {
+                pedidos.push((format!("banner-{}", artista.id), banner.clone()));
+            }
+            pedidos.extend(
+                artista
+                    .canciones
+                    .iter()
+                    .filter_map(portadas::de_cancion),
+            );
+            pedidos.extend(
+                artista
+                    .estantes
+                    .iter()
+                    .flat_map(|estante| &estante.tarjetas)
+                    .filter_map(|tarjeta| {
+                        let url = tarjeta
+                            .portada
+                            .as_ref()?;
+                        Some(portadas::de_url(&tarjeta.clave(), url))
+                    }),
             );
         }
 
@@ -1486,9 +1679,14 @@ impl Render for Yourust {
                     .when(self.pagina == Pagina::AhoraSuena, |cuerpo| {
                         cuerpo.child(ahora_suena::dibujar(self, cx))
                     })
-                    .when(self.pagina != Pagina::AhoraSuena, |cuerpo| {
-                        cuerpo.child(contenido::dibujar(self, cx))
-                    }),
+                    // La página de artista también ocupa el lugar de la página
+                    .when(self.pagina == Pagina::Artista, |cuerpo| {
+                        cuerpo.child(vista_artista::dibujar(self, cx))
+                    })
+                    .when(
+                        self.pagina != Pagina::AhoraSuena && self.pagina != Pagina::Artista,
+                        |cuerpo| cuerpo.child(contenido::dibujar(self, cx)),
+                    ),
             )
             // Reproductor
             .child(barra_reproductor::dibujar(self, cx));

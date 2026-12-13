@@ -11,6 +11,7 @@ use crate::app::{EstadoLetra, Yourust};
 use crate::fondo;
 use crate::letras::Letra;
 use crate::tema;
+use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::portada;
 
 /// Tamaño de la portada grande
@@ -54,7 +55,7 @@ fn cancion(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .cola
         .actual();
     let imagen = actual.and_then(|cancion| app.portada_de(cancion));
-    let (titulo, artista) = actual
+    let (titulo, artista, artista_id) = actual
         .map(|cancion| {
             (
                 cancion
@@ -62,6 +63,9 @@ fn cancion(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                     .clone(),
                 cancion
                     .artista
+                    .clone(),
+                cancion
+                    .artista_id
                     .clone(),
             )
         })
@@ -92,11 +96,12 @@ fn cancion(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 .font_weight(FontWeight::BOLD)
                 .child(titulo),
         )
-        .child(
-            div()
-                .text_color(tema::texto_suave())
-                .child(artista),
-        )
+        .child(nombre_de_artista(
+            "artista-de-ahora-suena",
+            artista,
+            artista_id,
+            cx,
+        ))
 }
 
 /// Derecha: la letra, o por qué no hay

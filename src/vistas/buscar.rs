@@ -1,14 +1,16 @@
 // La página Buscar: la caja de texto y, abajo, lo que encontró YouTube Music.
 // Un clic en una canción la hace sonar; en un álbum, lo carga en la cola y suena.
 
-use gpui::{Context, FontWeight, IntoElement, MouseButton, div, prelude::*, px};
+use gpui::{Context, FontWeight, IntoElement, MouseButton, div, prelude::*, px, relative};
 
 use crate::app::{Busqueda, Yourust};
 use crate::audio::Fase;
+use crate::biblioteca::Tarjeta;
 use crate::cancion::Cancion;
 use crate::iconos::Icono;
 use crate::innertube::Album;
 use crate::tema;
+use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
 use crate::vistas::portada;
 
@@ -75,10 +77,20 @@ fn resultados(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 && resultados
                     .albumes
                     .is_empty()
+                && resultados
+                    .artistas
+                    .is_empty()
             {
                 return contenido.child(mensaje(&format!("No se encontró nada para «{texto}».")));
             }
             contenido
+                // Primero los artistas, como YouTube Music cuando busca un nombre
+                .when(
+                    !resultados
+                        .artistas
+                        .is_empty(),
+                    |contenido| contenido.child(seccion_artistas(app, &resultados.artistas, cx)),
+                )
                 .when(
                     !resultados
                         .canciones
@@ -159,12 +171,39 @@ fn fila_cancion(
     es_la_que_suena: bool,
     cx: &Context<Yourust>,
 ) -> impl IntoElement {
-    let detalle = match &cancion.album {
-        Some(album) => format!("{} • {album}", cancion.artista),
-        None => cancion
-            .artista
-            .clone(),
-    };
+    // "artista • álbum": el artista se puede apretar (abre su página)
+    let detalle = div()
+        .min_w_0()
+        .flex()
+        .flex_row()
+        .text_sm()
+        .child(
+            nombre_de_artista(
+                ("artista-del-resultado", indice),
+                cancion
+                    .artista
+                    .clone(),
+                cancion
+                    .artista_id
+                    .clone(),
+                cx,
+            )
+            .flex_shrink_0()
+            .max_w(relative(0.6)),
+        )
+        .when_some(
+            cancion
+                .album
+                .clone(),
+            |detalle, album| {
+                detalle.child(
+                    div()
+                        .truncate()
+                        .text_color(tema::texto_suave())
+                        .child(format!(" • {album}")),
+                )
+            },
+        );
     let color_titulo = if es_la_que_suena {
         tema::acento()
     } else {
@@ -203,13 +242,7 @@ fn fila_cancion(
                                 .clone(),
                         ),
                 )
-                .child(
-                    div()
-                        .truncate()
-                        .text_sm()
-                        .text_color(tema::texto_suave())
-                        .child(detalle),
-                ),
+                .child(detalle),
         )
         // Duración
         .child(
@@ -221,6 +254,94 @@ fn fila_cancion(
                         .duracion
                         .map(formatear_tiempo)
                         .unwrap_or_default(),
+                ),
+        )
+}
+
+// ---- Álbumes ----
+
+// ---- Artistas ----
+
+/// Tamaño de la foto redonda de cada artista
+const FOTO_ARTISTA: f32 = 140.0;
+
+fn seccion_artistas(
+    app: &Yourust,
+    artistas: &[Tarjeta],
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(titulo_de_seccion("Artistas"))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_6()
+                .children(
+                    artistas
+                        .iter()
+                        .enumerate()
+                        .map(|(indice, artista)| tarjeta_artista(app, indice, artista, cx)),
+                ),
+        )
+}
+
+/// Un artista: su foto redonda (como en YouTube Music), el nombre y "Artista • 1,2 M suscriptores"
+fn tarjeta_artista(
+    app: &Yourust,
+    indice: usize,
+    artista: &Tarjeta,
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
+    let foto = app
+        .portadas
+        .de(&artista.clave());
+    let al_clic = artista.clone();
+
+    div()
+        .id(("resultado-artista", indice))
+        .w(px(FOTO_ARTISTA))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .cursor_pointer()
+        .opacity(0.95)
+        .hover(|estilo| estilo.opacity(1.0))
+        .on_click(cx.listener(move |app, _, _, cx| app.tocar_tarjeta(&al_clic, cx)))
+        // La foto, redonda
+        .child(
+            div()
+                .size(px(FOTO_ARTISTA))
+                .rounded_full()
+                .overflow_hidden()
+                .child(portada::dibujar(foto, FOTO_ARTISTA)),
+        )
+        .child(
+            div()
+                .max_w_full()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(
+                    artista
+                        .titulo
+                        .clone(),
+                ),
+        )
+        .child(
+            div()
+                .max_w_full()
+                .truncate()
+                .text_sm()
+                .text_color(tema::texto_suave())
+                .child(
+                    artista
+                        .subtitulo
+                        .clone(),
                 ),
         )
 }

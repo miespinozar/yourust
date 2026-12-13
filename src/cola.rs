@@ -166,6 +166,7 @@ mod pruebas {
             duracion: None,
             album: None,
             portada: None,
+            artista_id: None,
             origen: Origen::YouTube(id.into()),
         }
     }
