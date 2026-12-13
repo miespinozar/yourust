@@ -1059,6 +1059,26 @@ impl Yourust {
         }
     }
 
+    /// El motor pasó sola a la siguiente, sin pausa (ya estaba encolada y sonando):
+    /// la cola avanza sin pedirla de nuevo, y se prepara la que viene después
+    fn avanzo_sin_pausa(&mut self, cx: &mut Context<Self>) {
+        if !self
+            .cola
+            .avanzar()
+        {
+            return;
+        }
+        if let Some(siguiente) = self
+            .cola
+            .siguiente()
+        {
+            self.audio
+                .preparar(&siguiente.origen);
+        }
+        self.pedir_portadas(cx);
+        cx.notify();
+    }
+
     /// Deja lista la canción actual sin que suene (al cargar la cola)
     fn preparar_actual(&mut self) {
         if let Some(cancion) = self
@@ -1179,6 +1199,7 @@ impl Yourust {
         cx.spawn(async move |vista, cx| {
             let mut fase_anterior = estado.fase();
             let mut terminadas_vistas = estado.terminadas();
+            let mut encadenadas_vistas = estado.encadenadas();
             loop {
                 cx.background_executor()
                     .timer(REFRESCO)
@@ -1187,15 +1208,22 @@ impl Yourust {
                 let fase = estado.fase();
                 let terminadas = estado.terminadas();
                 let termino_una = terminadas != terminadas_vistas;
+                let encadenadas = estado.encadenadas();
+                let encadeno_una = encadenadas != encadenadas_vistas;
 
                 let cambio_de_fase = fase != fase_anterior;
-                let redibujar = fase == Fase::Sonando || cambio_de_fase || termino_una;
+                let redibujar =
+                    fase == Fase::Sonando || cambio_de_fase || termino_una || encadeno_una;
 
                 // Corre siempre (por las teclas multimedia); redibuja solo si hace falta.
                 // Si la vista ya no existe (se cerró la ventana), terminar.
                 let seguir = vista.update(cx, |app, cx| {
                     if termino_una {
                         app.siguiente(cx);
+                    }
+                    // Pasó sola a la siguiente sin pausa: la cola solo avanza
+                    if encadeno_una {
+                        app.avanzo_sin_pausa(cx);
                     }
                     // Reintenta las portadas que fallaron (cada una espera 30 s)
                     if cambio_de_fase {
@@ -1214,6 +1242,7 @@ impl Yourust {
                 }
                 fase_anterior = fase;
                 terminadas_vistas = terminadas;
+                encadenadas_vistas = encadenadas;
             }
         })
         .detach();
