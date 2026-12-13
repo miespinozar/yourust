@@ -3,6 +3,7 @@
 
 mod app;
 mod audio;
+mod biblioteca;
 mod cache;
 mod cancion;
 mod cola;

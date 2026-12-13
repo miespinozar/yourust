@@ -62,6 +62,12 @@ pub fn para_el_sistema(cancion: &Cancion) -> Option<String> {
     Some(url)
 }
 
+/// La clave y la URL de una portada cuadrada cualquiera (las tarjetas de la biblioteca
+/// y del inicio), pedida del tamaño que se muestra
+pub fn de_url(clave: &str, url: &str) -> (String, String) {
+    (clave.to_owned(), agrandar(url, LADO))
+}
+
 /// La clave y la URL de la portada de un álbum
 pub fn de_album(album: &Album) -> Option<(String, String)> {
     let url = agrandar(

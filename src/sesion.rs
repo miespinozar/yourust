@@ -360,6 +360,18 @@ pub(crate) fn reproductor_web(sesion: &Sesion, video_id: &str, sts: u32) -> anyh
     )
 }
 
+/// Un `browse` de YouTube Music como la cuenta: la biblioteca, el inicio, una playlist
+/// (ver biblioteca.rs). Firmado igual que los demás, y con las cookies nuevas guardadas.
+pub(crate) fn browse_music(sesion: &Sesion, cuerpo: Value) -> anyhow::Result<Value> {
+    pedir_firmado(
+        sesion,
+        "https://music.youtube.com",
+        "browse",
+        &WEB_REMIX,
+        cuerpo,
+    )
+}
+
 // ---- La cuenta -----------------------------------------------------------------
 
 /// El nombre de la cuenta y si tiene Premium. Usa internet: en segundo plano.

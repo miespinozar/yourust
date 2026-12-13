@@ -4,6 +4,7 @@ pub mod ahora_suena;
 pub mod barra_lateral;
 pub mod barra_reproductor;
 pub mod barra_titulo;
+pub mod biblioteca;
 pub mod buscar;
 pub mod caja_texto;
 pub mod cola;

@@ -15,6 +15,7 @@ use gpui::{
 };
 
 use crate::audio::{Audio, Fase};
+use crate::biblioteca::{self, Biblioteca, Destino, Tarjeta};
 use crate::cache;
 use crate::cancion::Cancion;
 use crate::cola::Cola;
@@ -112,6 +113,14 @@ pub enum EstadoCuenta {
     Error(String),
 }
 
+/// En qué anda la biblioteca de la cuenta (ver biblioteca.rs)
+pub enum EstadoBiblioteca {
+    /// Sin sesión: no hay biblioteca
+    Nada,
+    Cargando,
+    Lista(Biblioteca),
+}
+
 /// En qué anda la búsqueda
 pub enum Busqueda {
     /// Todavía no se busca nada
@@ -144,6 +153,8 @@ pub struct Yourust {
     pub busqueda: Busqueda,
     /// La cuenta de YouTube (ver sesion.rs)
     pub cuenta: EstadoCuenta,
+    /// Las canciones que te gustan, tus playlists y álbumes, y el inicio de la cuenta
+    pub biblioteca: EstadoBiblioteca,
     /// La página donde se estaba antes de abrir "Ahora suena" (para volver)
     pub pagina_anterior: Pagina,
     /// Las letras ya pedidas, por video
@@ -195,6 +206,7 @@ impl Yourust {
             pedidos_del_sistema,
             busqueda: Busqueda::Nada,
             cuenta: EstadoCuenta::SinSesion,
+            biblioteca: EstadoBiblioteca::Nada,
             pagina_anterior: Pagina::Inicio,
             letras: HashMap::new(),
             scroll_letra: ScrollHandle::new(),
@@ -490,6 +502,8 @@ impl Yourust {
                             })
                             .detach();
                         }
+                        // Con la cuenta lista, su biblioteca y su inicio
+                        app.pedir_biblioteca(cx);
                         EstadoCuenta::Lista(cuenta)
                     }
                     Err(error) => {
@@ -507,7 +521,143 @@ impl Yourust {
     pub fn salir(&mut self, cx: &mut Context<Self>) {
         sesion::salir();
         self.cuenta = EstadoCuenta::SinSesion;
+        // La biblioteca era de esa cuenta: se vacía
+        self.biblioteca = EstadoBiblioteca::Nada;
         cx.notify();
+    }
+
+    // ---- La biblioteca ----
+
+    /// Pide la biblioteca y el inicio de la cuenta, en segundo plano
+    fn pedir_biblioteca(&mut self, cx: &mut Context<Self>) {
+        let Some(actual) = sesion::actual() else {
+            self.biblioteca = EstadoBiblioteca::Nada;
+            return;
+        };
+        self.biblioteca = EstadoBiblioteca::Cargando;
+        let tarea = cx.background_spawn(async move { biblioteca::cargar(&actual) });
+        cx.spawn(async move |vista, cx| {
+            let cargada = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                // Si mientras tanto salió de la cuenta, esta llegó tarde
+                if sesion::actual().is_none() {
+                    return;
+                }
+                log::info!(
+                    "biblioteca: {} canciones que te gustan, {} playlists, {} álbumes, {} carruseles en el inicio",
+                    cargada
+                        .gustadas
+                        .len(),
+                    cargada
+                        .playlists
+                        .len(),
+                    cargada
+                        .albumes
+                        .len(),
+                    cargada
+                        .inicio
+                        .len()
+                );
+                app.biblioteca = EstadoBiblioteca::Lista(cargada);
+                app.pedir_portadas(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Clic en una tarjeta de la biblioteca o del inicio
+    pub fn tocar_tarjeta(&mut self, tarjeta: &Tarjeta, cx: &mut Context<Self>) {
+        match &tarjeta.destino {
+            Destino::Cancion(cancion) => {
+                self.cola = Cola::de_una(cancion.clone());
+                self.aviso = None;
+                self.tocar_actual();
+                self.pedir_portadas(cx);
+                // Una canción suelta sigue con su radio
+                self.pedir_radio(cx);
+            }
+            Destino::Album(lista) => {
+                let enlace = Enlace::Lista {
+                    lista: lista.clone(),
+                    desde: None,
+                };
+                self.cargar_enlace(enlace, true, cx);
+                self.pagina = Pagina::Inicio;
+            }
+            Destino::Playlist(id) => self.abrir_playlist(id, cx),
+        }
+        cx.notify();
+    }
+
+    /// Carga una playlist con la sesión (puede ser privada), la deja en la cola y suena
+    fn abrir_playlist(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(actual) = sesion::actual() else {
+            return;
+        };
+        self.aviso = Some("Cargando la playlist…".into());
+        self.pagina = Pagina::Inicio;
+        let id = id.to_owned();
+        let tarea = cx.background_spawn(async move {
+            biblioteca::playlist(&actual, &id).map_err(|error| format!("{error:#}"))
+        });
+        cx.spawn(async move |vista, cx| {
+            let resultado = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                match resultado {
+                    Ok((titulo, canciones)) if !canciones.is_empty() => {
+                        app.cola = Cola {
+                            tipo: Some("Playlist".into()),
+                            titulo: Some(titulo),
+                            canciones,
+                            actual: 0,
+                        };
+                        app.aviso = None;
+                        app.tocar_actual();
+                        app.pedir_portadas(cx);
+                    }
+                    Ok(_) => app.aviso = Some("La playlist está vacía".into()),
+                    Err(error) => {
+                        log::warn!("no se pudo cargar la playlist: {error}");
+                        app.aviso = Some(format!("No se pudo cargar la playlist: {error}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Clic en una de las canciones que te gustan: suenan todas, desde esa
+    pub fn tocar_gustada(&mut self, indice: usize, cx: &mut Context<Self>) {
+        let EstadoBiblioteca::Lista(cargada) = &self.biblioteca else {
+            return;
+        };
+        if indice
+            >= cargada
+                .gustadas
+                .len()
+        {
+            return;
+        }
+        self.cola = Cola {
+            tipo: Some("Playlist".into()),
+            titulo: Some("Canciones que te gustan".into()),
+            canciones: cargada
+                .gustadas
+                .clone(),
+            actual: indice,
+        };
+        self.aviso = None;
+        self.tocar_actual();
+        self.pedir_portadas(cx);
+        cx.notify();
+    }
+
+    /// La portada de una tarjeta, si ya llegó
+    pub fn portada_de_tarjeta(&self, tarjeta: &Tarjeta) -> Option<Arc<Image>> {
+        self.portadas
+            .de(&tarjeta.clave())
     }
 
     // ---- Buscar ----
@@ -716,6 +866,31 @@ impl Yourust {
                     .iter()
                     .filter_map(portadas::de_album),
             );
+        }
+
+        if let EstadoBiblioteca::Lista(cargada) = &self.biblioteca {
+            pedidos.extend(
+                cargada
+                    .gustadas
+                    .iter()
+                    .filter_map(portadas::de_cancion),
+            );
+            let tarjetas = cargada
+                .playlists
+                .iter()
+                .chain(&cargada.albumes)
+                .chain(
+                    cargada
+                        .inicio
+                        .iter()
+                        .flat_map(|estante| &estante.tarjetas),
+                );
+            pedidos.extend(tarjetas.filter_map(|tarjeta| {
+                let url = tarjeta
+                    .portada
+                    .as_ref()?;
+                Some(portadas::de_url(&tarjeta.clave(), url))
+            }));
         }
 
         for (clave, url) in pedidos {
