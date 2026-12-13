@@ -1,13 +1,13 @@
 // Contenido de la página actual. En Inicio va la cola y, con sesión, los carruseles
 // de la cuenta; en Buscar la búsqueda; en Biblioteca la de la cuenta.
-// Explorar (y el Inicio sin sesión) todavía son datos de mentira, para ver cómo
-// queda el diseño.
+// En Explorar, los estrenos, rankings y ánimos de YouTube Music.
+// El Inicio sin sesión todavía es de mentira, para ver cómo queda el diseño.
 
 use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px};
 
 use crate::app::{Pagina, Yourust};
 use crate::tema;
-use crate::vistas::{biblioteca, buscar, cola};
+use crate::vistas::{biblioteca, buscar, cola, explorar};
 
 pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
@@ -42,6 +42,13 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .when(app.pagina == Pagina::Biblioteca, |contenido| {
             contenido.child(biblioteca::dibujar(app, cx))
         })
+        // Explorar, y la página de un ánimo o género
+        .when(app.pagina == Pagina::Explorar, |contenido| {
+            contenido.child(explorar::dibujar(app, cx))
+        })
+        .when(app.pagina == Pagina::Animo, |contenido| {
+            contenido.child(explorar::dibujar_animo(app, cx))
+        })
         // En Inicio con sesión, los carruseles de la cuenta en vez de los de mentira
         .when_some(
             (app.pagina == Pagina::Inicio)
@@ -57,11 +64,12 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 seccion("Tus mixes"),
             ],
             Pagina::Inicio => vec![],
-            Pagina::Buscar | Pagina::AhoraSuena | Pagina::Artista | Pagina::Playlist => vec![],
-            Pagina::Explorar => vec![
-                seccion("Nuevos lanzamientos"),
-                seccion("Rankings"),
-            ],
+            Pagina::Buscar
+            | Pagina::AhoraSuena
+            | Pagina::Artista
+            | Pagina::Playlist
+            | Pagina::Explorar
+            | Pagina::Animo => vec![],
             Pagina::Biblioteca => vec![],
         })
 }

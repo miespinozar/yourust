@@ -64,7 +64,7 @@ impl Yourust {
     /// Abre la página de una playlist. Los mixes (RD…) suenan directo, como en
     /// YouTube Music: no tienen una página que mostrar.
     pub fn abrir_pagina_playlist(&mut self, id: &str, cx: &mut Context<Self>) {
-        if id.starts_with("RD") {
+        if id.starts_with("RD") && !id.starts_with("RDCLAK") {
             self.abrir_playlist(id, cx);
             return;
         }
@@ -83,16 +83,17 @@ impl Yourust {
 
     /// Pide la playlist (la primera página se ve altiro, el resto llega después)
     fn cargar_pagina_playlist(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(actual) = sesion::actual() else {
-            return;
-        };
+        // Sin sesión también: las playlists públicas se piden como visitante
+        let actual = sesion::actual();
         self.playlist = EstadoPlaylist::Cargando(id.to_owned());
         cx.notify();
 
         let id = id.to_owned();
         let tarea = cx.background_spawn({
             let id = id.clone();
-            async move { biblioteca::playlist(&actual, &id).map_err(|error| format!("{error:#}")) }
+            async move {
+                biblioteca::playlist(actual.as_ref(), &id).map_err(|error| format!("{error:#}"))
+            }
         });
         cx.spawn(async move |vista, cx| {
             let resultado = tarea.await;
@@ -130,11 +131,12 @@ impl Yourust {
 
     /// Trae el resto de la playlist abierta y lo agrega, si para entonces sigue abierta
     fn completar_pagina_playlist(&mut self, id: String, ficha: String, cx: &mut Context<Self>) {
-        let Some(actual) = sesion::actual() else {
-            return;
-        };
+        // Sin sesión también: las playlists públicas se piden como visitante
+        let actual = sesion::actual();
         let tarea =
-            cx.background_spawn(async move { biblioteca::resto_de_playlist(&actual, &ficha) });
+            cx.background_spawn(
+                async move { biblioteca::resto_de_playlist(actual.as_ref(), &ficha) },
+            );
         cx.spawn(async move |vista, cx| {
             let resto = tarea.await;
             let _ = vista.update(cx, |app, cx| {

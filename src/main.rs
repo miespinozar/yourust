@@ -10,6 +10,7 @@ mod cancion;
 mod cola;
 mod enlace;
 mod entrar;
+mod explorar;
 mod fondo;
 mod iconos;
 mod innertube;
