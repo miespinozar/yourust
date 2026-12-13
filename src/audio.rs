@@ -9,7 +9,7 @@
 // el decodificador) corre en otro hilo, para que el motor siga respondiendo
 // mientras tanto. Los bloques llegan por streaming (ver stream.rs).
 
-use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -109,6 +109,9 @@ pub struct Estado {
     /// Cuántas canciones han terminado solas (llegaron al final).
     /// La app lo mira para pasar a la siguiente de la cola.
     terminadas: AtomicU64,
+    /// Cuántas veces se pasó sola a la siguiente sin pausa (gapless): la siguiente ya
+    /// estaba encolada y empezó a sonar. La app solo avanza la cola, sin pedirla de nuevo.
+    encadenadas: AtomicU64,
 }
 
 impl Estado {
@@ -120,6 +123,7 @@ impl Estado {
             volumen: AtomicU32::new(volumen.to_bits()),
             error: Mutex::new(None),
             terminadas: AtomicU64::new(0),
+            encadenadas: AtomicU64::new(0),
         }
     }
 
@@ -156,6 +160,11 @@ impl Estado {
             .lock()
             .ok()
             .and_then(|error| error.clone())
+    }
+
+    pub fn encadenadas(&self) -> u64 {
+        self.encadenadas
+            .load(Ordering::Relaxed)
     }
 
     pub fn terminadas(&self) -> u64 {
@@ -255,6 +264,8 @@ impl Audio {
             boleto: 0,
             tocar_al_preparar: false,
             por_guardar: None,
+            encolada: None,
+            salto_pedido: false,
         };
 
         thread::Builder::new()
@@ -353,6 +364,23 @@ struct Motor {
     /// Le dieron play a la que se está preparando: tocarla apenas llegue
     tocar_al_preparar: bool,
     /// La canción que suena, para guardarla en la caché apenas termine de bajar
+    por_guardar: Option<(String, Arc<Compartido>, DatosCancion)>,
+    /// La siguiente, ya encolada en el mismo Player detrás de la que suena (gapless)
+    encolada: Option<Encolada>,
+    /// Se saltó a la encolada porque la app lo pidió ("siguiente"): la app ya avanzó
+    /// su cola, así que al empezar no hay que avisarle que avance
+    salto_pedido: bool,
+}
+
+/// Lo que hay que saber de la canción encolada para cuando empiece a sonar
+struct Encolada {
+    origen: Origen,
+    /// Se prende con la primera muestra que entrega (ver `Avisador`)
+    empezo: Arc<AtomicBool>,
+    compartido: Arc<Compartido>,
+    duracion: Duration,
+    buscable: bool,
+    normalizacion: f32,
     por_guardar: Option<(String, Arc<Compartido>, DatosCancion)>,
 }
 
@@ -525,7 +553,139 @@ impl Motor {
             self.tocar(abierta);
         } else {
             self.preparada = Some((origen, abierta, Instant::now()));
+            // Si algo está sonando, esta es la siguiente: va encolada detrás
+            self.encolar_preparada();
         }
+    }
+
+    /// Encola la canción preparada en el mismo Player, detrás de la que suena, para que
+    /// rodio pase de una a otra sin pausa (gapless, como `QueueNext` de ytm-rs).
+    /// Solo si algo está sonando (o en pausa): si no, queda preparada para el play.
+    fn encolar_preparada(&mut self) {
+        let sonando = matches!(
+            self.estado
+                .fase(),
+            Fase::Sonando | Fase::Pausado
+        );
+        if !sonando
+            || self
+                .encolada
+                .is_some()
+        {
+            return;
+        }
+        let Some(player) = &self.player else {
+            return;
+        };
+        let Some((origen, abierta, cuando)) = self
+            .preparada
+            .take()
+        else {
+            return;
+        };
+        if cuando.elapsed() >= PREPARADA_DURA {
+            // Su URL puede haber caducado: mejor que se abra de nuevo al llegarle el turno
+            return;
+        }
+
+        let Abierta {
+            decodificador,
+            compartido,
+            duracion: duracion_de_respaldo,
+            buscable,
+            sonoridad_db,
+            guardar_como,
+            premium,
+        } = abierta;
+        let duracion = decodificador
+            .total_duration()
+            .or(duracion_de_respaldo)
+            .unwrap_or_default();
+        let normalizacion = normalizacion(sonoridad_db);
+        let por_guardar = guardar_como.map(|video_id| {
+            let datos = DatosCancion {
+                duracion: duracion_de_respaldo,
+                sonoridad_db,
+                premium,
+            };
+            (video_id, compartido.clone(), datos)
+        });
+
+        // Tiene que poder bajar entera antes de que le toque (estaba solo con su cabeza)
+        compartido.soltar();
+        let empezo = Arc::new(AtomicBool::new(false));
+        player.append(Limitado::new(
+            Avisador::new(decodificador, empezo.clone()),
+            normalizacion,
+        ));
+        log::info!("siguiente encolada sin pausa");
+
+        self.encolada = Some(Encolada {
+            origen,
+            empezo,
+            compartido,
+            duracion,
+            buscable,
+            normalizacion,
+            por_guardar,
+        });
+    }
+
+    /// La encolada empezó a sonar: ahora ella es la canción actual
+    fn aplicar_paso(&mut self) {
+        let Some(encolada) = self
+            .encolada
+            .take()
+        else {
+            return;
+        };
+
+        // La anterior: guardarla si alcanzó a bajar entera; si se cortó, que quede anotado
+        self.guardar_si_bajo_entera();
+        if let Some(error) = self
+            .compartido
+            .as_ref()
+            .and_then(|compartido| compartido.error())
+        {
+            log::warn!(
+                "la canción anterior se cortó antes de terminar: {}",
+                red::sin_urls(&error)
+            );
+        }
+
+        // Lo de la anterior (un adelanto a medio preparar, por ejemplo) ya no sirve
+        self.generacion += 1;
+        self.adelanto = None;
+        self.abriendo_buscable = false;
+        self.esperando_buscable = None;
+        self.desfase = Duration::ZERO;
+
+        self.compartido = Some(encolada.compartido);
+        self.por_guardar = encolada.por_guardar;
+        self.buscable = encolada.buscable;
+        self.normalizacion = encolada.normalizacion;
+        self.estado
+            .duracion_ms
+            .store(
+                encolada
+                    .duracion
+                    .as_millis() as u64,
+                Ordering::Relaxed,
+            );
+        self.estado
+            .posicion_ms
+            .store(0, Ordering::Relaxed);
+
+        // Si fue sola (no un "siguiente"), la app tiene que avanzar su cola
+        if !std::mem::take(&mut self.salto_pedido) {
+            self.estado
+                .encadenadas
+                .fetch_add(1, Ordering::Relaxed);
+        }
+        log::info!("pasó a la siguiente sin pausa");
+
+        // Si la que viene después ya estaba lista, va encolada detrás de esta
+        self.encolar_preparada();
     }
 
     /// Abre la tarjeta de sonido por adelantado (como el `Warm` de ytm-rs).
@@ -538,6 +698,19 @@ impl Motor {
 
     /// Corta lo que suena y manda a abrir la canción nueva
     fn empezar(&mut self, origen: Origen) {
+        // ¿Es la que ya está encolada detrás? Se salta a ella, sin abrirla de nuevo
+        if let Some(encolada) = &self.encolada
+            && encolada.origen == origen
+            && let Some(player) = &self.player
+        {
+            log::info!("salto a la canción encolada");
+            self.salto_pedido = true;
+            player.skip_one();
+            return;
+        }
+        // Cualquier otra: la encolada se pierde con el Player viejo
+        self.encolada = None;
+
         self.generacion += 1;
         let generacion = self.generacion;
         self.adelanto = None;
@@ -670,6 +843,9 @@ impl Motor {
         self.compartido = Some(compartido);
         self.estado
             .poner_fase(Fase::Sonando);
+
+        // Si la siguiente ya estaba lista, va encolada detrás (gapless)
+        self.encolar_preparada();
     }
 
     /// El volumen del Player: la barra con su curva. La normalización no va aquí
@@ -771,12 +947,20 @@ impl Motor {
         let Some(nuevo) = self.nuevo_player(Pista::Rodio(decodificador), en_pausa) else {
             return;
         };
-        // El viejo se detiene y suelta su lector
+        // El viejo se detiene y suelta su lector. Si tenía la siguiente encolada, se
+        // pierde con él: esa se abrirá de la forma normal cuando le toque.
         if let Some(viejo) = self
             .player
             .replace(nuevo)
         {
             viejo.stop();
+        }
+        if self
+            .encolada
+            .take()
+            .is_some()
+        {
+            log::info!("la siguiente ya no va sin pausa (se adelantó un MP4)");
         }
         self.buscable = true;
         self.desfase = posicion;
@@ -811,6 +995,19 @@ impl Motor {
     /// Actualiza la posición y se da cuenta cuando la canción terminó
     fn revisar_avance(&mut self) {
         self.guardar_si_bajo_entera();
+
+        // ¿Empezó a sonar la encolada? (la de antes terminó y rodio siguió con ella)
+        if self
+            .encolada
+            .as_ref()
+            .is_some_and(|encolada| {
+                encolada
+                    .empezo
+                    .load(Ordering::Relaxed)
+            })
+        {
+            self.aplicar_paso();
+        }
 
         let Some(player) = &self.player else { return };
 
@@ -955,6 +1152,66 @@ impl Source for Pista {
             Pista::Rodio(decodificador) => decodificador.try_seek(posicion),
             Pista::Opus(decodificador) => decodificador.try_seek(posicion),
         }
+    }
+}
+
+/// Envuelve una fuente y prende `empezo` con la primera muestra que entrega: así el
+/// motor sabe cuándo una canción encolada empezó a sonar (ytm-rs avisa lo mismo con
+/// su `GaplessStarted`)
+pub struct Avisador<S> {
+    adentro: S,
+    empezo: Arc<AtomicBool>,
+    avisado: bool,
+}
+
+impl<S> Avisador<S> {
+    pub fn new(adentro: S, empezo: Arc<AtomicBool>) -> Self {
+        Self {
+            adentro,
+            empezo,
+            avisado: false,
+        }
+    }
+}
+
+impl<S: Source> Iterator for Avisador<S> {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if !self.avisado {
+            self.avisado = true;
+            self.empezo
+                .store(true, Ordering::Relaxed);
+        }
+        self.adentro
+            .next()
+    }
+}
+
+impl<S: Source> Source for Avisador<S> {
+    fn current_span_len(&self) -> Option<usize> {
+        self.adentro
+            .current_span_len()
+    }
+
+    fn channels(&self) -> rodio::ChannelCount {
+        self.adentro
+            .channels()
+    }
+
+    fn sample_rate(&self) -> rodio::SampleRate {
+        self.adentro
+            .sample_rate()
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        self.adentro
+            .total_duration()
+    }
+
+    fn try_seek(&mut self, posicion: Duration) -> Result<(), rodio::source::SeekError> {
+        self.adentro
+            .try_seek(posicion)
     }
 }
 
@@ -1246,6 +1503,77 @@ mod pruebas {
         }
         assert!(vino_de_la_cache);
         assert!(misma_duracion);
+    }
+
+    /// Una fuente de prueba: `cuantas` muestras de 0.5, en estéreo a 48 kHz
+    struct Muestras {
+        quedan: usize,
+    }
+
+    impl Iterator for Muestras {
+        type Item = f32;
+
+        fn next(&mut self) -> Option<f32> {
+            if self.quedan == 0 {
+                return None;
+            }
+            self.quedan -= 1;
+            Some(0.5)
+        }
+    }
+
+    impl Source for Muestras {
+        fn current_span_len(&self) -> Option<usize> {
+            None
+        }
+
+        fn channels(&self) -> rodio::ChannelCount {
+            std::num::NonZero::new(2).unwrap()
+        }
+
+        fn sample_rate(&self) -> rodio::SampleRate {
+            std::num::NonZero::new(48_000).unwrap()
+        }
+
+        fn total_duration(&self) -> Option<Duration> {
+            None
+        }
+    }
+
+    #[test]
+    fn el_avisador_avisa_con_la_primera_muestra() {
+        let empezo = Arc::new(AtomicBool::new(false));
+        let mut avisador = Avisador::new(Muestras { quedan: 3 }, empezo.clone());
+
+        // Encolada pero sin sonar todavía: no avisa
+        assert!(!empezo.load(Ordering::Relaxed));
+
+        // Con la primera muestra, avisa; y no cambia nada de lo que suena
+        assert_eq!(avisador.next(), Some(0.5));
+        assert!(empezo.load(Ordering::Relaxed));
+        assert_eq!(
+            avisador
+                .by_ref()
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn el_avisador_no_cambia_como_suena() {
+        let avisador = Avisador::new(Muestras { quedan: 0 }, Arc::new(AtomicBool::new(false)));
+        assert_eq!(
+            avisador
+                .channels()
+                .get(),
+            2
+        );
+        assert_eq!(
+            avisador
+                .sample_rate()
+                .get(),
+            48_000
+        );
     }
 
     #[test]
