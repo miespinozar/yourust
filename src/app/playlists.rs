@@ -56,6 +56,9 @@ pub enum Dialogo {
     Renombrar { id: String },
     /// "¿Borrar la playlist?"
     Borrar { id: String, titulo: String },
+    /// Las opciones de reproducción: el temporizador para dormir y saltar silencios
+    /// (ver app/reproduccion.rs)
+    Opciones,
 }
 
 impl Yourust {
@@ -184,7 +187,7 @@ impl Yourust {
         {
             return;
         }
-        self.cola = Cola {
+        self.cambiar_cola(Cola {
             tipo: Some("Playlist".into()),
             titulo: Some(
                 abierta
@@ -195,7 +198,7 @@ impl Yourust {
                 .canciones
                 .clone(),
             actual: indice,
-        };
+        });
         self.aviso = None;
         self.tocar_actual();
         self.pedir_portadas(cx);
