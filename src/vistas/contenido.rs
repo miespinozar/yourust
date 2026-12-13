@@ -45,7 +45,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 seccion("Selección rápida"),
                 seccion("Tus mixes"),
             ],
-            Pagina::Buscar => vec![],
+            Pagina::Buscar | Pagina::AhoraSuena => vec![],
             Pagina::Explorar => vec![
                 seccion("Nuevos lanzamientos"),
                 seccion("Rankings"),

@@ -9,6 +9,7 @@ mod cola;
 mod enlace;
 mod iconos;
 mod innertube;
+mod letras;
 mod limitador;
 mod mpris;
 mod opus;
