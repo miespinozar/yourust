@@ -59,6 +59,8 @@ pub enum Dialogo {
     /// Las opciones de reproducción: el temporizador para dormir y saltar silencios
     /// (ver app/reproduccion.rs)
     Opciones,
+    /// El ecualizador (se abre desde las opciones)
+    Ecualizador,
 }
 
 impl Yourust {

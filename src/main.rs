@@ -10,6 +10,7 @@ mod biblioteca;
 mod cache;
 mod cancion;
 mod cola;
+mod ecualizador;
 mod enlace;
 mod entrar;
 mod explorar;

@@ -18,6 +18,7 @@ use crate::audio::Fase;
 use crate::azar::Azar;
 use crate::cancion::Cancion;
 use crate::cola::Cola;
+use crate::ecualizador::MAX_DB;
 
 use super::{Dialogo, Yourust};
 
@@ -211,8 +212,57 @@ impl Yourust {
             velocidad: velocidad.velocidad(),
             mantener_tono: velocidad.mantiene_tono(),
             semitonos: velocidad.semitonos(),
+            crossfade_s: self
+                .audio
+                .estado
+                .crossfade()
+                .as_secs() as u32,
+            ecualizador: self
+                .audio
+                .estado
+                .ecualizador
+                .barras(),
         }
         .guardar();
+    }
+
+    // ---- Crossfade y ecualizador ----
+
+    /// Cuántos segundos dura el crossfade (0 lo apaga). Con él apagado, la siguiente
+    /// vuelve a ir pegada sin pausa: se le pide al motor que la encole.
+    pub fn poner_crossfade(&mut self, segundos: u32, cx: &mut Context<Self>) {
+        self.audio
+            .crossfade(segundos);
+        self.preparar_siguiente();
+        self.guardar_ajustes();
+        cx.notify();
+    }
+
+    /// Abre la ventanita del ecualizador
+    pub fn abrir_ecualizador(&mut self, cx: &mut Context<Self>) {
+        self.dialogo = Some(Dialogo::Ecualizador);
+        cx.notify();
+    }
+
+    /// Pone un preset del ecualizador
+    pub fn poner_ecualizador(&mut self, barras: [f32; 10], cx: &mut Context<Self>) {
+        self.audio
+            .estado
+            .ecualizador
+            .poner(barras);
+        self.guardar_ajustes();
+        cx.notify();
+    }
+
+    /// Mueve una barra del ecualizador (`fraccion`: 0 abajo, −12 dB; 1 arriba, +12 dB)
+    pub fn mover_banda(&mut self, banda: usize, fraccion: f32, cx: &mut Context<Self>) {
+        let db = (fraccion * 2.0 - 1.0) * MAX_DB;
+        self.audio
+            .estado
+            .ecualizador
+            .poner_banda(banda, db);
+        self.guardar_ajustes();
+        cx.notify();
     }
 
     // ---- Velocidad y tono (ver velocidad.rs) ----

@@ -20,6 +20,7 @@ use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 
 use crate::cache::{self, DatosCancion};
 use crate::cancion::Origen;
+use crate::ecualizador::{AjusteEq, Ecualizador};
 use crate::limitador::{Limitado, SUBIDA_MAXIMA_DB};
 use crate::opus::Opus;
 use crate::stream::{self, Compartido, Fuente, Lector};
@@ -44,6 +45,9 @@ const NIVEL_SILENCIO: f32 = 0.001;
 
 /// Cuánto silencio seguido en la segunda mitad de una canción cuenta como su final
 const SILENCIO_FINAL: Duration = Duration::from_secs(3);
+
+/// Un fundido más corto que esto haría clic (un crossfade al que le queda poco)
+const FUNDIDO_MINIMO_MS: u32 = 40;
 
 // ---- Volumen ------------------------------------------------------------------
 //
@@ -131,6 +135,10 @@ pub struct Estado {
     dormir_en_s: AtomicU64,
     /// La velocidad y el tono (los lee cada `Tempo` desde el hilo de la tarjeta)
     pub velocidad: Arc<Velocidad>,
+    /// El ecualizador (lo lee cada `Ecualizador`, uno por canción)
+    pub ecualizador: Arc<AjusteEq>,
+    /// Cuántos segundos dura el crossfade (0: apagado, pasa sin pausa)
+    crossfade_s: AtomicU32,
 }
 
 impl Estado {
@@ -147,7 +155,17 @@ impl Estado {
             saltar_silencios: AtomicBool::new(false),
             dormir_en_s: AtomicU64::new(u64::MAX),
             velocidad: Arc::new(Velocidad::default()),
+            ecualizador: Arc::new(AjusteEq::default()),
+            crossfade_s: AtomicU32::new(0),
         }
+    }
+
+    /// Cuánto dura el crossfade (cero: apagado)
+    pub fn crossfade(&self) -> Duration {
+        Duration::from_secs(
+            self.crossfade_s
+                .load(Ordering::Relaxed) as u64,
+        )
     }
 
     /// Cuánto le queda al temporizador para dormir, si está puesto
@@ -323,6 +341,8 @@ impl Audio {
             dormir: None,
             silencio_desde: None,
             reloj: Arc::new(AtomicU64::new(0)),
+            apagar: Arc::new(AtomicU32::new(0)),
+            saliendo: Vec::new(),
         };
 
         thread::Builder::new()
@@ -382,6 +402,13 @@ impl Audio {
         ajuste.poner_mantener_tono(mantener_tono);
         ajuste.poner_semitonos(semitonos);
         self.mandar(Orden::Velocidad);
+    }
+
+    /// Cuántos segundos dura el crossfade (0 lo apaga: las canciones se pegan sin pausa)
+    pub fn crossfade(&self, segundos: u32) {
+        self.estado
+            .crossfade_s
+            .store(segundos, Ordering::Relaxed);
     }
 
     /// Si se salta el silencio del final de las canciones (lo mira el motor solo)
@@ -467,6 +494,12 @@ struct Motor {
     reloj: Arc<AtomicU64>,
     /// Desde qué punto de la canción está todo callado (para saltar el final)
     silencio_desde: Option<Duration>,
+    /// Prenderlo con unos ms hace que la canción que suena se apague en ese tiempo y
+    /// termine (ver `Fundido`): así se va en un crossfade
+    apagar: Arc<AtomicU32>,
+    /// Las canciones que se están yendo en un crossfade (cada una en su Player), hasta
+    /// que terminan de apagarse
+    saliendo: Vec<Player>,
 }
 
 /// El temporizador para dormir: cuándo pausa y en cuánto baja el volumen antes
@@ -516,6 +549,8 @@ struct Encolada {
     anulada: Arc<AtomicBool>,
     /// Su reloj (ver `Motor::reloj`): pasa a ser el de la actual cuando empieza
     reloj: Arc<AtomicU64>,
+    /// Y su forma de apagarla (ver `Motor::apagar`)
+    apagar: Arc<AtomicU32>,
     compartido: Arc<Compartido>,
     duracion: Duration,
     buscable: bool,
@@ -554,6 +589,9 @@ impl Motor {
         match orden {
             Orden::Reproducir(origen) => self.empezar(origen),
             Orden::Pausar => {
+                for saliendo in &self.saliendo {
+                    saliendo.pause();
+                }
                 if let Some(player) = &self.player {
                     player.pause();
                     self.estado
@@ -561,6 +599,9 @@ impl Motor {
                 }
             }
             Orden::Seguir => {
+                for saliendo in &self.saliendo {
+                    saliendo.play();
+                }
                 if let Some(player) = &self.player {
                     player.play();
                     self.estado
@@ -571,8 +612,13 @@ impl Motor {
                 self.estado
                     .volumen
                     .store(volumen.to_bits(), Ordering::Relaxed);
-                if let Some(player) = &self.player {
-                    player.set_volume(self.ganancia());
+                let ganancia = self.ganancia();
+                for player in self
+                    .player
+                    .iter()
+                    .chain(&self.saliendo)
+                {
+                    player.set_volume(ganancia);
                 }
             }
             Orden::Adelantar(posicion) => self.adelanto = Some(posicion),
@@ -752,6 +798,15 @@ impl Motor {
     /// rodio pase de una a otra sin pausa (gapless, como `QueueNext` de ytm-rs).
     /// Solo si algo está sonando (o en pausa): si no, queda preparada para el play.
     fn encolar_preparada(&mut self) {
+        // Con crossfade la siguiente no va pegada en el mismo Player: entra en su
+        // propio Player cuando a esta le queda poco (ver `revisar_cruce`)
+        if !self
+            .estado
+            .crossfade()
+            .is_zero()
+        {
+            return;
+        }
         let sonando = matches!(
             self.estado
                 .fase(),
@@ -806,20 +861,14 @@ impl Motor {
         let empezo = Arc::new(AtomicBool::new(false));
         let anulada = Arc::new(AtomicBool::new(false));
         let reloj = Arc::new(AtomicU64::new(0));
-        player.append(Tempo::new(
-            Medidor::new(
-                Limitado::new(
-                    Avisador::new(decodificador, empezo.clone(), anulada.clone()),
-                    normalizacion,
-                ),
-                self.estado
-                    .nivel
-                    .clone(),
-            ),
-            self.estado
-                .velocidad
-                .clone(),
+        let apagar = Arc::new(AtomicU32::new(0));
+        player.append(armar(
+            &self.estado,
+            Avisador::new(decodificador, empezo.clone(), anulada.clone()),
+            normalizacion,
             reloj.clone(),
+            0,
+            apagar.clone(),
         ));
         log::info!("siguiente encolada sin pausa");
 
@@ -828,6 +877,7 @@ impl Motor {
             empezo,
             anulada,
             reloj,
+            apagar,
             compartido,
             duracion,
             buscable,
@@ -867,6 +917,7 @@ impl Motor {
 
         self.compartido = Some(encolada.compartido);
         self.reloj = encolada.reloj;
+        self.apagar = encolada.apagar;
         self.por_guardar = encolada.por_guardar;
         self.buscable = encolada.buscable;
         self.normalizacion = encolada.normalizacion;
@@ -916,6 +967,7 @@ impl Motor {
         }
         // Cualquier otra: la encolada se pierde con el Player viejo
         self.encolada = None;
+        self.cortar_las_que_se_van();
 
         self.generacion += 1;
         let generacion = self.generacion;
@@ -999,6 +1051,11 @@ impl Motor {
 
     /// La canción ya está abierta (llegó su primer bloque): hacerla sonar
     fn tocar(&mut self, abierta: Abierta) {
+        self.tocar_con(abierta, 0);
+    }
+
+    /// Como `tocar`, entrando con un fundido de `entrada_ms` (en un crossfade)
+    fn tocar_con(&mut self, abierta: Abierta, entrada_ms: u32) {
         let Abierta {
             decodificador,
             compartido,
@@ -1040,7 +1097,7 @@ impl Motor {
             .duracion_ms
             .store(duracion.as_millis() as u64, Ordering::Relaxed);
 
-        let Some(player) = self.nuevo_player(decodificador, false) else {
+        let Some(player) = self.nuevo_player_con(decodificador, false, entrada_ms) else {
             return;
         };
         self.player = Some(player);
@@ -1068,6 +1125,16 @@ impl Motor {
 
     /// Un Player nuevo con el volumen actual (y en pausa si se pide)
     fn nuevo_player(&mut self, decodificador: Pista, en_pausa: bool) -> Option<Player> {
+        self.nuevo_player_con(decodificador, en_pausa, 0)
+    }
+
+    /// Un Player nuevo, con la canción entrando con un fundido de `entrada_ms`
+    fn nuevo_player_con(
+        &mut self,
+        decodificador: Pista,
+        en_pausa: bool,
+        entrada_ms: u32,
+    ) -> Option<Player> {
         let salida = self
             .salida
             .as_ref()?;
@@ -1083,18 +1150,16 @@ impl Motor {
             .etapas();
         player.set_speed(remuestrear);
         self.reloj = Arc::new(AtomicU64::new(0));
-        // Primero la normalización y el limitador; el volumen de la barra, después
-        player.append(Tempo::new(
-            Medidor::new(
-                Limitado::new(decodificador, self.normalizacion),
-                self.estado
-                    .nivel
-                    .clone(),
-            ),
-            self.estado
-                .velocidad
-                .clone(),
+        self.apagar = Arc::new(AtomicU32::new(0));
+        // El ecualizador, la normalización y el limitador; el volumen de la barra, después
+        player.append(armar(
+            &self.estado,
+            decodificador,
+            self.normalizacion,
             self.reloj
+                .clone(),
+            entrada_ms,
+            self.apagar
                 .clone(),
         ));
         Some(player)
@@ -1224,6 +1289,9 @@ impl Motor {
     fn revisar_avance(&mut self) {
         self.guardar_si_bajo_entera();
         self.revisar_dormir();
+        // Las que se iban en un crossfade y ya se apagaron
+        self.saliendo
+            .retain(|player| !player.empty());
 
         // ¿Empezó a sonar la encolada? (la de antes terminó y rodio siguió con ella)
         if self
@@ -1279,6 +1347,93 @@ impl Motor {
             .posicion_ms
             .store(posicion.as_millis() as u64, Ordering::Relaxed);
         self.revisar_silencio(posicion);
+        self.revisar_cruce(posicion);
+    }
+
+    /// Con crossfade: cuando a la canción le queda lo que dura el crossfade (en tiempo
+    /// de verdad, a la velocidad que suena), se empieza a apagar en su Player y la
+    /// siguiente (si ya está preparada) entra subiendo en uno nuevo. Para la app es como
+    /// el paso sin pausa: avanza su cola.
+    fn revisar_cruce(&mut self, posicion: Duration) {
+        let cruce = self
+            .estado
+            .crossfade();
+        let duracion = self
+            .estado
+            .duracion();
+        if cruce.is_zero()
+            || duracion.is_zero()
+            || self
+                .estado
+                .fase()
+                != Fase::Sonando
+        {
+            return;
+        }
+        let velocidad = self
+            .estado
+            .velocidad
+            .velocidad()
+            .max(0.1);
+        let quedan = duracion
+            .saturating_sub(posicion)
+            .div_f32(velocidad);
+        if quedan > cruce {
+            return;
+        }
+        let Some((_, abierta, cuando)) = self
+            .preparada
+            .take()
+        else {
+            return;
+        };
+        if cuando.elapsed() >= PREPARADA_DURA {
+            return;
+        }
+        let ms = (quedan.as_millis() as u32).max(FUNDIDO_MINIMO_MS);
+        log::info!("crossfade de {ms} ms hacia la siguiente");
+
+        // La que se va: se apaga en su Player y queda guardada si bajó entera
+        self.guardar_si_bajo_entera();
+        self.apagar
+            .store(ms, Ordering::Relaxed);
+        if let Some(vieja) = self
+            .player
+            .take()
+        {
+            self.saliendo
+                .push(vieja);
+        }
+
+        // Lo de la anterior (un adelanto a medio preparar) ya no sirve
+        self.generacion += 1;
+        self.adelanto = None;
+        self.abriendo_buscable = false;
+        self.esperando_buscable = None;
+        self.desfase = Duration::ZERO;
+        self.silencio_desde = None;
+        self.estado
+            .posicion_ms
+            .store(0, Ordering::Relaxed);
+
+        // La que entra
+        abierta
+            .compartido
+            .soltar();
+        self.tocar_con(abierta, ms);
+        self.estado
+            .encadenadas
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Corta en seco las que se iban en un crossfade (se pidió otra canción)
+    fn cortar_las_que_se_van(&mut self) {
+        for player in self
+            .saliendo
+            .drain(..)
+        {
+            player.stop();
+        }
     }
 
     /// El temporizador para dormir: baja el volumen el último minuto y al final pausa
@@ -1495,6 +1650,142 @@ impl<S: Source> Iterator for Avisador<S> {
 }
 
 impl<S: Source> Source for Avisador<S> {
+    fn current_span_len(&self) -> Option<usize> {
+        self.adentro
+            .current_span_len()
+    }
+
+    fn channels(&self) -> rodio::ChannelCount {
+        self.adentro
+            .channels()
+    }
+
+    fn sample_rate(&self) -> rodio::SampleRate {
+        self.adentro
+            .sample_rate()
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        self.adentro
+            .total_duration()
+    }
+
+    fn try_seek(&mut self, posicion: Duration) -> Result<(), rodio::source::SeekError> {
+        self.adentro
+            .try_seek(posicion)
+    }
+}
+
+/// La cadena por la que pasa cada canción, de adentro hacia afuera: el ecualizador,
+/// la normalización con el limitador (después del ecualizador, así lo que este suba no
+/// satura), el medidor, la velocidad (`Tempo`, que lleva el reloj de la canción) y el
+/// fundido (afuera, para que dure lo pedido aunque la velocidad cambie).
+fn armar<S: Source + Send + 'static>(
+    estado: &Estado,
+    cancion: S,
+    normalizacion: f32,
+    reloj: Arc<AtomicU64>,
+    entrada_ms: u32,
+    apagar: Arc<AtomicU32>,
+) -> impl Source + Send + 'static {
+    Fundido::new(
+        Tempo::new(
+            Medidor::new(
+                Limitado::new(
+                    Ecualizador::new(
+                        cancion,
+                        estado
+                            .ecualizador
+                            .clone(),
+                    ),
+                    normalizacion,
+                ),
+                estado
+                    .nivel
+                    .clone(),
+            ),
+            estado
+                .velocidad
+                .clone(),
+            reloj,
+        ),
+        entrada_ms,
+        apagar,
+    )
+}
+
+/// Sube el volumen desde cero al empezar (en `entrada_ms`) y, cuando `apagar` se prende
+/// con unos ms, lo baja hasta cero en ese tiempo y termina. Es el crossfade: la que se va
+/// baja mientras la que entra sube. Recto (lineal), muestra por muestra, sin saltos.
+pub struct Fundido<S> {
+    adentro: S,
+    /// Cuántas muestras le quedan a la subida, y cuántas tenía
+    subida_quedan: usize,
+    subida: usize,
+    apagar: Arc<AtomicU32>,
+    /// Cuántas muestras le quedan a la bajada (y cuántas tenía), una vez que empezó
+    bajada: Option<(usize, usize)>,
+}
+
+impl<S: Source> Fundido<S> {
+    pub fn new(adentro: S, entrada_ms: u32, apagar: Arc<AtomicU32>) -> Self {
+        let subida = muestras_en(&adentro, entrada_ms);
+        Self {
+            adentro,
+            subida_quedan: subida,
+            subida,
+            apagar,
+            bajada: None,
+        }
+    }
+}
+
+/// Cuántas muestras (todos los canales) son `ms` de esta fuente
+fn muestras_en<S: Source>(fuente: &S, ms: u32) -> usize {
+    let por_segundo = fuente
+        .sample_rate()
+        .get() as u64
+        * fuente
+            .channels()
+            .get() as u64;
+    (por_segundo * ms as u64 / 1000) as usize
+}
+
+impl<S: Source> Iterator for Fundido<S> {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self
+            .bajada
+            .is_none()
+        {
+            let ms = self
+                .apagar
+                .load(Ordering::Relaxed);
+            if ms > 0 {
+                let total = muestras_en(&self.adentro, ms).max(1);
+                self.bajada = Some((total, total));
+            }
+        }
+        let mut ganancia = 1.0;
+        if self.subida_quedan > 0 {
+            ganancia *= 1.0 - self.subida_quedan as f32 / self.subida as f32;
+            self.subida_quedan -= 1;
+        }
+        if let Some((quedan, total)) = &mut self.bajada {
+            if *quedan == 0 {
+                return None;
+            }
+            ganancia *= *quedan as f32 / *total as f32;
+            *quedan -= 1;
+        }
+        self.adentro
+            .next()
+            .map(|muestra| muestra * ganancia)
+    }
+}
+
+impl<S: Source> Source for Fundido<S> {
     fn current_span_len(&self) -> Option<usize> {
         self.adentro
             .current_span_len()
@@ -2005,6 +2296,35 @@ mod pruebas {
         let mut medidor = Medidor::new(Muestras { quedan: 9600 }, nivel.clone());
         assert!(medidor.all(|muestra| muestra == 0.5));
         assert_eq!(f32::from_bits(nivel.load(Ordering::Relaxed)), 0.5);
+    }
+
+    #[test]
+    fn el_fundido_sube_al_empezar() {
+        // 48 kHz en estéreo: 10 ms son 960 muestras
+        let fundido = Fundido::new(Muestras { quedan: 2000 }, 10, Arc::new(AtomicU32::new(0)));
+        let muestras: Vec<f32> = fundido.collect();
+        assert_eq!(muestras.len(), 2000);
+        assert_eq!(muestras[0], 0.0);
+        assert!((muestras[480] - 0.25).abs() < 0.01);
+        assert_eq!(muestras[1999], 0.5);
+    }
+
+    #[test]
+    fn al_apagarse_baja_y_termina() {
+        let apagar = Arc::new(AtomicU32::new(0));
+        let mut fundido = Fundido::new(Muestras { quedan: 100_000 }, 0, apagar.clone());
+        assert_eq!(fundido.next(), Some(0.5));
+        apagar.store(10, Ordering::Relaxed);
+        let resto: Vec<f32> = fundido.collect();
+        // Termina a los 10 ms aunque la canción seguía, bajando de a poco
+        assert_eq!(resto.len(), 960);
+        assert!(resto[0] > 0.49);
+        assert!(resto[959] < 0.01);
+        assert!(
+            resto
+                .windows(2)
+                .all(|par| par[1] <= par[0])
+        );
     }
 
     #[test]

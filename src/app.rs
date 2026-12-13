@@ -237,6 +237,8 @@ pub struct Yourust {
     /// a qué punto de la barra corresponde un clic (ver `deslizador`)
     pub limites_progreso: Rc<Cell<Bounds<Pixels>>>,
     pub limites_volumen: Rc<Cell<Bounds<Pixels>>>,
+    /// Y dónde quedó cada barra del ecualizador
+    pub limites_bandas: Rc<[Cell<Bounds<Pixels>>; 10]>,
     /// Los colores de cada portada, para el fondo animado (por la misma clave que la portada)
     paletas: HashMap<String, Paleta>,
     /// Desde cuándo corre la app: el reloj del fondo animado
@@ -260,6 +262,11 @@ impl Yourust {
         let ajustes = Ajustes::cargar();
         audio.saltar_silencios(ajustes.saltar_silencios);
         audio.velocidad(ajustes.velocidad, ajustes.mantener_tono, ajustes.semitonos);
+        audio.crossfade(ajustes.crossfade_s);
+        audio
+            .estado
+            .ecualizador
+            .poner(ajustes.ecualizador);
         Self::vigilar_audio(&audio, cx);
         Self::mantener_sesion(cx);
 
@@ -321,6 +328,7 @@ impl Yourust {
             linea_centrada: None,
             limites_progreso: Rc::default(),
             limites_volumen: Rc::default(),
+            limites_bandas: Rc::default(),
             paletas: HashMap::new(),
             inicio: Instant::now(),
             mini: None,
