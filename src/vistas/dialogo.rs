@@ -16,8 +16,9 @@ use crate::biblioteca::OpcionPlaylist;
 use crate::cancion::Cancion;
 use crate::ecualizador::{PRESETS, nombre_del_preset};
 use crate::iconos::Icono;
-use crate::tema::{self, Tema};
+use crate::tema;
 use crate::vistas::ecualizador as vista_ecualizador;
+use crate::vistas::temas as vista_temas;
 
 /// Ancho de la ventanita
 const ANCHO: f32 = 420.0;
@@ -38,6 +39,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> Option<AnyElement> {
         Dialogo::Borrar { titulo, .. } => borrar(titulo, cx),
         Dialogo::Opciones => opciones(app, cx),
         Dialogo::Ecualizador => ecualizador(app, cx),
+        Dialogo::Temas => vista_temas::dibujar(app, cx),
     };
 
     Some(
@@ -66,7 +68,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> Option<AnyElement> {
 }
 
 /// La tarjeta de la ventanita: un clic adentro no la cierra
-fn tarjeta(titulo: &str) -> gpui::Div {
+pub(crate) fn tarjeta(titulo: &str) -> gpui::Div {
     div()
         .w(px(ANCHO))
         .flex()
@@ -390,13 +392,23 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
         .into_any_element()
 }
 
-/// Los temas, para elegir uno
+/// El tema que se usa, y el botón para elegir otro (en su propia ventanita)
 fn seccion_tema(cx: &Context<Yourust>) -> impl IntoElement {
-    let actual = tema::tema();
+    let nombre = tema::tema().nombre;
     div()
+        .id("abrir-temas")
         .flex()
-        .flex_col()
-        .gap_2()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(tema::borde())
+        .hover(|estilo| estilo.bg(tema::superficie_hover()))
+        .cursor_pointer()
+        .on_click(cx.listener(|app, _, _, cx| app.abrir_temas(cx)))
         .child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -404,26 +416,9 @@ fn seccion_tema(cx: &Context<Yourust>) -> impl IntoElement {
         )
         .child(
             div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .children(
-                    Tema::TODOS
-                        .iter()
-                        .enumerate()
-                        .map(|(numero, &opcion)| {
-                            chip(
-                                gpui::ElementId::named_usize("tema", numero),
-                                opcion
-                                    .nombre()
-                                    .to_owned(),
-                                opcion == actual,
-                                cx,
-                                move |app, cx| app.poner_tema(opcion, cx),
-                            )
-                        }),
-                ),
+                .text_sm()
+                .text_color(tema::texto_suave())
+                .child(format!("{nombre} ›")),
         )
 }
 
@@ -723,7 +718,7 @@ fn seccion_velocidad(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
 }
 
 /// Una opción para elegir; la elegida queda roja
-fn chip(
+pub(crate) fn chip(
     id: impl Into<gpui::ElementId>,
     texto: String,
     elegido: bool,
@@ -740,6 +735,7 @@ fn chip(
         .when(elegido, |chip| {
             chip.bg(tema::acento())
                 .border_color(tema::acento())
+                .text_color(tema::sobre_acento())
         })
         .when(!elegido, |chip| {
             chip.border_color(tema::borde())
@@ -774,13 +770,14 @@ fn interruptor(prendido: bool) -> impl IntoElement {
         )
 }
 
-fn boton_listo(cx: &Context<Yourust>) -> impl IntoElement {
+pub(crate) fn boton_listo(cx: &Context<Yourust>) -> impl IntoElement {
     div()
         .id("listo-dialogo")
         .px_4()
         .py_2()
         .rounded_full()
         .bg(tema::acento())
+        .text_color(tema::sobre_acento())
         .text_sm()
         .font_weight(FontWeight::SEMIBOLD)
         .hover(|estilo| estilo.opacity(0.85))
@@ -806,6 +803,7 @@ fn botones(confirmar: &'static str, color: Rgba, cx: &Context<Yourust>) -> impl 
                 .py_2()
                 .rounded_full()
                 .bg(color)
+                .text_color(tema::sobre_acento())
                 .text_sm()
                 .font_weight(FontWeight::SEMIBOLD)
                 .hover(|estilo| estilo.opacity(0.85))

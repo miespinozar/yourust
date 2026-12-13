@@ -12,7 +12,8 @@ pub fn dibujar(imagen: Option<Arc<Image>>, tamano: f32) -> impl IntoElement {
         .size(px(tamano))
         .flex_none()
         // Esquinas redondeadas: lo que se sale del borde no se dibuja
-        .rounded_md()
+        // Lo redondeado depende del tema (nunca más que un círculo)
+        .rounded(px(tema::redondeo().min(tamano / 2.0)))
         .overflow_hidden()
         .bg(tema::superficie())
         .when_some(imagen, |cuadro, imagen| {

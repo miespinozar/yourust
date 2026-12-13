@@ -103,7 +103,13 @@ impl Render for MiniReproductor {
                 div()
                     .absolute()
                     .size_full()
-                    .child(fondo::dibujar(&paleta, segundos)),
+                    .child(fondo::dibujar_segun_tema(
+                        &paleta,
+                        segundos,
+                        app.cola
+                            .actual()
+                            .and_then(|cancion| app.portada_de(cancion)),
+                    )),
             )
             .child(
                 div()

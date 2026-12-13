@@ -120,7 +120,7 @@ fn boton(
         .justify_center()
         .font_weight(FontWeight::SEMIBOLD)
         .bg(tema::acento())
-        .text_color(tema::texto())
+        .text_color(tema::sobre_acento())
         .opacity(0.9)
         .hover(|estilo| estilo.opacity(1.0))
         .cursor_pointer()
