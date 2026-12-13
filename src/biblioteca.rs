@@ -21,7 +21,7 @@ use anyhow::Context as _;
 use serde_json::{Value, json};
 
 use crate::cancion::{Cancion, Origen};
-use crate::innertube::{id_de_artista, leer_duracion, texto};
+use crate::innertube::{self, id_de_artista, leer_duracion, texto};
 use crate::sesion::{self, Sesion};
 
 /// Los tokens fijos con que music.youtube.com abre las playlists y álbumes guardados,
@@ -132,7 +132,7 @@ pub struct Resto {
 pub fn cargar(sesion: &Sesion) -> Biblioteca {
     let (gustadas, playlists, albumes, inicio) = std::thread::scope(|hilos| {
         let gustadas = hilos.spawn(|| {
-            playlist(sesion, GUSTADAS).map(|pagina| (pagina.canciones, pagina.siguiente))
+            playlist(Some(sesion), GUSTADAS).map(|pagina| (pagina.canciones, pagina.siguiente))
         });
         let playlists = hilos.spawn(|| guardadas(sesion, TUS_PLAYLISTS));
         let albumes = hilos.spawn(|| guardadas(sesion, TUS_ALBUMES));
@@ -172,7 +172,7 @@ pub fn completar(sesion: &Sesion, siguientes: &Siguientes) -> Resto {
             siguientes
                 .gustadas
                 .as_deref()
-                .map(|ficha| resto_de_playlist(sesion, ficha))
+                .map(|ficha| resto_de_playlist(Some(sesion), ficha))
                 .unwrap_or_default()
         });
         let playlists = hilos.spawn(|| {
@@ -236,16 +236,17 @@ pub struct PaginaDePlaylist {
     pub siguiente: Option<String>,
 }
 
-/// Una playlist con la sesión (puede ser privada, como LM): su título y la primera
-/// página de canciones (unas 100). El resto se pide con `resto_de_playlist`.
-pub fn playlist(sesion: &Sesion, id: &str) -> anyhow::Result<PaginaDePlaylist> {
-    let respuesta = sesion::browse_music(sesion, json!({ "browseId": format!("VL{id}") }))?;
+/// Una playlist: su título y la primera página de canciones (unas 100). El resto se
+/// pide con `resto_de_playlist`. Con la sesión puede ser privada (como LM) y se sabe si
+/// es tuya; sin ella, se pide como visitante (las públicas, como las de Explorar).
+pub fn playlist(sesion: Option<&Sesion>, id: &str) -> anyhow::Result<PaginaDePlaylist> {
+    let respuesta = browse_con(sesion, json!({ "browseId": format!("VL{id}") }))?;
     leer_playlist(&respuesta).context("YouTube no mandó las canciones de la playlist")
 }
 
 /// Las canciones de una playlist después de la primera página, siguiendo las fichas.
 /// Cada página dice cuál es la siguiente, así que van una tras otra.
-pub fn resto_de_playlist(sesion: &Sesion, ficha: &str) -> Vec<Cancion> {
+pub fn resto_de_playlist(sesion: Option<&Sesion>, ficha: &str) -> Vec<Cancion> {
     seguir_paginas(
         sesion,
         ficha,
@@ -257,7 +258,7 @@ pub fn resto_de_playlist(sesion: &Sesion, ficha: &str) -> Vec<Cancion> {
 /// Las playlists o álbumes guardados después de la primera página
 fn resto_de_guardadas(sesion: &Sesion, ficha: &str) -> Vec<Tarjeta> {
     seguir_paginas(
-        sesion,
+        Some(sesion),
         ficha,
         "una página de la biblioteca",
         leer_mas_tarjetas,
@@ -267,7 +268,7 @@ fn resto_de_guardadas(sesion: &Sesion, ficha: &str) -> Vec<Tarjeta> {
 /// Pide página tras página desde `ficha`, hasta que no haya más o se llegue al tope.
 /// Una página que falla se queda con lo ya traído.
 fn seguir_paginas<T>(
-    sesion: &Sesion,
+    sesion: Option<&Sesion>,
     ficha: &str,
     que: &str,
     leer: impl Fn(&Value) -> (Vec<T>, Option<String>),
@@ -278,7 +279,7 @@ fn seguir_paginas<T>(
         let Some(esta) = ficha.take() else {
             break;
         };
-        let respuesta = match sesion::browse_music(sesion, json!({ "continuation": esta })) {
+        let respuesta = match browse_con(sesion, json!({ "continuation": esta })) {
             Ok(respuesta) => respuesta,
             Err(error) => {
                 log::warn!("no se pudo traer {que}: {error:#}");
@@ -293,6 +294,14 @@ fn seguir_paginas<T>(
         ficha = siguiente;
     }
     todo
+}
+
+/// Un `browse` de YouTube Music: con la cuenta si hay sesión, si no como visitante
+fn browse_con(sesion: Option<&Sesion>, cuerpo: Value) -> anyhow::Result<Value> {
+    match sesion {
+        Some(sesion) => sesion::browse_music(sesion, cuerpo),
+        None => innertube::browse_web(cuerpo),
+    }
 }
 
 // ---- Cambiar la biblioteca -----------------------------------------------------
@@ -518,7 +527,7 @@ fn pregunta_por_repetidas(respuesta: &Value) -> bool {
 // ---- Leer las respuestas -------------------------------------------------------
 
 /// Las secciones de una página de una columna (inicio, biblioteca)
-fn secciones(respuesta: &Value) -> &[Value] {
+pub(crate) fn secciones(respuesta: &Value) -> &[Value] {
     respuesta["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
         ["sectionListRenderer"]["contents"]
         .as_array()
@@ -528,7 +537,7 @@ fn secciones(respuesta: &Value) -> &[Value] {
 
 /// Los carruseles del inicio. Los que traen filas de canciones ("Selección rápida")
 /// quedan como tarjetas de canción. Los videos se saltan, como en ytm-rs.
-fn leer_inicio(respuesta: &Value) -> Vec<Estante> {
+pub(crate) fn leer_inicio(respuesta: &Value) -> Vec<Estante> {
     secciones(respuesta)
         .iter()
         .filter_map(|seccion| {
@@ -754,7 +763,7 @@ fn tarjeta_de_fila(r: &Value) -> Option<Tarjeta> {
 
 /// Una canción en una fila (`musicResponsiveListItemRenderer`) de una playlist o del
 /// inicio: título | artista | álbum, y la duración en la columna fija de la derecha
-fn cancion_de_fila(r: &Value) -> Option<Cancion> {
+pub(crate) fn cancion_de_fila(r: &Value) -> Option<Cancion> {
     let columna = |numero: usize| {
         &r["flexColumns"][numero]["musicResponsiveListItemFlexColumnRenderer"]["text"]
     };

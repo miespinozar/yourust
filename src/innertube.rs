@@ -496,7 +496,7 @@ fn leer_cancion(fila: &Value) -> Option<Cancion> {
 }
 
 /// Un artista de la búsqueda: su nombre, "Artista • 1,11 M usuarios mensuales" y su página
-fn leer_artista(fila: &Value) -> Option<Tarjeta> {
+pub(crate) fn leer_artista(fila: &Value) -> Option<Tarjeta> {
     let id = fila["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str()?;
     let (nombre, partes) = columnas(fila);
     // "Artista" sobra: ya se sabe que es un artista

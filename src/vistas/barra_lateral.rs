@@ -23,7 +23,12 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .children(
             Pagina::TODAS
                 .into_iter()
-                .map(|pagina| boton_pagina(pagina, app.pagina == pagina, cx)),
+                .map(|pagina| {
+                    // La página de un ánimo es parte de Explorar
+                    let activa = app.pagina == pagina
+                        || (app.pagina == Pagina::Animo && pagina == Pagina::Explorar);
+                    boton_pagina(pagina, activa, cx)
+                }),
         )
         // La cuenta, pegada abajo
         .child(div().flex_1())

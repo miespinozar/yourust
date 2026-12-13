@@ -40,8 +40,10 @@ use crate::vistas::{
     contenido, dialogo, marco, playlist as vista_playlist,
 };
 
+mod explorar;
 mod playlists;
 
+pub use explorar::{EstadoAnimo, EstadoExplorar};
 pub use playlists::{Dialogo, EstadoPlaylist, PlaylistAbierta};
 
 // ---- Páginas -----------------------------------------------------------------
@@ -59,6 +61,8 @@ pub enum Pagina {
     Artista,
     /// La página de una playlist (ver app/playlists.rs)
     Playlist,
+    /// La página de un ánimo o género, que se abre desde Explorar
+    Animo,
 }
 
 impl Pagina {
@@ -78,6 +82,7 @@ impl Pagina {
             Pagina::AhoraSuena => "Ahora suena",
             Pagina::Artista => "Artista",
             Pagina::Playlist => "Playlist",
+            Pagina::Animo => "Explorar",
         }
     }
 
@@ -90,6 +95,7 @@ impl Pagina {
             Pagina::AhoraSuena => Icono::Volumen,
             Pagina::Artista => Icono::Explorar,
             Pagina::Playlist => Icono::Biblioteca,
+            Pagina::Animo => Icono::Explorar,
         }
     }
 }
@@ -200,6 +206,14 @@ pub struct Yourust {
     pub playlist: EstadoPlaylist,
     /// Dónde se estaba antes de abrir la playlist (para "← Volver")
     pagina_antes_de_la_playlist: Pagina,
+    /// La página Explorar (ver app/explorar.rs)
+    pub explorar: EstadoExplorar,
+    /// Si en Explorar se ven todos los estrenos o solo los destacados
+    pub todos_los_estrenos: bool,
+    /// La página de un ánimo o género
+    pub animo: EstadoAnimo,
+    /// Dónde se estaba antes de abrir el ánimo (para "← Volver")
+    pagina_antes_del_animo: Pagina,
     /// La ventanita abierta encima de todo, si hay una (agregar, nueva, renombrar…)
     pub dialogo: Option<Dialogo>,
     /// La caja del nombre en las ventanitas de playlist nueva y renombrar
@@ -280,6 +294,10 @@ impl Yourust {
             pagina_antes_de_la_playlist: Pagina::Inicio,
             dialogo: None,
             caja_nombre,
+            explorar: EstadoExplorar::Nada,
+            todos_los_estrenos: false,
+            animo: EstadoAnimo::Nada,
+            pagina_antes_del_animo: Pagina::Explorar,
             letras: HashMap::new(),
             scroll_letra: ScrollHandle::new(),
             linea_centrada: None,
@@ -372,6 +390,9 @@ impl Yourust {
         self.pagina = pagina;
         if pagina == Pagina::Buscar {
             self.enfocar_busqueda(window, cx);
+        }
+        if pagina == Pagina::Explorar {
+            self.pedir_explorar_si_falta(cx);
         }
         cx.notify();
     }
@@ -887,14 +908,13 @@ impl Yourust {
 
     /// Carga una playlist con la sesión (puede ser privada), la deja en la cola y suena
     fn abrir_playlist(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(actual) = sesion::actual() else {
-            return;
-        };
+        // Sin sesión también: las playlists públicas se piden como visitante
+        let actual = sesion::actual();
         self.aviso = Some("Cargando la playlist…".into());
         self.pagina = Pagina::Inicio;
         let id = id.to_owned();
         let tarea = cx.background_spawn(async move {
-            biblioteca::playlist(&actual, &id).map_err(|error| format!("{error:#}"))
+            biblioteca::playlist(actual.as_ref(), &id).map_err(|error| format!("{error:#}"))
         });
         cx.spawn(async move |vista, cx| {
             let resultado = tarea.await;
@@ -934,9 +954,8 @@ impl Yourust {
     /// Trae el resto de la playlist que está en la cola (las páginas después de la
     /// primera) y lo agrega al final, si para entonces la cola sigue siendo esa
     fn completar_playlist(&mut self, ficha: String, cx: &mut Context<Self>) {
-        let Some(actual) = sesion::actual() else {
-            return;
-        };
+        // Sin sesión también: las playlists públicas se piden como visitante
+        let actual = sesion::actual();
         // Para reconocer la cola cuando lleguen: su título y su primera canción
         let titulo = self
             .cola
@@ -949,7 +968,9 @@ impl Yourust {
             .cloned();
 
         let tarea =
-            cx.background_spawn(async move { biblioteca::resto_de_playlist(&actual, &ficha) });
+            cx.background_spawn(
+                async move { biblioteca::resto_de_playlist(actual.as_ref(), &ficha) },
+            );
         cx.spawn(async move |vista, cx| {
             let resto = tarea.await;
             let _ = vista.update(cx, |app, cx| {
@@ -1394,6 +1415,43 @@ impl Yourust {
                     .as_ref()?;
                 Some(portadas::de_url(&tarjeta.clave(), url))
             }));
+        }
+
+        // Explorar: los estrenos, las listas, los artistas y las canciones
+        if let EstadoExplorar::Listo(listo) = &self.explorar {
+            let tarjetas = listo
+                .todos_los_estrenos
+                .iter()
+                .chain(&listo.listas)
+                .chain(&listo.artistas);
+            pedidos.extend(tarjetas.filter_map(|tarjeta| {
+                let url = tarjeta
+                    .portada
+                    .as_ref()?;
+                Some(portadas::de_url(&tarjeta.clave(), url))
+            }));
+            pedidos.extend(
+                listo
+                    .canciones
+                    .iter()
+                    .filter_map(portadas::de_cancion),
+            );
+        }
+
+        // La página de un ánimo: sus playlists
+        if let EstadoAnimo::Listo(pagina) = &self.animo {
+            pedidos.extend(
+                pagina
+                    .estantes
+                    .iter()
+                    .flat_map(|estante| &estante.tarjetas)
+                    .filter_map(|tarjeta| {
+                        let url = tarjeta
+                            .portada
+                            .as_ref()?;
+                        Some(portadas::de_url(&tarjeta.clave(), url))
+                    }),
+            );
         }
 
         // La playlist abierta: su portada (por su ID) y sus canciones

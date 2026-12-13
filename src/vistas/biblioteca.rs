@@ -290,7 +290,7 @@ pub(crate) fn seccion_de_tarjetas(
 }
 
 /// Una tarjeta: portada, título y subtítulo. Un clic la hace sonar.
-fn dibujar_tarjeta(
+pub(crate) fn dibujar_tarjeta(
     app: &Yourust,
     id: ElementId,
     tarjeta: &Tarjeta,
