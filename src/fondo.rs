@@ -23,9 +23,6 @@ use gpui::{
 
 use crate::tema::{self, FondoAhoraSuena};
 
-/// Cuánto tapa el velo encima de la portada (en el modo "portada")
-const VELO: f32 = 0.72;
-
 /// El ángulo del degradado quieto
 const ANGULO_QUIETO: f32 = 135.0;
 
@@ -219,6 +216,36 @@ pub fn aclarar(color: Rgba) -> Rgba {
 /// El fondo de "Ahora suena" como lo pide el tema. `portada`: la de la canción que
 /// suena, si ya llegó (sin ella, el modo "portada" usa el degradado quieto).
 pub fn dibujar_segun_tema(paleta: &Paleta, segundos: f32, portada: Option<Arc<Image>>) -> Div {
+    dibujar_fondo(
+        tema::fondo_ahora_suena(),
+        tema::luz_ahora_suena(),
+        paleta,
+        segundos,
+        portada,
+    )
+}
+
+/// El fondo de las demás páginas (detrás de toda la app), si el tema pide uno que no
+/// sea liso: la portada, animada o quieta, como en "Ahora suena"
+pub fn dibujar_paginas(paleta: &Paleta, segundos: f32, portada: Option<Arc<Image>>) -> Div {
+    dibujar_fondo(
+        tema::fondo_paginas(),
+        tema::luz_paginas(),
+        paleta,
+        segundos,
+        portada,
+    )
+}
+
+/// Un fondo: `modo` dice cuál y `luz` cuánto se ve la portada (0: nada, 1: entera; lo
+/// que falta lo tapa un velo del color de fondo del tema)
+fn dibujar_fondo(
+    modo: FondoAhoraSuena,
+    luz: f32,
+    paleta: &Paleta,
+    segundos: f32,
+    portada: Option<Arc<Image>>,
+) -> Div {
     let paleta = if tema::es_claro() {
         Paleta {
             colores: paleta
@@ -229,7 +256,7 @@ pub fn dibujar_segun_tema(paleta: &Paleta, segundos: f32, portada: Option<Arc<Im
         *paleta
     };
     let quieto = ANGULO_QUIETO / GRADOS_POR_SEGUNDO;
-    match (tema::fondo_ahora_suena(), portada) {
+    match (modo, portada) {
         (FondoAhoraSuena::Animado, _) => dibujar(&paleta, segundos),
         (FondoAhoraSuena::Degradado, _) | (FondoAhoraSuena::Portada, None) => {
             dibujar(&paleta, quieto)
@@ -248,7 +275,7 @@ pub fn dibujar_segun_tema(paleta: &Paleta, segundos: f32, portada: Option<Arc<Im
                     .absolute()
                     .size_full()
                     .bg(Rgba {
-                        a: VELO,
+                        a: (1.0 - luz).clamp(0.0, 1.0),
                         ..tema::fondo()
                     }),
             ),

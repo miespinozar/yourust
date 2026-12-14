@@ -26,7 +26,7 @@ use crate::cancion::Cancion;
 use crate::cola::{Cola, Repetir};
 use crate::enlace::{self, Enlace};
 use crate::entrar;
-use crate::fondo::Paleta;
+use crate::fondo::{self, Paleta};
 use crate::iconos::Icono;
 use crate::innertube::{self, Album, Resultados};
 use crate::letras::{self, Letra};
@@ -1997,6 +1997,22 @@ impl Render for Yourust {
         // El zoom: los textos y espacios de GPUI van en rems
         window.set_rem_size(tema::rem());
 
+        // El fondo de toda la app, si el tema pide la portada detrás de las páginas
+        let fondo_de_paginas = (tema::fondo_paginas() != tema::FondoAhoraSuena::Liso).then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(fondo::dibujar_paginas(
+                    &self.paleta_actual(),
+                    self.segundos(),
+                    self.cola
+                        .actual()
+                        .and_then(|cancion| self.portada_de(cancion)),
+                ))
+        });
+
         let app = div()
             // Ventana completa, en columna: barra de título, cuerpo y reproductor
             .size_full()
@@ -2006,6 +2022,11 @@ impl Render for Yourust {
             .bg(tema::fondo())
             .text_color(tema::texto())
             .font_family(tema::fuente())
+            .when(tema::negrita(), |app| {
+                app.font_weight(gpui::FontWeight::SEMIBOLD)
+            })
+            // Atrás de todo, el fondo de las páginas (si el tema pide uno)
+            .children(fondo_de_paginas)
             // Barra de título propia
             .child(barra_titulo::dibujar(window.is_maximized()))
             // Cuerpo: barra lateral + contenido

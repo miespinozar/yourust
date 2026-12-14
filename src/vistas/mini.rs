@@ -128,7 +128,7 @@ impl Render for MiniReproductor {
                     .on_mouse_down(MouseButton::Right, |evento, window, _| {
                         window.show_window_menu(evento.position)
                     })
-                    .child(portada::dibujar(imagen, PORTADA))
+                    .child(portada::dibujar(imagen, PORTADA, tema::radio_tarjeta()))
                     .child(
                         div()
                             .flex_1()

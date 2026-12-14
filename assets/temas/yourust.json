@@ -1,0 +1,56 @@
+{
+  "clave": "yourust",
+  "nombre": "yourust",
+  "autores": [],
+  "descripcion": "El de la casa: la portada animada detrás de todo y la letra a la izquierda.",
+  "claro": false,
+  "fondo": "#0c0a0e",
+  "texto": "#ffffff",
+  "texto_suave": "#b2acba",
+  "acento": "portada",
+  "color_menu": null,
+  "fondo_ahora_suena": "animado",
+  "luz_ahora_suena": 0.85,
+  "fondo_paginas": "animado",
+  "luz_paginas": 0.85,
+  "barra_lateral": 0.28,
+  "barra_reproductor": {
+    "alfa": 0.55,
+    "color": null,
+    "flotante": false,
+    "alto": 86,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "acento",
+  "radios": {
+    "tarjeta": 8,
+    "miniatura": 5,
+    "panel": 14,
+    "busqueda": 21,
+    "boton": null,
+    "portada": 12
+  },
+  "portada_disco": false,
+  "negrita": false,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 30.0,
+    "peso": "bold",
+    "apagado": 0.3,
+    "pasadas": [],
+    "siguientes": [],
+    "brillo": false,
+    "escala_activa": 1.0,
+    "escala_resto": 1.0
+  },
+  "ahora_suena": {
+    "titulo": 28,
+    "artista": 17,
+    "centrado": false
+  }
+}

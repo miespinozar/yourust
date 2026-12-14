@@ -33,19 +33,39 @@ pub enum Deslizador {
 }
 
 pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+    // Cómo es la barra lo dice el tema: pegada abajo o flotando, con su alto y su color.
+    // Nunca más baja que 68 px: aquí lleva dos filas (los botones y el progreso).
+    let barra = tema::barra_reproductor();
     div()
         // Tamaño y orden: tres columnas
-        .h(tema::z(80.0))
-        .w_full()
+        .h(tema::z(
+            barra
+                .alto
+                .max(68.0),
+        ))
+        .flex_none()
         .flex()
         .flex_row()
         .items_center()
         .justify_between()
         .px_4()
         // Colores
-        .bg(tema::fondo_barras())
-        .border_t_1()
-        .border_color(tema::borde())
+        .bg(tema::fondo_barra_reproductor())
+        .when(!barra.flotante, |barra| {
+            barra
+                .border_t_1()
+                .border_color(tema::borde())
+        })
+        // Flotando: separada de los bordes, redondeada y con sombra
+        .when(barra.flotante, |flotante| {
+            flotante
+                .mx(tema::z(barra.margen[0]))
+                .mb(tema::z(barra.margen[1]))
+                .rounded(tema::z(barra.radio))
+                .border_1()
+                .border_color(tema::borde())
+                .shadow_lg()
+        })
         .child(cancion_actual(app, cx))
         .child(controles(app, cx))
         .child(volumen(app, cx))
@@ -124,7 +144,11 @@ fn cancion_actual(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .hover(|estilo| estilo.bg(tema::superficie()))
         .on_click(cx.listener(|app, _, _, cx| app.alternar_ahora_suena(cx)))
         // Portada
-        .child(portada::dibujar(portada_actual, 48.0))
+        .child(portada::dibujar(
+            portada_actual,
+            48.0,
+            tema::radio_miniatura(),
+        ))
         // Textos
         .child(
             div()
@@ -542,7 +566,7 @@ fn barra(lleno: f32) -> impl IntoElement {
                 .h_full()
                 .w(relative(lleno))
                 .rounded_full()
-                .bg(tema::acento()),
+                .bg(tema::color_progreso()),
         )
         // Bolita roja (el acento): centrada en la punta de la parte llena
         .child(
@@ -553,7 +577,7 @@ fn barra(lleno: f32) -> impl IntoElement {
                 .ml(tema::z(-BOLITA / 2.0))
                 .size(tema::z(BOLITA))
                 .rounded_full()
-                .bg(tema::acento())
+                .bg(tema::color_progreso())
                 .shadow_sm(),
         )
 }

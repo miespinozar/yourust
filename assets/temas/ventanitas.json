@@ -1,0 +1,56 @@
+{
+  "clave": "ventanitas",
+  "nombre": "Ventanitas",
+  "autores": [],
+  "descripcion": "Grises planos y esquinas chicas, como las ventanitas de cierto sistema; el acento es el de tu escritorio.",
+  "claro": false,
+  "fondo": "#202020",
+  "texto": "#ffffff",
+  "texto_suave": "#c5c5c5",
+  "acento": "sistema",
+  "color_menu": "#2c2c2c",
+  "fondo_ahora_suena": "animado",
+  "luz_ahora_suena": 0.6,
+  "fondo_paginas": "liso",
+  "luz_paginas": 0.35,
+  "barra_lateral": 0.0,
+  "barra_reproductor": {
+    "alfa": 0.0,
+    "color": null,
+    "flotante": false,
+    "alto": 72.0,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "acento",
+  "radios": {
+    "tarjeta": 8,
+    "miniatura": 4,
+    "panel": 8,
+    "busqueda": 16,
+    "boton": 4,
+    "portada": 8
+  },
+  "portada_disco": false,
+  "negrita": false,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 30.0,
+    "peso": "semibold",
+    "apagado": 0.35,
+    "pasadas": [],
+    "siguientes": [],
+    "brillo": false,
+    "escala_activa": 1.0,
+    "escala_resto": 1.0
+  },
+  "ahora_suena": {
+    "titulo": 28,
+    "artista": 14,
+    "centrado": false
+  }
+}

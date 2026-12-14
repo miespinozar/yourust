@@ -1,17 +1,32 @@
-// Los temas: todos los colores de la app salen de aquí, y también un poco de su forma.
+// Los temas: todos los colores de la app salen de aquí, y también buena parte de su forma.
 //
-// Cada tema define lo esencial (ver `Base`): su fondo, su texto, su acento, si es claro u
-// oscuro, y su estilo: cómo es el fondo de "Ahora suena", qué tan redondas son las
-// portadas y tarjetas, y el tamaño y la alineación de la letra. El resto de los colores
-// (superficies, bordes, el texto suave, el texto sobre el acento…) sale de mezclar esos
-// tres, así cualquier tema queda parejo y uno nuevo se arma en una línea.
+// Cada tema es un archivo en `assets/temas/<clave>.json` (metido en el ejecutable). La
+// mayoría son los temas de la comunidad de Better Lyrics, cada uno con el crédito de sus
+// autores; "yourust" es el de la casa y "Teto" el de Mati. Un tema dice:
+// - sus colores: fondo, texto, texto suave, acento (fijo, el de la portada o el del
+//   escritorio) y, si quiere, el de los menús. Lo que no dice (superficies, bordes, el
+//   texto sobre el acento…) sale de mezclar esos.
+// - el fondo de "Ahora suena" y el de las demás páginas (la portada animada, la portada
+//   quieta detrás de un velo, un degradado o liso) y cuánta luz dejan pasar
+// - las barras: qué tan tapada va la lateral, y la del reproductor (pegada abajo o
+//   flotando, con su alto, radio, margen y color)
+// - los radios de tarjetas, miniaturas, paneles, la búsqueda, los botones y la portada
+//   (o la portada como un disco), el color de la barra de progreso, y la fuente
+// - la letra: su fuente, tamaño y peso, cuánto se ve cada línea según lo lejos que está
+//   de la que suena (las cantadas y las que vienen), si la que suena brilla, y el tamaño
+//   de la que suena y de las demás
+// - el título y el artista de "Ahora suena"
 //
-// Encima del tema se puede poner:
-// - un acento propio (cualquier color), o el de la portada que suena (temas "Camaleón")
-// - una fuente propia (cualquiera de las instaladas) y otro efecto para la letra
-// - el zoom de toda la app (ver `z`)
-// - un tema propio desde un archivo (`~/.config/yourust/tema.json`), que pueden escribir
-//   herramientas como pywal o wallust con los colores del fondo de pantalla
+// Lo que un tema no dice queda como en el de fábrica (ver `Tema::de_fabrica`).
+//
+// Encima del tema se puede poner un acento propio, una fuente propia, otro efecto para
+// la letra y el zoom de toda la app. Y un tema propio desde un archivo
+// (`~/.config/yourust/tema.json`), con el mismo formato, que pueden escribir herramientas
+// como pywal o wallust con los colores del fondo de pantalla.
+//
+// Lo que estos temas hacen con desenfoque (vidrio esmerilado, la portada borroneada, la
+// letra borroneada por distancia), con sombra o brillo en el texto, o girando (el disco),
+// GPUI no lo permite: se hace lo más parecido con opacidad, degradados y sombras de caja.
 //
 // Los botones de la ventana (azul, amarillo y rojo, los de Nimbo) no cambian con el tema.
 
@@ -20,33 +35,37 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::{OnceLock, RwLock};
 
-use gpui::{Pixels, Rgba, px, rgb};
+use gpui::{FontWeight, Pixels, Rgba, px, rgb};
 use serde_json::Value;
 
 // ---- Cómo es un tema -------------------------------------------------------------
 
-/// El fondo de "Ahora suena" (y del mini reproductor)
+/// Un fondo (el de "Ahora suena" o el de las páginas)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FondoAhoraSuena {
     /// Los colores de la portada en un degradado que gira despacio
     Animado,
     /// Los colores de la portada en un degradado quieto
     Degradado,
-    /// La portada misma, grande y oscurecida (o aclarada) detrás de todo
+    /// La portada misma, grande, detrás de un velo
     Portada,
     /// El fondo del tema, sin más
     Liso,
 }
 
-/// El tamaño de la letra en "Ahora suena"
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TamanoLetra {
-    Normal,
-    Grande,
-    Enorme,
+impl FondoAhoraSuena {
+    fn desde_clave(clave: &str) -> Option<Self> {
+        match clave {
+            "animado" => Some(Self::Animado),
+            "degradado" => Some(Self::Degradado),
+            "portada" => Some(Self::Portada),
+            "liso" => Some(Self::Liso),
+            _ => None,
+        }
+    }
 }
 
-/// Cómo se ve la letra de "Ahora suena"
+/// Un efecto para la letra elegido encima del tema
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EfectoLetra {
     /// La que suena en el acento y las demás apagadas, todas del mismo tamaño
@@ -100,6 +119,80 @@ pub struct Colores {
     pub borde: u32,
     pub acento: u32,
     pub sobre_acento: u32,
+    /// Las ventanitas y los menús
+    pub menu: u32,
+}
+
+/// De dónde sale el acento
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Acento {
+    Fijo(u32),
+    /// De la portada que suena
+    Portada,
+    /// El del escritorio (KDE), o el de la portada si no se sabe
+    Sistema,
+}
+
+/// La barra del reproductor
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BarraReproductor {
+    /// Qué tan tapada va (0: se ve lo de atrás, 1: tapada)
+    pub alfa: f32,
+    /// Su color, si no es el de las barras
+    pub color: Option<u32>,
+    /// Flotando sobre la página (con margen y redondeada) en vez de pegada abajo
+    pub flotante: bool,
+    pub alto: f32,
+    pub radio: f32,
+    /// A los lados y abajo
+    pub margen: [f32; 2],
+}
+
+/// El color de la barra de progreso
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progreso {
+    Acento,
+    Blanco,
+    Color(u32),
+}
+
+/// Lo redondeado de cada cosa, en píxeles
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Radios {
+    pub tarjeta: f32,
+    pub miniatura: f32,
+    pub panel: f32,
+    pub busqueda: f32,
+    /// `None`: píldora (del todo redondos)
+    pub boton: Option<f32>,
+    pub portada: f32,
+}
+
+/// La letra de "Ahora suena"
+#[derive(Clone, Debug, PartialEq)]
+pub struct Letra {
+    pub fuente: String,
+    pub tamano: f32,
+    pub peso: FontWeight,
+    /// Cuánto se ven las palabras que todavía no se cantan
+    pub apagado: f32,
+    /// Para las ya cantadas y para las que vienen: `(opacidad, desenfoque)` según lo
+    /// lejos que están de la que suena (la última sigue para las demás). Vacío: enteras.
+    pub pasadas: Vec<(f32, f32)>,
+    pub siguientes: Vec<(f32, f32)>,
+    /// Un halo del acento detrás de la que suena
+    pub brillo: bool,
+    /// El tamaño de la que suena y de las demás, como multiplicadores
+    pub escala_activa: f32,
+    pub escala_resto: f32,
+}
+
+/// El título y el artista de "Ahora suena"
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AhoraSuena {
+    pub titulo: f32,
+    pub artista: f32,
+    pub centrado: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,220 +200,432 @@ pub struct Tema {
     /// Cómo se guarda en los ajustes
     pub clave: String,
     pub nombre: String,
+    /// Quiénes lo hicieron (los temas de la comunidad)
+    pub autores: Vec<String>,
+    pub descripcion: String,
     pub claro: bool,
     pub colores: Colores,
-    /// El acento sale de la portada que suena (si hay una)
-    pub acento_de_portada: bool,
+    pub acento: Acento,
     pub fondo_ahora_suena: FondoAhoraSuena,
-    /// Cuánto se redondean portadas y tarjetas, en píxeles (0: cuadradas)
-    pub redondeo: f32,
-    pub letra: TamanoLetra,
-    pub letra_al_centro: bool,
-    pub efecto_letra: EfectoLetra,
-    /// Su fuente, si trae una (si no está instalada, queda la de siempre)
-    pub fuente: Option<String>,
+    /// Cuánto se ve la portada detrás de "Ahora suena" (0: nada, 1: entera)
+    pub luz_ahora_suena: f32,
+    pub fondo_paginas: FondoAhoraSuena,
+    pub luz_paginas: f32,
+    /// Qué tan tapada va la barra lateral (0: transparente, 1: tapada)
+    pub barra_lateral: f32,
+    pub barra_reproductor: BarraReproductor,
+    pub progreso: Progreso,
+    pub radios: Radios,
+    /// La portada de "Ahora suena" como un disco (redonda)
+    pub portada_disco: bool,
+    /// Toda la interfaz en negrita
+    pub negrita: bool,
+    pub fuente: String,
+    pub letra: Letra,
+    pub ahora_suena: AhoraSuena,
 }
 
-/// Lo que define un tema de los que vienen con la app
-struct Base {
-    clave: &'static str,
-    nombre: &'static str,
-    claro: bool,
-    fondo: u32,
-    texto: u32,
-    acento: u32,
-    acento_de_portada: bool,
-    fondo_ahora_suena: FondoAhoraSuena,
-    redondeo: f32,
-    letra: TamanoLetra,
-    letra_al_centro: bool,
-    efecto_letra: EfectoLetra,
-    fuente: Option<&'static str>,
-}
-
-impl Base {
-    /// Un tema oscuro con el estilo de siempre: se cambia lo que haga falta
-    const fn oscuro(
-        clave: &'static str,
-        nombre: &'static str,
-        fondo: u32,
-        texto: u32,
-        acento: u32,
-    ) -> Self {
-        Self {
-            clave,
-            nombre,
-            claro: false,
-            fondo,
-            texto,
-            acento,
-            acento_de_portada: false,
-            fondo_ahora_suena: FondoAhoraSuena::Animado,
-            redondeo: 8.0,
-            letra: TamanoLetra::Normal,
-            letra_al_centro: false,
-            efecto_letra: EfectoLetra::Simple,
-            fuente: None,
-        }
-    }
-
-    const fn claro(
-        clave: &'static str,
-        nombre: &'static str,
-        fondo: u32,
-        texto: u32,
-        acento: u32,
-    ) -> Self {
-        Self {
-            claro: true,
-            ..Self::oscuro(clave, nombre, fondo, texto, acento)
-        }
-    }
-
-    const fn fondo(self, fondo_ahora_suena: FondoAhoraSuena) -> Self {
-        Self {
-            fondo_ahora_suena,
-            ..self
-        }
-    }
-
-    const fn redondeo(self, redondeo: f32) -> Self {
-        Self { redondeo, ..self }
-    }
-
-    const fn letra(self, letra: TamanoLetra, al_centro: bool) -> Self {
-        Self {
-            letra,
-            letra_al_centro: al_centro,
-            ..self
-        }
-    }
-
-    const fn efecto(self, efecto_letra: EfectoLetra) -> Self {
-        Self {
-            efecto_letra,
-            ..self
-        }
-    }
-
-    const fn fuente(self, fuente: &'static str) -> Self {
-        Self {
-            fuente: Some(fuente),
-            ..self
-        }
-    }
-
-    const fn acento_de_portada(self) -> Self {
-        Self {
-            acento_de_portada: true,
-            ..self
-        }
-    }
-
-    fn tema(&self) -> Tema {
+impl Tema {
+    /// El tema de fábrica: oscuro y sencillo. Lo que un tema no dice queda así.
+    fn de_fabrica() -> Self {
         Tema {
-            clave: self
-                .clave
-                .to_owned(),
-            nombre: self
-                .nombre
-                .to_owned(),
-            claro: self.claro,
-            colores: derivar(self.fondo, self.texto, self.acento),
-            acento_de_portada: self.acento_de_portada,
-            fondo_ahora_suena: self.fondo_ahora_suena,
-            redondeo: self.redondeo,
-            letra: self.letra,
-            letra_al_centro: self.letra_al_centro,
-            efecto_letra: self.efecto_letra,
-            fuente: self
-                .fuente
-                .map(str::to_owned),
+            clave: String::new(),
+            nombre: String::new(),
+            autores: Vec::new(),
+            descripcion: String::new(),
+            claro: false,
+            colores: derivar(0x030303, 0xffffff, 0xff4e45),
+            acento: Acento::Fijo(0xff4e45),
+            fondo_ahora_suena: FondoAhoraSuena::Portada,
+            luz_ahora_suena: 0.25,
+            fondo_paginas: FondoAhoraSuena::Liso,
+            luz_paginas: 0.25,
+            barra_lateral: 0.0,
+            barra_reproductor: BarraReproductor {
+                alfa: 1.0,
+                color: None,
+                flotante: false,
+                alto: 72.0,
+                radio: 0.0,
+                margen: [
+                    0.0, 0.0,
+                ],
+            },
+            progreso: Progreso::Acento,
+            radios: Radios {
+                tarjeta: 3.0,
+                miniatura: 2.0,
+                panel: 8.0,
+                busqueda: 8.0,
+                boton: None,
+                portada: 3.0,
+            },
+            portada_disco: false,
+            negrita: false,
+            fuente: "Inter".into(),
+            letra: Letra {
+                fuente: "Inter".into(),
+                tamano: 30.0,
+                peso: FontWeight::BOLD,
+                apagado: 0.3,
+                pasadas: Vec::new(),
+                siguientes: Vec::new(),
+                brillo: false,
+                escala_activa: 1.0,
+                escala_resto: 1.0,
+            },
+            ahora_suena: AhoraSuena {
+                titulo: 28.0,
+                artista: 17.0,
+                centrado: false,
+            },
         }
+    }
+
+    /// Lee un tema de su JSON. Hacen falta `fondo`, `texto` y `acento`; lo demás que no
+    /// venga queda de fábrica. `None` si no se entiende.
+    pub fn leer(valor: &Value) -> Option<Self> {
+        let fabrica = Self::de_fabrica();
+        let color = |valor: &Value| {
+            valor
+                .as_str()
+                .and_then(leer_hex)
+        };
+        let numero = |valor: &Value, si_no: f32| {
+            valor
+                .as_f64()
+                .map_or(si_no, |numero| numero as f32)
+        };
+        let texto = |valor: &Value, si_no: &str| {
+            valor
+                .as_str()
+                .unwrap_or(si_no)
+                .to_owned()
+        };
+
+        let fondo = color(&valor["fondo"])?;
+        let letras = color(&valor["texto"])?;
+        let acento = match valor["acento"].as_str()? {
+            "portada" => Acento::Portada,
+            "sistema" => Acento::Sistema,
+            hex => Acento::Fijo(leer_hex(hex)?),
+        };
+        let acento_fijo = match acento {
+            Acento::Fijo(color) => color,
+            _ => 0xff4e45,
+        };
+        let mut colores = derivar(fondo, letras, acento_fijo);
+        if let Some(suave) = color(&valor["texto_suave"]) {
+            colores.texto_suave = suave;
+        }
+        if let Some(menu) = color(&valor["color_menu"]) {
+            colores.menu = menu;
+        }
+        // Los colores sueltos que un tema propio quiera cambiar
+        for (campo, destino) in [
+            ("fondo_barras", &mut colores.fondo_barras),
+            ("superficie", &mut colores.superficie),
+            ("superficie_hover", &mut colores.superficie_hover),
+            ("borde", &mut colores.borde),
+            ("sobre_acento", &mut colores.sobre_acento),
+        ] {
+            if let Some(color) = color(&valor[campo]) {
+                *destino = color;
+            }
+        }
+
+        let fondo_de = |campo: &str, si_no| {
+            valor[campo]
+                .as_str()
+                .and_then(FondoAhoraSuena::desde_clave)
+                .unwrap_or(si_no)
+        };
+        let escalera = |valor: &Value| -> Vec<(f32, f32)> {
+            valor
+                .as_array()
+                .map(|pasos| {
+                    pasos
+                        .iter()
+                        .filter_map(|paso| {
+                            Some((paso[0].as_f64()? as f32, paso[1].as_f64()? as f32))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let barra = &valor["barra_reproductor"];
+        let radios = &valor["radios"];
+        let letra = &valor["letra"];
+        let ahora = &valor["ahora_suena"];
+        let fuente = texto(&valor["fuente"], &fabrica.fuente);
+        let margen = |lado: usize| {
+            numero(
+                &barra["margen"][lado],
+                fabrica
+                    .barra_reproductor
+                    .margen[lado],
+            )
+        };
+
+        Some(Tema {
+            clave: texto(&valor["clave"], PROPIO),
+            nombre: texto(&valor["nombre"], "Tema propio"),
+            autores: valor["autores"]
+                .as_array()
+                .map(|autores| {
+                    autores
+                        .iter()
+                        .filter_map(|autor| {
+                            autor
+                                .as_str()
+                                .map(str::to_owned)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            descripcion: texto(&valor["descripcion"], ""),
+            claro: valor["claro"]
+                .as_bool()
+                .unwrap_or(luminancia(fondo) > 0.5),
+            colores,
+            acento,
+            fondo_ahora_suena: fondo_de("fondo_ahora_suena", fabrica.fondo_ahora_suena),
+            luz_ahora_suena: numero(&valor["luz_ahora_suena"], fabrica.luz_ahora_suena)
+                .clamp(0.0, 1.0),
+            fondo_paginas: fondo_de("fondo_paginas", fabrica.fondo_paginas),
+            luz_paginas: numero(&valor["luz_paginas"], fabrica.luz_paginas).clamp(0.0, 1.0),
+            barra_lateral: numero(&valor["barra_lateral"], fabrica.barra_lateral).clamp(0.0, 1.0),
+            barra_reproductor: BarraReproductor {
+                alfa: numero(
+                    &barra["alfa"],
+                    fabrica
+                        .barra_reproductor
+                        .alfa,
+                )
+                .clamp(0.0, 1.0),
+                color: color(&barra["color"]),
+                flotante: barra["flotante"]
+                    .as_bool()
+                    .unwrap_or(false),
+                alto: numero(
+                    &barra["alto"],
+                    fabrica
+                        .barra_reproductor
+                        .alto,
+                )
+                .clamp(48.0, 120.0),
+                radio: numero(
+                    &barra["radio"],
+                    fabrica
+                        .barra_reproductor
+                        .radio,
+                )
+                .max(0.0),
+                margen: [
+                    margen(0),
+                    margen(1),
+                ],
+            },
+            progreso: match valor["progreso"].as_str() {
+                Some("blanco") => Progreso::Blanco,
+                Some(hex) if hex.starts_with('#') => {
+                    leer_hex(hex).map_or(Progreso::Acento, Progreso::Color)
+                }
+                _ => Progreso::Acento,
+            },
+            radios: Radios {
+                tarjeta: numero(
+                    &radios["tarjeta"],
+                    fabrica
+                        .radios
+                        .tarjeta,
+                ),
+                miniatura: numero(
+                    &radios["miniatura"],
+                    fabrica
+                        .radios
+                        .miniatura,
+                ),
+                panel: numero(
+                    &radios["panel"],
+                    fabrica
+                        .radios
+                        .panel,
+                ),
+                busqueda: numero(
+                    &radios["busqueda"],
+                    fabrica
+                        .radios
+                        .busqueda,
+                ),
+                boton: radios["boton"]
+                    .as_f64()
+                    .map(|radio| radio as f32),
+                portada: numero(
+                    &radios["portada"],
+                    fabrica
+                        .radios
+                        .portada,
+                ),
+            },
+            portada_disco: valor["portada_disco"]
+                .as_bool()
+                .unwrap_or(false),
+            negrita: valor["negrita"]
+                .as_bool()
+                .unwrap_or(false),
+            letra: Letra {
+                fuente: texto(&letra["fuente"], &fuente),
+                tamano: numero(
+                    &letra["tamano"],
+                    fabrica
+                        .letra
+                        .tamano,
+                )
+                .clamp(14.0, 72.0),
+                peso: match letra["peso"].as_str() {
+                    Some("normal") => FontWeight::NORMAL,
+                    Some("medium") => FontWeight::MEDIUM,
+                    Some("semibold") => FontWeight::SEMIBOLD,
+                    Some("extrabold") => FontWeight::EXTRA_BOLD,
+                    Some("black") => FontWeight::BLACK,
+                    _ => FontWeight::BOLD,
+                },
+                apagado: numero(
+                    &letra["apagado"],
+                    fabrica
+                        .letra
+                        .apagado,
+                )
+                .clamp(0.0, 1.0),
+                pasadas: escalera(&letra["pasadas"]),
+                siguientes: escalera(&letra["siguientes"]),
+                brillo: letra["brillo"]
+                    .as_bool()
+                    .unwrap_or(false),
+                escala_activa: numero(&letra["escala_activa"], 1.0).clamp(0.5, 2.0),
+                escala_resto: numero(&letra["escala_resto"], 1.0).clamp(0.5, 2.0),
+            },
+            ahora_suena: AhoraSuena {
+                titulo: numero(
+                    &ahora["titulo"],
+                    fabrica
+                        .ahora_suena
+                        .titulo,
+                ),
+                artista: numero(
+                    &ahora["artista"],
+                    fabrica
+                        .ahora_suena
+                        .artista,
+                ),
+                centrado: ahora["centrado"]
+                    .as_bool()
+                    .unwrap_or(false),
+            },
+            fuente,
+        })
+    }
+
+    /// Cuánto se ve una línea de la letra y de qué tamaño, según lo lejos que está de la
+    /// que suena (`distancia` negativa: ya cantada; positiva: viene). El desenfoque que
+    /// piden algunos temas GPUI no lo tiene: se apaga un poco más en su lugar.
+    pub fn linea(&self, distancia: isize) -> (f32, f32) {
+        if distancia == 0 {
+            return (
+                1.0,
+                self.letra
+                    .escala_activa,
+            );
+        }
+        let (escalera, apagado) = if distancia < 0 {
+            // Las cantadas ya tienen sus palabras encendidas
+            (
+                &self
+                    .letra
+                    .pasadas,
+                1.0,
+            )
+        } else {
+            (
+                &self
+                    .letra
+                    .siguientes,
+                self.letra
+                    .apagado,
+            )
+        };
+        let lejos = distancia.unsigned_abs() - 1;
+        let (opacidad, desenfoque) = escalera
+            .get(lejos)
+            .or(escalera.last())
+            .copied()
+            .unwrap_or((1.0, 0.0));
+        let por_el_desenfoque = 1.0 / (1.0 + desenfoque.max(0.0) * 0.12);
+        (
+            (opacidad * apagado * por_el_desenfoque).clamp(0.0, 1.0),
+            self.letra
+                .escala_resto,
+        )
     }
 }
 
-use EfectoLetra::{Brillo, Profundidad};
-use FondoAhoraSuena::{Animado, Degradado, Liso, Portada};
-use TamanoLetra::{Enorme, Grande};
-
-/// Los temas que vienen con la app (el primero es el de siempre)
-const BASES: [Base; 30] = [
-    // ---- Oscuros ----
-    Base::oscuro("oscuro", "Oscuro", 0x030303, 0xffffff, 0xff4e45),
-    Base::oscuro("medianoche", "Medianoche", 0x000000, 0xffffff, 0xff4e45).fondo(Liso),
-    Base::oscuro("teto", "Teto", 0x0e060a, 0xf6e9ee, 0xe0223f),
-    Base::oscuro("camaleon", "Camaleón", 0x080808, 0xffffff, 0xff4e45)
-        .acento_de_portada()
-        .efecto(Profundidad),
-    Base::oscuro("escenario", "Escenario", 0x000000, 0xffffff, 0xfacc15)
-        .fondo(Portada)
-        .letra(Enorme, true)
-        .efecto(Brillo),
-    Base::oscuro("grafito", "Grafito", 0x18181b, 0xe4e4e7, 0xa1a1aa)
-        .fondo(Liso)
-        .redondeo(4.0),
-    Base::oscuro("oceano", "Océano", 0x06141f, 0xe0f2fe, 0x38bdf8)
-        .fondo(Degradado)
-        .efecto(Profundidad),
-    Base::oscuro("bosque", "Bosque", 0x07140d, 0xe3f5e9, 0x4ade80).fondo(Degradado),
-    Base::oscuro("atardecer", "Atardecer", 0x1a0b0b, 0xffe8d6, 0xfb923c),
-    Base::oscuro("lavanda", "Lavanda", 0x120e1f, 0xede9fe, 0xa78bfa)
-        .fondo(Degradado)
-        .redondeo(16.0)
-        .efecto(Profundidad),
-    Base::oscuro("neon", "Neón", 0x05030a, 0xf5f3ff, 0xff2bd6)
-        .redondeo(0.0)
-        .letra(Grande, false)
-        .efecto(Brillo),
-    Base::oscuro("cobre", "Cobre", 0x140d08, 0xf5e6d8, 0xd97706),
-    Base::oscuro("menta", "Menta", 0x061413, 0xe6fffa, 0x2dd4bf).redondeo(12.0),
-    Base::oscuro("sakura", "Sakura", 0x1a0d12, 0xffe4ec, 0xf472b6)
-        .redondeo(16.0)
-        .letra(Grande, true)
-        .efecto(Profundidad)
-        .fuente("Comfortaa"),
-    Base::oscuro("vino", "Vino", 0x15060a, 0xf3e4e8, 0xbe123c).fondo(Portada),
-    Base::oscuro("cafe", "Café", 0x16110d, 0xefe6dc, 0xc08552)
-        .fondo(Portada)
-        .redondeo(4.0),
-    Base::oscuro("escarcha", "Escarcha", 0x2e3440, 0xeceff4, 0x88c0d0)
-        .fondo(Liso)
-        .redondeo(6.0),
-    Base::oscuro("vampiro", "Vampiro", 0x282a36, 0xf8f8f2, 0xbd93f9).fondo(Degradado),
-    Base::oscuro("retro", "Retro", 0x282828, 0xebdbb2, 0xfabd2f)
-        .fondo(Liso)
-        .redondeo(0.0)
-        .fuente("Hack"),
-    Base::oscuro("tinta", "Tinta", 0x0b1020, 0xdbe4ff, 0x6366f1),
-    Base::oscuro("ambar", "Ámbar", 0x0c0a05, 0xfff7e0, 0xf59e0b)
-        .fondo(Portada)
-        .letra(Grande, true)
-        .efecto(Brillo),
-    Base::oscuro("hielo", "Hielo", 0x0a1016, 0xe8f4ff, 0x7dd3fc).redondeo(14.0),
-    Base::oscuro("rubi", "Rubí", 0x120508, 0xffe9ec, 0xef4444),
-    Base::oscuro("minimal", "Minimal", 0x0a0a0a, 0xfafafa, 0xfafafa)
-        .fondo(Liso)
-        .redondeo(0.0),
-    Base::oscuro("aurora", "Aurora", 0x050b14, 0xe6fbff, 0x34d399)
-        .acento_de_portada()
-        .letra(Grande, true)
-        .efecto(Brillo),
-    // ---- Claros ----
-    Base::claro("claro", "Claro", 0xffffff, 0x0f0f0f, 0xe3241b),
-    Base::claro("papel", "Papel", 0xf6f1e7, 0x2b2520, 0xb45309)
-        .fondo(Liso)
-        .redondeo(4.0)
-        .fuente("Noto Serif"),
-    Base::claro("nube", "Nube", 0xf1f5f9, 0x0f172a, 0x2563eb).fondo(Degradado),
-    Base::claro("pastel", "Pastel", 0xfdf2f8, 0x3b0a2a, 0xdb2777)
-        .redondeo(16.0)
-        .fuente("Comfortaa"),
-    Base::claro("hoja", "Hoja", 0xf0fdf4, 0x052e16, 0x16a34a).fondo(Degradado),
+/// Los temas que vienen con la app (el primero es el de siempre), cada uno su archivo
+const ARCHIVOS: [&str; 31] = [
+    include_str!("../assets/temas/yourust.json"),
+    include_str!("../assets/temas/teto.json"),
+    include_str!("../assets/temas/ajustes-parejos.json"),
+    include_str!("../assets/temas/brasa.json"),
+    include_str!("../assets/temas/claridad.json"),
+    include_str!("../assets/temas/clasico.json"),
+    include_str!("../assets/temas/disco-girando.json"),
+    include_str!("../assets/temas/expresivo.json"),
+    include_str!("../assets/temas/foco.json"),
+    include_str!("../assets/temas/fondo-vivo.json"),
+    include_str!("../assets/temas/karaoke-de-opacidad.json"),
+    include_str!("../assets/temas/la-manzana.json"),
+    include_str!("../assets/temas/la-manzana-refinada.json"),
+    include_str!("../assets/temas/letra-que-brilla.json"),
+    include_str!("../assets/temas/letras-plus.json"),
+    include_str!("../assets/temas/lucido.json"),
+    include_str!("../assets/temas/manzana-rayada.json"),
+    include_str!("../assets/temas/materialito.json"),
+    include_str!("../assets/temas/mejor-tubo.json"),
+    include_str!("../assets/temas/minimal.json"),
+    include_str!("../assets/temas/minimalismo.json"),
+    include_str!("../assets/temas/oscurito.json"),
+    include_str!("../assets/temas/picante.json"),
+    include_str!("../assets/temas/recubierto.json"),
+    include_str!("../assets/temas/reproductor-moderno.json"),
+    include_str!("../assets/temas/sostenido.json"),
+    include_str!("../assets/temas/tubo-tv.json"),
+    include_str!("../assets/temas/ventanitas.json"),
+    include_str!("../assets/temas/verde-rayado.json"),
+    include_str!("../assets/temas/vidrio.json"),
+    include_str!("../assets/temas/voces-de-colores.json"),
 ];
 
+/// Los temas de la app, leídos una vez
+fn de_la_app() -> &'static [Tema] {
+    static TEMAS: OnceLock<Vec<Tema>> = OnceLock::new();
+    TEMAS.get_or_init(|| {
+        ARCHIVOS
+            .iter()
+            .filter_map(|archivo| {
+                let leido = serde_json::from_str(archivo)
+                    .ok()
+                    .and_then(|valor| Tema::leer(&valor));
+                if leido.is_none() {
+                    log::warn!("un tema de la app no se entiende");
+                }
+                leido
+            })
+            .collect()
+    })
+}
+
 /// El tema que se usa si el guardado ya no existe
-pub const POR_DEFECTO: &str = "oscuro";
+pub const POR_DEFECTO: &str = "yourust";
 
 /// La clave del tema propio (el del archivo)
 pub const PROPIO: &str = "propio";
@@ -358,6 +663,7 @@ fn derivar(fondo: u32, texto: u32, acento: u32) -> Colores {
         borde: mezclar(fondo, texto, 0.13),
         acento,
         sobre_acento: sobre(acento),
+        menu: mezclar(fondo, texto, 0.08),
     }
 }
 
@@ -374,7 +680,7 @@ fn sobre(color: u32) -> u32 {
 
 fn actual() -> &'static RwLock<Tema> {
     static ACTUAL: OnceLock<RwLock<Tema>> = OnceLock::new();
-    ACTUAL.get_or_init(|| RwLock::new(BASES[0].tema()))
+    ACTUAL.get_or_init(|| RwLock::new(de_fabrica()))
 }
 
 /// Un acento elegido a mano (0xRRGGBB más 1 << 24 para "hay"; 0: ninguno)
@@ -397,12 +703,17 @@ fn guardar(donde: &AtomicU32, color: Option<u32>) {
     );
 }
 
+/// El tema de siempre (el primero de la app)
+fn de_fabrica() -> Tema {
+    de_la_app()
+        .first()
+        .cloned()
+        .unwrap_or_else(Tema::de_fabrica)
+}
+
 /// Todos los temas para elegir: los de la app y, si hay archivo, el propio al final
 pub fn temas() -> Vec<Tema> {
-    let mut todos: Vec<Tema> = BASES
-        .iter()
-        .map(Base::tema)
-        .collect();
+    let mut todos: Vec<Tema> = de_la_app().to_vec();
     if let Some(propio) = tema_propio() {
         todos.push(propio);
     }
@@ -414,7 +725,7 @@ pub fn tema() -> Tema {
     actual()
         .read()
         .map(|tema| tema.clone())
-        .unwrap_or_else(|_| BASES[0].tema())
+        .unwrap_or_else(|_| de_fabrica())
 }
 
 /// Pone el tema con esta clave (o el de siempre, si ya no existe)
@@ -422,7 +733,7 @@ pub fn poner_tema(clave: &str) {
     let elegido = temas()
         .into_iter()
         .find(|tema| tema.clave == clave)
-        .unwrap_or_else(|| BASES[0].tema());
+        .unwrap_or_else(de_fabrica);
     if let Ok(mut actual) = actual().write() {
         *actual = elegido;
     }
@@ -446,31 +757,69 @@ pub fn poner_color_de_portada(color: Option<Rgba>) {
     guardar(&COLOR_DE_PORTADA, color);
 }
 
-/// Los colores del tema actual, con el acento que corresponda
+/// Los colores del tema actual, con el acento que corresponda: el propio si se eligió
+/// uno; si no, el del tema (fijo, el de la portada o el del escritorio)
 fn colores() -> Colores {
-    let (mut colores, claro, de_portada) = actual()
+    let (mut colores, claro, acento_del_tema) = actual()
         .read()
-        .map(|tema| (tema.colores, tema.claro, tema.acento_de_portada))
+        .map(|tema| (tema.colores, tema.claro, tema.acento))
         .unwrap_or_else(|_| {
-            (
-                BASES[0]
-                    .tema()
-                    .colores,
-                false,
-                false,
-            )
+            let tema = de_fabrica();
+            (tema.colores, tema.claro, tema.acento)
         });
-    let acento = acento_propio().or_else(|| {
-        de_portada
-            .then(|| leer(&COLOR_DE_PORTADA))
-            .flatten()
-            .map(|color| acento_desde(color, claro))
+    let de_la_portada = || leer(&COLOR_DE_PORTADA).map(|color| acento_desde(color, claro));
+    let acento = acento_propio().or_else(|| match acento_del_tema {
+        Acento::Fijo(_) => None,
+        Acento::Portada => de_la_portada(),
+        Acento::Sistema => acento_del_sistema().or_else(de_la_portada),
     });
     if let Some(acento) = acento {
         colores.acento = acento;
         colores.sobre_acento = sobre(acento);
     }
     colores
+}
+
+/// El acento del escritorio: el que KDE guarda en `~/.config/kdeglobals`
+/// (`AccentColor=r,g,b`). Se lee una vez.
+fn acento_del_sistema() -> Option<u32> {
+    static DEL_SISTEMA: OnceLock<Option<u32>> = OnceLock::new();
+    *DEL_SISTEMA.get_or_init(|| {
+        let carpeta = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|casa| PathBuf::from(casa).join(".config")))?;
+        let texto = std::fs::read_to_string(carpeta.join("kdeglobals")).ok()?;
+        leer_acento_de_kde(&texto)
+    })
+}
+
+/// `AccentColor=61,174,233` (de la sección [General]) a 0x3daee9
+fn leer_acento_de_kde(texto: &str) -> Option<u32> {
+    let valor = texto
+        .lines()
+        .find_map(|linea| {
+            linea
+                .trim()
+                .strip_prefix("AccentColor=")
+        })?;
+    let canales: Vec<u32> = valor
+        .split(',')
+        .map(|canal| {
+            canal
+                .trim()
+                .parse()
+                .ok()
+        })
+        .collect::<Option<_>>()?;
+    match canales[..] {
+        [
+            r,
+            g,
+            b,
+            ..,
+        ] => Some((r.min(255) << 16) | (g.min(255) << 8) | b.min(255)),
+        _ => None,
+    }
 }
 
 /// Un acento que se lea a partir de un color cualquiera (el de una portada, que puede
@@ -548,68 +897,15 @@ pub fn tema_propio() -> Option<Tema> {
     leer_tema_propio(&serde_json::from_str(&texto).ok()?)
 }
 
-/// Lee un tema propio: hacen falta `fondo`, `texto` y `acento` ("#rrggbb"); lo demás
-/// es optativo (`nombre`, `claro`, `fondo_ahora_suena`, `redondeo`, `letra`,
-/// `letra_al_centro`, y cualquier color suelto para cambiarlo: `superficie`, `borde`…)
+/// Lee un tema propio: el mismo formato de los temas de la app (ver `Tema::leer`), con
+/// `fondo`, `texto` y `acento` obligatorios. Siempre queda con la clave del propio.
 pub fn leer_tema_propio(valor: &Value) -> Option<Tema> {
-    let color = |campo: &str| {
-        valor[campo]
-            .as_str()
-            .and_then(leer_hex)
-    };
-    let (fondo, texto, acento) = (color("fondo")?, color("texto")?, color("acento")?);
-    let mut colores = derivar(fondo, texto, acento);
-    for (campo, destino) in [
-        ("fondo_barras", &mut colores.fondo_barras),
-        ("superficie", &mut colores.superficie),
-        ("superficie_hover", &mut colores.superficie_hover),
-        ("texto_suave", &mut colores.texto_suave),
-        ("borde", &mut colores.borde),
-        ("sobre_acento", &mut colores.sobre_acento),
-    ] {
-        if let Some(color) = color(campo) {
-            *destino = color;
-        }
+    let mut tema = Tema::leer(valor)?;
+    tema.clave = PROPIO.to_owned();
+    if valor["nombre"].is_null() {
+        tema.nombre = "Tema propio".to_owned();
     }
-    let claro = valor["claro"]
-        .as_bool()
-        .unwrap_or(luminancia(fondo) > 0.5);
-    Some(Tema {
-        clave: PROPIO.to_owned(),
-        nombre: valor["nombre"]
-            .as_str()
-            .unwrap_or("Tema propio")
-            .to_owned(),
-        claro,
-        colores,
-        acento_de_portada: valor["acento_de_portada"]
-            .as_bool()
-            .unwrap_or(false),
-        fondo_ahora_suena: match valor["fondo_ahora_suena"].as_str() {
-            Some("degradado") => Degradado,
-            Some("portada") => Portada,
-            Some("liso") => Liso,
-            _ => Animado,
-        },
-        redondeo: valor["redondeo"]
-            .as_f64()
-            .map_or(8.0, |redondeo| redondeo.clamp(0.0, 24.0) as f32),
-        letra: match valor["letra"].as_str() {
-            Some("grande") => Grande,
-            Some("enorme") => Enorme,
-            _ => TamanoLetra::Normal,
-        },
-        letra_al_centro: valor["letra_al_centro"]
-            .as_bool()
-            .unwrap_or(false),
-        efecto_letra: valor["efecto_letra"]
-            .as_str()
-            .and_then(EfectoLetra::desde_clave)
-            .unwrap_or(EfectoLetra::Simple),
-        fuente: valor["fuente"]
-            .as_str()
-            .map(str::to_owned),
-    })
+    Some(tema)
 }
 
 /// "#ff4e45" (o "ff4e45") a 0xff4e45
@@ -715,18 +1011,39 @@ pub fn fuente() -> String {
     let del_tema = actual()
         .read()
         .ok()
-        .and_then(|tema| {
+        .map(|tema| {
             tema.fuente
                 .clone()
         });
-    [
+    primera_instalada([
         fuente_elegida(),
         del_tema,
-    ]
-    .into_iter()
-    .flatten()
-    .find(|nombre| esta_instalada(nombre))
-    .unwrap_or_else(|| FUENTE.to_owned())
+    ])
+}
+
+/// La fuente de la letra de "Ahora suena": la elegida, o la de la letra del tema
+pub fn fuente_letra() -> String {
+    let del_tema = actual()
+        .read()
+        .ok()
+        .map(|tema| {
+            tema.letra
+                .fuente
+                .clone()
+        });
+    primera_instalada([
+        fuente_elegida(),
+        del_tema,
+    ])
+}
+
+/// La primera de estas fuentes que esté instalada, o la de siempre
+fn primera_instalada(fuentes: [Option<String>; 2]) -> String {
+    fuentes
+        .into_iter()
+        .flatten()
+        .find(|nombre| esta_instalada(nombre))
+        .unwrap_or_else(|| FUENTE.to_owned())
 }
 
 // ---- Efecto de la letra (encima del tema) ----------------------------------------------
@@ -756,13 +1073,10 @@ pub fn efecto_elegido() -> Option<EfectoLetra> {
         })
 }
 
-/// El efecto de la letra: el elegido, o el del tema
-pub fn efecto_letra() -> EfectoLetra {
-    efecto_elegido().unwrap_or_else(|| {
-        actual()
-            .read()
-            .map_or(EfectoLetra::Simple, |tema| tema.efecto_letra)
-    })
+/// El efecto de la letra elegido encima del tema, si hay uno (si no, la letra sigue la
+/// escalera del tema: ver `linea`)
+pub fn efecto_letra() -> Option<EfectoLetra> {
+    efecto_elegido()
 }
 
 // ---- Zoom ------------------------------------------------------------------------
@@ -858,29 +1172,156 @@ pub fn es_claro() -> bool {
         .is_ok_and(|tema| tema.claro)
 }
 
+/// Lee algo del tema actual (o del de siempre, si no se puede)
+fn del_tema<T>(leer: impl Fn(&Tema) -> T) -> T {
+    match actual().read() {
+        Ok(tema) => leer(&tema),
+        Err(_) => leer(&de_fabrica()),
+    }
+}
+
 pub fn fondo_ahora_suena() -> FondoAhoraSuena {
-    actual()
-        .read()
-        .map_or(Animado, |tema| tema.fondo_ahora_suena)
+    del_tema(|tema| tema.fondo_ahora_suena)
 }
 
-/// Cuánto se redondean portadas y tarjetas
-pub fn redondeo() -> f32 {
-    actual()
-        .read()
-        .map_or(8.0, |tema| tema.redondeo)
+/// Cuánto se ve la portada detrás de "Ahora suena" (0: nada, 1: entera)
+pub fn luz_ahora_suena() -> f32 {
+    del_tema(|tema| tema.luz_ahora_suena)
 }
 
-pub fn tamano_letra() -> TamanoLetra {
-    actual()
-        .read()
-        .map_or(TamanoLetra::Normal, |tema| tema.letra)
+/// El fondo de las demás páginas (`Liso`: el color del tema)
+pub fn fondo_paginas() -> FondoAhoraSuena {
+    del_tema(|tema| tema.fondo_paginas)
 }
 
-pub fn letra_al_centro() -> bool {
-    actual()
-        .read()
-        .is_ok_and(|tema| tema.letra_al_centro)
+pub fn luz_paginas() -> f32 {
+    del_tema(|tema| tema.luz_paginas)
+}
+
+/// Las ventanitas y los menús
+pub fn color_menu() -> Rgba {
+    rgb(colores().menu)
+}
+
+/// La barra lateral: el color de las barras, tan tapado como diga el tema
+pub fn fondo_barra_lateral() -> Rgba {
+    Rgba {
+        a: del_tema(|tema| tema.barra_lateral),
+        ..fondo_barras()
+    }
+}
+
+pub fn barra_reproductor() -> BarraReproductor {
+    del_tema(|tema| tema.barra_reproductor)
+}
+
+/// El fondo de la barra del reproductor, con su color y tan tapado como diga el tema
+pub fn fondo_barra_reproductor() -> Rgba {
+    let barra = barra_reproductor();
+    let color = barra
+        .color
+        .map_or_else(fondo_barras, rgb);
+    Rgba {
+        a: barra.alfa,
+        ..color
+    }
+}
+
+/// El color de lo avanzado en la barra de progreso (y la del volumen)
+pub fn color_progreso() -> Rgba {
+    match del_tema(|tema| tema.progreso) {
+        Progreso::Acento => acento(),
+        Progreso::Blanco => texto(),
+        Progreso::Color(color) => rgb(color),
+    }
+}
+
+/// Lo redondeado de cada cosa, con el zoom puesto
+pub fn radio_tarjeta() -> Pixels {
+    z(del_tema(|tema| {
+        tema.radios
+            .tarjeta
+    }))
+}
+
+pub fn radio_miniatura() -> Pixels {
+    z(del_tema(|tema| {
+        tema.radios
+            .miniatura
+    }))
+}
+
+pub fn radio_panel() -> Pixels {
+    z(del_tema(|tema| {
+        tema.radios
+            .panel
+    }))
+}
+
+pub fn radio_busqueda() -> Pixels {
+    z(del_tema(|tema| {
+        tema.radios
+            .busqueda
+    }))
+}
+
+/// Los botones y las opciones (sin radio en el tema: píldora)
+pub fn radio_boton() -> Pixels {
+    z(del_tema(|tema| {
+        tema.radios
+            .boton
+    })
+    .unwrap_or(999.0))
+}
+
+/// La portada grande de "Ahora suena" (como disco: redonda)
+pub fn radio_portada(tamano: f32) -> Pixels {
+    if del_tema(|tema| tema.portada_disco) {
+        return z(tamano / 2.0);
+    }
+    z(del_tema(|tema| {
+        tema.radios
+            .portada
+    })
+    .min(tamano / 2.0))
+}
+
+/// Toda la interfaz en negrita
+pub fn negrita() -> bool {
+    del_tema(|tema| tema.negrita)
+}
+
+/// El tamaño de la letra de "Ahora suena" (sin el zoom) y su peso
+pub fn letra_tamano() -> f32 {
+    del_tema(|tema| {
+        tema.letra
+            .tamano
+    })
+}
+
+pub fn letra_peso() -> gpui::FontWeight {
+    del_tema(|tema| {
+        tema.letra
+            .peso
+    })
+}
+
+/// Si la línea que suena lleva un halo del acento
+pub fn letra_brillo() -> bool {
+    del_tema(|tema| {
+        tema.letra
+            .brillo
+    })
+}
+
+/// Cuánto se ve una línea y de qué tamaño (ver `Tema::linea`)
+pub fn linea(distancia: isize) -> (f32, f32) {
+    del_tema(|tema| tema.linea(distancia))
+}
+
+/// El título y el artista de "Ahora suena"
+pub fn ahora_suena() -> AhoraSuena {
+    del_tema(|tema| tema.ahora_suena)
 }
 
 // ---- Botones de la ventana (los mismos colores de Nimbo) ---------------------
@@ -910,34 +1351,76 @@ mod pruebas {
     use serde_json::json;
 
     #[test]
-    fn las_claves_no_se_repiten_y_el_primero_es_el_de_siempre() {
-        let mut claves: Vec<&str> = BASES
+    fn todos_los_temas_de_la_app_se_leen_y_el_primero_es_el_de_siempre() {
+        let temas = de_la_app();
+        assert_eq!(temas.len(), ARCHIVOS.len());
+        assert_eq!(temas[0].clave, POR_DEFECTO);
+        let mut claves: Vec<&str> = temas
             .iter()
-            .map(|base| base.clave)
+            .map(|tema| {
+                tema.clave
+                    .as_str()
+            })
             .collect();
-        assert_eq!(claves[0], POR_DEFECTO);
         claves.sort();
         claves.dedup();
-        assert_eq!(claves.len(), BASES.len());
+        assert_eq!(claves.len(), temas.len());
         assert!(!claves.contains(&PROPIO));
     }
 
     #[test]
     fn en_cada_tema_el_texto_se_lee() {
-        for base in &BASES {
-            let colores = base
-                .tema()
-                .colores;
+        for tema in de_la_app() {
+            let colores = tema.colores;
             let contraste = (luminancia(colores.texto) - luminancia(colores.fondo)).abs();
-            assert!(contraste > 0.6, "{}: {contraste}", base.nombre);
-            // Y los claros son claros, y los oscuros oscuros
-            assert_eq!(
-                luminancia(colores.fondo) > 0.5,
-                base.claro,
+            assert!(contraste > 0.6, "{}: {contraste}", tema.nombre);
+            assert!(
+                !tema
+                    .nombre
+                    .is_empty()
+                    && !tema
+                        .descripcion
+                        .is_empty(),
                 "{}",
-                base.nombre
+                tema.clave
             );
         }
+    }
+
+    #[test]
+    fn los_temas_traen_lo_suyo() {
+        let busca = |clave: &str| {
+            de_la_app()
+                .iter()
+                .find(|tema| tema.clave == clave)
+                .unwrap()
+        };
+        // Una barra flotante en píldora, la letra a 42 px y sus autores
+        let rayada = busca("manzana-rayada");
+        assert!(
+            rayada
+                .barra_reproductor
+                .flotante
+        );
+        assert_eq!(
+            rayada
+                .barra_reproductor
+                .radio,
+            50.0
+        );
+        assert_eq!(
+            rayada
+                .letra
+                .tamano,
+            42.0
+        );
+        assert_eq!(rayada.autores, ["a-dogann"]);
+        assert_eq!(rayada.acento, Acento::Fijo(0xfa243c));
+        // El acento del escritorio y el de la portada
+        assert_eq!(busca("ventanitas").acento, Acento::Sistema);
+        assert_eq!(busca("yourust").acento, Acento::Portada);
+        // La portada como disco
+        assert!(busca("disco-girando").portada_disco);
     }
 
     #[test]
@@ -996,6 +1479,7 @@ mod pruebas {
         }))
         .unwrap();
         assert_eq!(justo.clave, PROPIO);
+        assert_eq!(justo.nombre, "Tema propio");
         assert!(!justo.claro);
         assert_eq!(
             justo
@@ -1003,29 +1487,137 @@ mod pruebas {
                 .acento,
             0x00ff88
         );
-        assert_eq!(justo.fondo_ahora_suena, Animado);
+        // Lo que no dice queda de fábrica
+        assert_eq!(
+            justo
+                .letra
+                .tamano,
+            30.0
+        );
+        assert!(
+            !justo
+                .barra_reproductor
+                .flotante
+        );
 
         let con_extras = leer_tema_propio(&json!({
-            "nombre": "Wal", "fondo": "#fafafa", "texto": "#111111", "acento": "#ff0000",
-            "superficie": "#eeeeee", "fondo_ahora_suena": "portada", "letra": "enorme",
-            "letra_al_centro": true, "redondeo": 99
+            "nombre": "Wal", "fondo": "#fafafa", "texto": "#111111", "acento": "portada",
+            "superficie": "#eeeeee", "fondo_ahora_suena": "animado", "fondo_paginas": "degradado",
+            "barra_reproductor": { "flotante": true, "radio": 30, "alto": 500 },
+            "radios": { "boton": 4 },
+            "letra": { "tamano": 99, "peso": "semibold", "siguientes": [[0.5, 2], [0.25, 4]] }
         }))
         .unwrap();
         assert_eq!(con_extras.nombre, "Wal");
         assert!(con_extras.claro);
+        assert_eq!(con_extras.acento, Acento::Portada);
         assert_eq!(
             con_extras
                 .colores
                 .superficie,
             0xeeeeee
         );
-        assert_eq!(con_extras.fondo_ahora_suena, Portada);
-        assert_eq!(con_extras.letra, Enorme);
-        assert!(con_extras.letra_al_centro);
-        assert_eq!(con_extras.redondeo, 24.0);
+        assert_eq!(con_extras.fondo_ahora_suena, FondoAhoraSuena::Animado);
+        assert_eq!(con_extras.fondo_paginas, FondoAhoraSuena::Degradado);
+        assert!(
+            con_extras
+                .barra_reproductor
+                .flotante
+        );
+        assert_eq!(
+            con_extras
+                .barra_reproductor
+                .alto,
+            120.0
+        );
+        assert_eq!(
+            con_extras
+                .radios
+                .boton,
+            Some(4.0)
+        );
+        assert_eq!(
+            con_extras
+                .letra
+                .tamano,
+            72.0
+        );
+        assert_eq!(
+            con_extras
+                .letra
+                .peso,
+            FontWeight::SEMIBOLD
+        );
+        assert_eq!(
+            con_extras
+                .letra
+                .siguientes,
+            [
+                (0.5, 2.0),
+                (0.25, 4.0)
+            ]
+        );
 
         // Sin acento no es un tema
         assert!(leer_tema_propio(&json!({ "fondo": "#000000", "texto": "#ffffff" })).is_none());
+    }
+
+    #[test]
+    fn cada_linea_se_ve_segun_su_escalera() {
+        let tema = leer_tema_propio(&json!({
+            "fondo": "#000000", "texto": "#ffffff", "acento": "#ff0000",
+            "letra": {
+                "apagado": 0.5,
+                "pasadas": [[0.0, 0.0]],
+                "siguientes": [[1.0, 0.0], [0.5, 0.0]],
+                "escala_activa": 1.2, "escala_resto": 0.9
+            }
+        }))
+        .unwrap();
+        // La que suena, entera y más grande
+        assert_eq!(tema.linea(0), (1.0, 1.2));
+        // Las cantadas desaparecen
+        assert_eq!(
+            tema.linea(-1)
+                .0,
+            0.0
+        );
+        assert_eq!(
+            tema.linea(-5)
+                .0,
+            0.0
+        );
+        // Las que vienen: su escalera por el apagado, y la última sigue
+        assert_eq!(tema.linea(1), (0.5, 0.9));
+        assert_eq!(
+            tema.linea(2)
+                .0,
+            0.25
+        );
+        assert_eq!(
+            tema.linea(9)
+                .0,
+            0.25
+        );
+        // Con desenfoque se apaga un poco más (no hay desenfoque de verdad)
+        let borroso = leer_tema_propio(&json!({
+            "fondo": "#000000", "texto": "#ffffff", "acento": "#ff0000",
+            "letra": { "apagado": 1.0, "siguientes": [[1.0, 5.0]] }
+        }))
+        .unwrap();
+        assert!(
+            borroso
+                .linea(1)
+                .0
+                < 1.0
+        );
+    }
+
+    #[test]
+    fn el_acento_de_kde() {
+        let kdeglobals = "[General]\nAccentColor=61,174,233\nColorScheme=Teto\n";
+        assert_eq!(leer_acento_de_kde(kdeglobals), Some(0x3daee9));
+        assert_eq!(leer_acento_de_kde("[General]\nColorScheme=Teto\n"), None);
     }
 
     #[test]

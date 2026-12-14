@@ -86,7 +86,7 @@ fn cabecera(app: &Yourust, titulo: String) -> impl IntoElement {
         .flex_row()
         .items_end()
         .gap_6()
-        .child(portada::dibujar(imagen, PORTADA))
+        .child(portada::dibujar(imagen, PORTADA, tema::radio_tarjeta()))
         .child(
             div()
                 .min_w_0()

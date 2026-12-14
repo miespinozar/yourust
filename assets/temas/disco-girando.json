@@ -1,0 +1,63 @@
+{
+  "clave": "disco-girando",
+  "nombre": "Disco Girando",
+  "autores": [
+    "Xtremerspro"
+  ],
+  "descripcion": "La portada se vuelve un disco grande y oscuro, al lado de la letra suavizada.",
+  "claro": false,
+  "fondo": "#030303",
+  "texto": "#ffffff",
+  "texto_suave": "#aaaaaa",
+  "acento": "portada",
+  "color_menu": null,
+  "fondo_ahora_suena": "portada",
+  "luz_ahora_suena": 0.25,
+  "fondo_paginas": "liso",
+  "luz_paginas": 0.25,
+  "barra_lateral": 0.0,
+  "barra_reproductor": {
+    "alfa": 1.0,
+    "color": null,
+    "flotante": false,
+    "alto": 72.0,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "#c4c4c4",
+  "radios": {
+    "tarjeta": 3.0,
+    "miniatura": 2.0,
+    "panel": 8.0,
+    "busqueda": 8.0,
+    "boton": null,
+    "portada": 3.0
+  },
+  "portada_disco": true,
+  "negrita": false,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 30.0,
+    "peso": "bold",
+    "apagado": 0.2,
+    "pasadas": [
+      [
+        0.5,
+        1.5
+      ]
+    ],
+    "siguientes": [],
+    "brillo": false,
+    "escala_activa": 1.0,
+    "escala_resto": 1.0
+  },
+  "ahora_suena": {
+    "titulo": 28.0,
+    "artista": 17.0,
+    "centrado": false
+  }
+}

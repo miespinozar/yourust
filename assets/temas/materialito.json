@@ -1,0 +1,63 @@
+{
+  "clave": "materialito",
+  "nombre": "Materialito",
+  "autores": [
+    "adidotzip"
+  ],
+  "descripcion": "Una paleta oscura y cálida, búsqueda en píldora, tarjetas redondas y las líneas pasadas suavizadas.",
+  "claro": false,
+  "fondo": "#1a1110",
+  "texto": "#ffffff",
+  "texto_suave": "#d8c2bf",
+  "acento": "#ffb4a9",
+  "color_menu": "#271d1c",
+  "fondo_ahora_suena": "portada",
+  "luz_ahora_suena": 0.25,
+  "fondo_paginas": "liso",
+  "luz_paginas": 0.25,
+  "barra_lateral": 0.0,
+  "barra_reproductor": {
+    "alfa": 0.0,
+    "color": null,
+    "flotante": false,
+    "alto": 72.0,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "acento",
+  "radios": {
+    "tarjeta": 20,
+    "miniatura": 2.0,
+    "panel": 8.0,
+    "busqueda": 28,
+    "boton": null,
+    "portada": 3.0
+  },
+  "portada_disco": false,
+  "negrita": false,
+  "fuente": "Figtree",
+  "letra": {
+    "fuente": "Figtree",
+    "tamano": 30.0,
+    "peso": "bold",
+    "apagado": 0.2,
+    "pasadas": [
+      [
+        0.5,
+        2.5
+      ]
+    ],
+    "siguientes": [],
+    "brillo": false,
+    "escala_activa": 1.0,
+    "escala_resto": 1.0
+  },
+  "ahora_suena": {
+    "titulo": 28.0,
+    "artista": 17.0,
+    "centrado": false
+  }
+}

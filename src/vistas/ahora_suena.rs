@@ -16,7 +16,7 @@ use crate::app::{EstadoLetra, Yourust};
 use crate::fondo;
 use crate::karaoke;
 use crate::letras::{Letra, Linea};
-use crate::tema::{self, EfectoLetra, TamanoLetra};
+use crate::tema::{self, EfectoLetra};
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::{agregar, me_gusta, portada};
 
@@ -87,6 +87,8 @@ fn cancion(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         })
         .unwrap_or_default();
 
+    let estilo = tema::ahora_suena();
+
     div()
         .w(tema::z(PORTADA))
         .flex_none()
@@ -105,7 +107,11 @@ fn cancion(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 .on_click(cx.listener(|app, _, _, cx| app.alternar_ahora_suena(cx)))
                 .child("← Volver"),
         )
-        .child(portada::dibujar(imagen, PORTADA))
+        .child(portada::dibujar(
+            imagen,
+            PORTADA,
+            tema::radio_portada(PORTADA),
+        ))
         // Título y me gusta
         .child(
             div()
@@ -117,19 +123,20 @@ fn cancion(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_2xl()
+                        // El tamaño y la alineación del título los da el tema
+                        .text_size(tema::z(estilo.titulo))
+                        .when(estilo.centrado, |titulo| titulo.text_center())
                         .font_weight(FontWeight::BOLD)
                         .child(titulo),
                 )
                 .children(corazon)
                 .children(agregar_a_playlist),
         )
-        .child(nombre_de_artista(
-            "artista-de-ahora-suena",
-            artista,
-            artista_id,
-            cx,
-        ))
+        .child(
+            nombre_de_artista("artista-de-ahora-suena", artista, artista_id, cx)
+                .text_size(tema::z(estilo.artista))
+                .when(estilo.centrado, |artista| artista.text_center()),
+        )
 }
 
 /// Derecha: la letra, o por qué no hay
@@ -229,11 +236,35 @@ fn lineas(
                             .texto
                             .clone()
                     };
-                    // El efecto del tema: cuánto se ve, de qué tamaño y si lleva halo
-                    let aspecto = aspecto_de_linea(
-                        tema::efecto_letra(),
-                        actual.map(|actual| indice.abs_diff(actual)),
-                    );
+                    // Cuánto se ve, de qué tamaño y si lleva halo: un efecto elegido encima
+                    // del tema, o la escalera del tema según lo lejos que está la línea
+                    let aspecto = match (tema::efecto_letra(), actual) {
+                        (Some(efecto), _) => {
+                            aspecto_de_linea(efecto, actual.map(|actual| indice.abs_diff(actual)))
+                        }
+                        (None, Some(actual)) => {
+                            let distancia = indice as isize - actual as isize;
+                            let (opacidad, escala) = tema::linea(distancia);
+                            Aspecto {
+                                opacidad,
+                                escala,
+                                halo: distancia == 0 && tema::letra_brillo(),
+                            }
+                        }
+                        // Sin tiempos, todas enteras
+                        (None, None) => Aspecto {
+                            opacidad: 1.0,
+                            escala: 1.0,
+                            halo: false,
+                        },
+                    };
+                    // Con la escalera del tema, las demás van en el color del texto (su
+                    // opacidad ya las apaga)
+                    let color = if apagada && tema::efecto_letra().is_none() {
+                        tema::texto()
+                    } else {
+                        color
+                    };
                     // Palabra por palabra: la actual se va pintando a medida que se canta
                     let karaoke = (es_la_actual
                         && !linea
@@ -243,10 +274,10 @@ fn lineas(
 
                     div()
                         .id(("linea", indice))
-                        // El tamaño y la alineación dependen del tema
-                        .text_size(tema::z(tamano_de_letra() * aspecto.escala))
-                        .when(tema::letra_al_centro(), |linea| linea.text_center())
-                        .font_weight(FontWeight::BOLD)
+                        // La fuente, el tamaño y el peso dependen del tema
+                        .font_family(tema::fuente_letra())
+                        .text_size(tema::z(tema::letra_tamano() * aspecto.escala))
+                        .font_weight(tema::letra_peso())
                         .text_color(color)
                         .when(apagada, |linea| linea.opacity(aspecto.opacidad))
                         // El halo detrás de la que suena (efecto Brillo)
@@ -371,15 +402,6 @@ fn aspecto_de_linea(efecto: EfectoLetra, distancia: Option<usize>) -> Aspecto {
             opacidad: 0.45,
             ..normal
         },
-    }
-}
-
-/// El tamaño de la letra, según el tema
-fn tamano_de_letra() -> f32 {
-    match tema::tamano_letra() {
-        TamanoLetra::Normal => 24.0,
-        TamanoLetra::Grande => 30.0,
-        TamanoLetra::Enorme => 38.0,
     }
 }
 

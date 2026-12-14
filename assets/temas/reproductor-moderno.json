@@ -1,0 +1,68 @@
+{
+  "clave": "reproductor-moderno",
+  "nombre": "Reproductor Moderno",
+  "autores": [
+    "snw-mint"
+  ],
+  "descripcion": "Limpio y de cine: portada con esquinas de 24 px y las cantadas apagadas.",
+  "claro": false,
+  "fondo": "#030303",
+  "texto": "#ffffff",
+  "texto_suave": "#aaaaaa",
+  "acento": "portada",
+  "color_menu": null,
+  "fondo_ahora_suena": "portada",
+  "luz_ahora_suena": 0.3,
+  "fondo_paginas": "liso",
+  "luz_paginas": 0.3,
+  "barra_lateral": 0.0,
+  "barra_reproductor": {
+    "alfa": 1.0,
+    "color": null,
+    "flotante": false,
+    "alto": 72.0,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "acento",
+  "radios": {
+    "tarjeta": 24,
+    "miniatura": 24,
+    "panel": 8.0,
+    "busqueda": 8.0,
+    "boton": 6,
+    "portada": 24
+  },
+  "portada_disco": false,
+  "negrita": false,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 30.0,
+    "peso": "bold",
+    "apagado": 0.3,
+    "pasadas": [
+      [
+        0.33,
+        2.5
+      ]
+    ],
+    "siguientes": [
+      [
+        0.66,
+        0
+      ]
+    ],
+    "brillo": false,
+    "escala_activa": 1.0,
+    "escala_resto": 1.0
+  },
+  "ahora_suena": {
+    "titulo": 28.0,
+    "artista": 17.0,
+    "centrado": false
+  }
+}

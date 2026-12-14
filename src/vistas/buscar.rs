@@ -47,7 +47,7 @@ fn caja(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .gap_3()
         .px_4()
         .py_3()
-        .rounded_lg()
+        .rounded(tema::radio_busqueda())
         .bg(tema::superficie())
         .border_1()
         .border_color(tema::borde())
@@ -224,7 +224,11 @@ fn fila_cancion(
         .hover(|estilo| estilo.bg(tema::superficie_hover()))
         .cursor_pointer()
         .on_click(cx.listener(move |app, _, _, cx| app.tocar_resultado(indice, cx)))
-        .child(portada::dibujar(app.portada_de(cancion), PORTADA_FILA))
+        .child(portada::dibujar(
+            app.portada_de(cancion),
+            PORTADA_FILA,
+            tema::radio_miniatura(),
+        ))
         // Título y detalle
         .child(
             div()
@@ -335,7 +339,11 @@ fn tarjeta_artista(
                 .size(tema::z(FOTO_ARTISTA))
                 .rounded_full()
                 .overflow_hidden()
-                .child(portada::dibujar(foto, FOTO_ARTISTA)),
+                .child(portada::dibujar(
+                    foto,
+                    FOTO_ARTISTA,
+                    tema::z(FOTO_ARTISTA / 2.0),
+                )),
         )
         .child(
             div()
@@ -410,7 +418,11 @@ fn tarjeta_album(
         .opacity(0.95)
         .hover(|estilo| estilo.opacity(1.0))
         .on_click(cx.listener(move |app, _, _, cx| app.abrir_album(indice, cx)))
-        .child(portada::dibujar(app.portada_de_album(album), TARJETA))
+        .child(portada::dibujar(
+            app.portada_de_album(album),
+            TARJETA,
+            tema::radio_tarjeta(),
+        ))
         // Título
         .child(
             div()
