@@ -15,8 +15,8 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .flex_col()
         .gap_1()
         .p_3()
-        // Colores
-        .bg(tema::fondo_barras())
+        // Colores (tan tapada como diga el tema: con la portada detrás, se ve a través)
+        .bg(tema::fondo_barra_lateral())
         .border_r_1()
         .border_color(tema::borde())
         // Un botón por página

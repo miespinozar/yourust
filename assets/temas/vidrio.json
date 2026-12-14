@@ -1,0 +1,88 @@
+{
+  "clave": "vidrio",
+  "nombre": "Vidrio",
+  "autores": [
+    "ankit008-mishra"
+  ],
+  "descripcion": "Las cantadas desaparecen y las que vienen se apagan de a poco, con la portada detrás de cada página.",
+  "claro": false,
+  "fondo": "#030303",
+  "texto": "#ffffff",
+  "texto_suave": "#b3b3b3",
+  "acento": "#ffffff",
+  "color_menu": "#0a0a0a",
+  "fondo_ahora_suena": "animado",
+  "luz_ahora_suena": 0.57,
+  "fondo_paginas": "portada",
+  "luz_paginas": 0.7,
+  "barra_lateral": 0.0,
+  "barra_reproductor": {
+    "alfa": 0.2,
+    "color": "#141414",
+    "flotante": false,
+    "alto": 72.0,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "blanco",
+  "radios": {
+    "tarjeta": 20,
+    "miniatura": 1,
+    "panel": 24,
+    "busqueda": 12,
+    "boton": 12,
+    "portada": 16
+  },
+  "portada_disco": false,
+  "negrita": false,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 50,
+    "peso": "bold",
+    "apagado": 0.2,
+    "pasadas": [
+      [
+        0,
+        5
+      ]
+    ],
+    "siguientes": [
+      [
+        1,
+        2
+      ],
+      [
+        1,
+        3.5
+      ],
+      [
+        1,
+        5
+      ],
+      [
+        1,
+        6.5
+      ],
+      [
+        1,
+        8
+      ],
+      [
+        1,
+        9.5
+      ]
+    ],
+    "brillo": false,
+    "escala_activa": 1.0,
+    "escala_resto": 1.0
+  },
+  "ahora_suena": {
+    "titulo": 28.0,
+    "artista": 17.0,
+    "centrado": false
+  }
+}

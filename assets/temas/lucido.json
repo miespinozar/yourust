@@ -1,0 +1,88 @@
+{
+  "clave": "lucido",
+  "nombre": "Lúcido",
+  "autores": [
+    "drago-oo"
+  ],
+  "descripcion": "Vidrio mínimo con letra gruesa que se apaga en cascada, sobre la portada animada en cada página.",
+  "claro": false,
+  "fondo": "#030303",
+  "texto": "#ffffff",
+  "texto_suave": "#aaaaaa",
+  "acento": "#ffffff",
+  "color_menu": "#1e1e1e",
+  "fondo_ahora_suena": "animado",
+  "luz_ahora_suena": 0.68,
+  "fondo_paginas": "animado",
+  "luz_paginas": 0.68,
+  "barra_lateral": 0.0,
+  "barra_reproductor": {
+    "alfa": 0.2,
+    "color": "#141414",
+    "flotante": false,
+    "alto": 72.0,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "blanco",
+  "radios": {
+    "tarjeta": 12,
+    "miniatura": 8,
+    "panel": 24,
+    "busqueda": 12,
+    "boton": 30,
+    "portada": 16
+  },
+  "portada_disco": false,
+  "negrita": true,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 50,
+    "peso": "bold",
+    "apagado": 0.2,
+    "pasadas": [
+      [
+        0,
+        5
+      ]
+    ],
+    "siguientes": [
+      [
+        1,
+        2
+      ],
+      [
+        1,
+        3.5
+      ],
+      [
+        1,
+        5
+      ],
+      [
+        1,
+        6.5
+      ],
+      [
+        1,
+        8
+      ],
+      [
+        1,
+        9.5
+      ]
+    ],
+    "brillo": false,
+    "escala_activa": 1.0,
+    "escala_resto": 0.95
+  },
+  "ahora_suena": {
+    "titulo": 28.0,
+    "artista": 17.0,
+    "centrado": false
+  }
+}

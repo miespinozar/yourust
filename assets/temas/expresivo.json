@@ -1,0 +1,58 @@
+{
+  "clave": "expresivo",
+  "nombre": "Expresivo",
+  "autores": [
+    "decipher3114"
+  ],
+  "descripcion": "Superficies negras con bordes finos en menús, ventanitas y barra.",
+  "claro": false,
+  "fondo": "#030303",
+  "texto": "#ffffff",
+  "texto_suave": "#aaaaaa",
+  "acento": "portada",
+  "color_menu": "#000000",
+  "fondo_ahora_suena": "portada",
+  "luz_ahora_suena": 0.25,
+  "fondo_paginas": "liso",
+  "luz_paginas": 0.25,
+  "barra_lateral": 0.0,
+  "barra_reproductor": {
+    "alfa": 1.0,
+    "color": "#000000",
+    "flotante": false,
+    "alto": 72.0,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "acento",
+  "radios": {
+    "tarjeta": 3.0,
+    "miniatura": 2.0,
+    "panel": 12,
+    "busqueda": 8.0,
+    "boton": null,
+    "portada": 12
+  },
+  "portada_disco": false,
+  "negrita": false,
+  "fuente": "Figtree",
+  "letra": {
+    "fuente": "Figtree",
+    "tamano": 30.0,
+    "peso": "semibold",
+    "apagado": 0.3,
+    "pasadas": [],
+    "siguientes": [],
+    "brillo": false,
+    "escala_activa": 1.0,
+    "escala_resto": 1.0
+  },
+  "ahora_suena": {
+    "titulo": 28.0,
+    "artista": 17.0,
+    "centrado": false
+  }
+}

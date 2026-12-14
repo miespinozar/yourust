@@ -1,0 +1,92 @@
+{
+  "clave": "picante",
+  "nombre": "Picante",
+  "autores": [
+    "olafix52"
+  ],
+  "descripcion": "Letra gruesa que se apaga con la distancia y la portada animada, viva y rápida detrás de cada página.",
+  "claro": false,
+  "fondo": "#030303",
+  "texto": "#ffffff",
+  "texto_suave": "#aaaaaa",
+  "acento": "#ffffff",
+  "color_menu": null,
+  "fondo_ahora_suena": "animado",
+  "luz_ahora_suena": 0.65,
+  "fondo_paginas": "animado",
+  "luz_paginas": 0.65,
+  "barra_lateral": 0.35,
+  "barra_reproductor": {
+    "alfa": 0.35,
+    "color": null,
+    "flotante": false,
+    "alto": 72.0,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "blanco",
+  "radios": {
+    "tarjeta": 10,
+    "miniatura": 10,
+    "panel": 8.0,
+    "busqueda": 8.0,
+    "boton": null,
+    "portada": 3.0
+  },
+  "portada_disco": false,
+  "negrita": false,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 38.0,
+    "peso": "bold",
+    "apagado": 0.5,
+    "pasadas": [
+      [
+        0.96,
+        1.1
+      ],
+      [
+        0.96,
+        2.2
+      ],
+      [
+        0.96,
+        3.3
+      ],
+      [
+        0.96,
+        4.4
+      ]
+    ],
+    "siguientes": [
+      [
+        0.76,
+        1.1
+      ],
+      [
+        0.76,
+        2.2
+      ],
+      [
+        0.76,
+        3.3
+      ],
+      [
+        0.76,
+        4.4
+      ]
+    ],
+    "brillo": true,
+    "escala_activa": 1.0,
+    "escala_resto": 0.98
+  },
+  "ahora_suena": {
+    "titulo": 33,
+    "artista": 23,
+    "centrado": false
+  }
+}

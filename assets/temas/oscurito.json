@@ -1,0 +1,88 @@
+{
+  "clave": "oscurito",
+  "nombre": "Oscurito",
+  "autores": [
+    "ankit008-mishra"
+  ],
+  "descripcion": "Negro de verdad con vidrio, letra que se apaga por pasos y un brillo oscuro de fondo.",
+  "claro": false,
+  "fondo": "#000000",
+  "texto": "#ffffff",
+  "texto_suave": "#aaaaaa",
+  "acento": "#fa586a",
+  "color_menu": "#1e1e1e",
+  "fondo_ahora_suena": "animado",
+  "luz_ahora_suena": 0.57,
+  "fondo_paginas": "liso",
+  "luz_paginas": 0.57,
+  "barra_lateral": 0.0,
+  "barra_reproductor": {
+    "alfa": 0.2,
+    "color": "#141414",
+    "flotante": false,
+    "alto": 64,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "blanco",
+  "radios": {
+    "tarjeta": 12,
+    "miniatura": 10,
+    "panel": 24,
+    "busqueda": 12,
+    "boton": 30,
+    "portada": 12
+  },
+  "portada_disco": false,
+  "negrita": true,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 50,
+    "peso": "bold",
+    "apagado": 0.2,
+    "pasadas": [
+      [
+        0,
+        5
+      ]
+    ],
+    "siguientes": [
+      [
+        1,
+        2
+      ],
+      [
+        1,
+        3.5
+      ],
+      [
+        1,
+        5
+      ],
+      [
+        1,
+        6.5
+      ],
+      [
+        1,
+        8
+      ],
+      [
+        1,
+        9.5
+      ]
+    ],
+    "brillo": false,
+    "escala_activa": 1.0,
+    "escala_resto": 1.0
+  },
+  "ahora_suena": {
+    "titulo": 20,
+    "artista": 20,
+    "centrado": false
+  }
+}

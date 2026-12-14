@@ -1,0 +1,84 @@
+{
+  "clave": "letra-que-brilla",
+  "nombre": "Letra que Brilla",
+  "autores": [
+    "MatiuxXcd"
+  ],
+  "descripcion": "Un escenario oscuro: letra apretada, cuatro pasos de apagado para lo que viene y un brillo detrás de lo cantado.",
+  "claro": false,
+  "fondo": "#09090b",
+  "texto": "#ffffff",
+  "texto_suave": "#a8a8a8",
+  "acento": "#67d9ff",
+  "color_menu": "#18181b",
+  "fondo_ahora_suena": "animado",
+  "luz_ahora_suena": 0.52,
+  "fondo_paginas": "liso",
+  "luz_paginas": 0.52,
+  "barra_lateral": 0.48,
+  "barra_reproductor": {
+    "alfa": 0.78,
+    "color": "#0c0c0e",
+    "flotante": false,
+    "alto": 72.0,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "#67d9ff",
+  "radios": {
+    "tarjeta": 14,
+    "miniatura": 14,
+    "panel": 10,
+    "busqueda": 13,
+    "boton": null,
+    "portada": 18
+  },
+  "portada_disco": false,
+  "negrita": false,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 30.0,
+    "peso": "semibold",
+    "apagado": 0.3,
+    "pasadas": [
+      [
+        0.095,
+        0.85
+      ]
+    ],
+    "siguientes": [
+      [
+        0.56,
+        0.0
+      ],
+      [
+        0.42,
+        0.1
+      ],
+      [
+        0.32,
+        0.24
+      ],
+      [
+        0.24,
+        0.42
+      ],
+      [
+        0.34,
+        0.2
+      ]
+    ],
+    "brillo": false,
+    "escala_activa": 1.012,
+    "escala_resto": 0.972
+  },
+  "ahora_suena": {
+    "titulo": 28.0,
+    "artista": 17.0,
+    "centrado": false
+  }
+}

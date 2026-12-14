@@ -103,7 +103,7 @@ fn cabecera(app: &Yourust, abierta: &PlaylistAbierta, cx: &Context<Yourust>) -> 
         .flex_row()
         .items_end()
         .gap_6()
-        .child(portada::dibujar(imagen, PORTADA))
+        .child(portada::dibujar(imagen, PORTADA, tema::radio_tarjeta()))
         .child(
             div()
                 .flex_1()
@@ -174,7 +174,7 @@ fn boton_reproducir(cx: &Context<Yourust>) -> impl IntoElement {
         .gap_2()
         .px_4()
         .py_2()
-        .rounded_full()
+        .rounded(tema::radio_boton())
         .bg(tema::acento())
         .text_color(tema::sobre_acento())
         .text_sm()
@@ -202,7 +202,7 @@ fn boton_icono(
         .gap_2()
         .px_4()
         .py_2()
-        .rounded_full()
+        .rounded(tema::radio_boton())
         .border_1()
         .border_color(tema::borde())
         .text_sm()
@@ -379,7 +379,11 @@ fn fila(
                         )
                 }),
         )
-        .child(portada::dibujar(app.portada_de(cancion), PORTADA_FILA))
+        .child(portada::dibujar(
+            app.portada_de(cancion),
+            PORTADA_FILA,
+            tema::radio_miniatura(),
+        ))
         // Título y artista
         .child(
             div()

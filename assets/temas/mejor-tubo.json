@@ -1,0 +1,58 @@
+{
+  "clave": "mejor-tubo",
+  "nombre": "Mejor Tubo",
+  "autores": [
+    "WolftheE"
+  ],
+  "descripcion": "Letra espaciosa donde la que suena es grande y las demás se achican, blanco sobre negro y una barra flotante.",
+  "claro": false,
+  "fondo": "#030303",
+  "texto": "#ffffff",
+  "texto_suave": "#bcbcbc",
+  "acento": "#ffffff",
+  "color_menu": "#101010",
+  "fondo_ahora_suena": "animado",
+  "luz_ahora_suena": 1.0,
+  "fondo_paginas": "liso",
+  "luz_paginas": 1.0,
+  "barra_lateral": 1.0,
+  "barra_reproductor": {
+    "alfa": 0.7,
+    "color": "#050505",
+    "flotante": true,
+    "alto": 90,
+    "radio": 6,
+    "margen": [
+      16,
+      8
+    ]
+  },
+  "progreso": "blanco",
+  "radios": {
+    "tarjeta": 6,
+    "miniatura": 6,
+    "panel": 6,
+    "busqueda": 6,
+    "boton": 6,
+    "portada": 6
+  },
+  "portada_disco": false,
+  "negrita": false,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 42.5,
+    "peso": "semibold",
+    "apagado": 0.3,
+    "pasadas": [],
+    "siguientes": [],
+    "brillo": true,
+    "escala_activa": 1.0,
+    "escala_resto": 0.58
+  },
+  "ahora_suena": {
+    "titulo": 28.0,
+    "artista": 17.0,
+    "centrado": false
+  }
+}

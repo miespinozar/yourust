@@ -1,0 +1,80 @@
+{
+  "clave": "manzana-rayada",
+  "nombre": "Manzana Rayada",
+  "autores": [
+    "a-dogann"
+  ],
+  "descripcion": "Mitad manzana, mitad verde rayado: letra a la izquierda, la portada quieta y oscura, y una barra flotante con acento rojo.",
+  "claro": false,
+  "fondo": "#000000",
+  "texto": "#ffffff",
+  "texto_suave": "#8c8c8c",
+  "acento": "#fa243c",
+  "color_menu": "#121212",
+  "fondo_ahora_suena": "portada",
+  "luz_ahora_suena": 0.45,
+  "fondo_paginas": "liso",
+  "luz_paginas": 0.45,
+  "barra_lateral": 0.0,
+  "barra_reproductor": {
+    "alfa": 0.8,
+    "color": "#1e1e1e",
+    "flotante": true,
+    "alto": 58,
+    "radio": 50,
+    "margen": [
+      14,
+      20
+    ]
+  },
+  "progreso": "blanco",
+  "radios": {
+    "tarjeta": 12,
+    "miniatura": 6,
+    "panel": 16,
+    "busqueda": 100,
+    "boton": 20,
+    "portada": 20
+  },
+  "portada_disco": false,
+  "negrita": true,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 42.0,
+    "peso": "bold",
+    "apagado": 0.2,
+    "pasadas": [
+      [
+        0.0,
+        4.0
+      ]
+    ],
+    "siguientes": [
+      [
+        1.0,
+        1.5
+      ],
+      [
+        1.0,
+        3.0
+      ],
+      [
+        1.0,
+        5.0
+      ],
+      [
+        1.0,
+        8.0
+      ]
+    ],
+    "brillo": false,
+    "escala_activa": 1.0,
+    "escala_resto": 1.0
+  },
+  "ahora_suena": {
+    "titulo": 25,
+    "artista": 17.0,
+    "centrado": false
+  }
+}

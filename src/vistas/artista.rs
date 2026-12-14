@@ -241,7 +241,11 @@ fn fila(
                 .text_color(tema::texto_suave())
                 .child((indice + 1).to_string()),
         )
-        .child(portada::dibujar(app.portada_de(cancion), PORTADA_FILA))
+        .child(portada::dibujar(
+            app.portada_de(cancion),
+            PORTADA_FILA,
+            tema::radio_miniatura(),
+        ))
         .child(
             div()
                 .flex_1()

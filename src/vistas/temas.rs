@@ -124,7 +124,6 @@ pub fn dibujar(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
 
 fn seccion_efecto(cx: &Context<Yourust>) -> impl IntoElement {
     let elegido = tema::efecto_elegido();
-    let del_tema = tema::tema().efecto_letra;
     div()
         .flex()
         .flex_col()
@@ -142,7 +141,7 @@ fn seccion_efecto(cx: &Context<Yourust>) -> impl IntoElement {
                 .gap_2()
                 .child(chip(
                     "efecto-del-tema",
-                    format!("El del tema ({})", del_tema.nombre()),
+                    "El del tema".into(),
                     elegido.is_none(),
                     cx,
                     |app, cx| app.poner_efecto_letra(None, cx),
@@ -325,7 +324,7 @@ fn explicacion_del_tema_propio(hay_propio: bool) -> String {
         "Cuando exista, aparece al final de la lista."
     };
     format!(
-        "Tema propio: {archivo} con \"fondo\", \"texto\" y \"acento\" (\"#rrggbb\"), y si quieres \"claro\", \"fondo_ahora_suena\" (animado, degradado, portada o liso), \"redondeo\", \"letra\" (normal, grande o enorme), \"letra_al_centro\", \"efecto_letra\" (simple, profundidad o brillo) y \"fuente\". {estado}"
+        "Tema propio: {archivo}, con el mismo formato de los temas de la app (assets/temas en el repo): \"fondo\", \"texto\" y \"acento\" (\"#rrggbb\", \"portada\" o \"sistema\") y, si quieres, los fondos, las barras, los radios, la letra y la fuente. {estado}"
     )
 }
 
@@ -341,8 +340,21 @@ fn vista_previa(
         .clave
         .clone();
     let redondeo = opcion
-        .redondeo
+        .radios
+        .tarjeta
         .min(12.0);
+    // "por a-dogann", para los de la comunidad
+    let credito = (!opcion
+        .autores
+        .is_empty())
+    .then(|| {
+        format!(
+            "por {}",
+            opcion
+                .autores
+                .join(", ")
+        )
+    });
     let borde = if elegido {
         tema::acento()
     } else {
@@ -430,6 +442,15 @@ fn vista_previa(
                 })
                 .child(opcion.nombre),
         )
+        .when_some(credito, |vista, credito| {
+            vista.child(
+                div()
+                    .text_xs()
+                    .truncate()
+                    .text_color(tema::texto_suave())
+                    .child(credito),
+            )
+        })
 }
 
 /// Un acento para elegir: un círculo de su color (con un anillo si es el elegido)

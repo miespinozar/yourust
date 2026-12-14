@@ -1,0 +1,88 @@
+{
+  "clave": "la-manzana",
+  "nombre": "La Manzana",
+  "autores": [
+    "tposejank"
+  ],
+  "descripcion": "Letra gruesa que se apaga en seis pasos, la portada animada y saturada, y todo negro y poco redondo.",
+  "claro": false,
+  "fondo": "#000000",
+  "texto": "#ffffff",
+  "texto_suave": "#aaaaaa",
+  "acento": "#fa586a",
+  "color_menu": null,
+  "fondo_ahora_suena": "animado",
+  "luz_ahora_suena": 0.57,
+  "fondo_paginas": "liso",
+  "luz_paginas": 0.57,
+  "barra_lateral": 1.0,
+  "barra_reproductor": {
+    "alfa": 1.0,
+    "color": "#000000",
+    "flotante": false,
+    "alto": 64,
+    "radio": 0.0,
+    "margen": [
+      0.0,
+      0.0
+    ]
+  },
+  "progreso": "blanco",
+  "radios": {
+    "tarjeta": 3.0,
+    "miniatura": 2.0,
+    "panel": 6,
+    "busqueda": 6,
+    "boton": 6,
+    "portada": 12
+  },
+  "portada_disco": false,
+  "negrita": true,
+  "fuente": "Inter",
+  "letra": {
+    "fuente": "Inter",
+    "tamano": 40.0,
+    "peso": "bold",
+    "apagado": 0.2,
+    "pasadas": [
+      [
+        0.0,
+        5.0
+      ]
+    ],
+    "siguientes": [
+      [
+        1.0,
+        2.0
+      ],
+      [
+        1.0,
+        3.5
+      ],
+      [
+        1.0,
+        5.0
+      ],
+      [
+        1.0,
+        6.5
+      ],
+      [
+        1.0,
+        8.0
+      ],
+      [
+        1.0,
+        9.5
+      ]
+    ],
+    "brillo": false,
+    "escala_activa": 1.0,
+    "escala_resto": 1.0
+  },
+  "ahora_suena": {
+    "titulo": 20,
+    "artista": 20,
+    "centrado": false
+  }
+}

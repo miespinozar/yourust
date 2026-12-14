@@ -35,6 +35,8 @@ mod tema;
 mod velocidad;
 mod vistas;
 
+use std::borrow::Cow;
+
 use gpui::{
     App, Bounds, KeyBinding, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,
     WindowDecorations, WindowOptions, actions, prelude::*, px, size,
@@ -95,6 +97,21 @@ fn main() {
     application()
         .with_assets(Recursos)
         .run(|cx: &mut App| {
+            // Las fuentes abiertas que usan los temas van dentro de la app (Inter, Figtree
+            // y DM Sans, con licencia OFL: assets/fuentes). Las que no se pueden repartir
+            // (como SF Pro o Segoe UI) se cambian por la más parecida de estas.
+            let fuentes: Vec<Cow<'static, [u8]>> = vec![
+                Cow::Borrowed(include_bytes!("../assets/fuentes/Inter.ttf")),
+                Cow::Borrowed(include_bytes!("../assets/fuentes/Figtree.ttf")),
+                Cow::Borrowed(include_bytes!("../assets/fuentes/DMSans.ttf")),
+            ];
+            if let Err(error) = cx
+                .text_system()
+                .add_fonts(fuentes)
+            {
+                log::warn!("no se pudieron cargar las fuentes de los temas: {error:#}");
+            }
+
             // Las fuentes instaladas, para no usar una que no está (ver tema.rs)
             tema::anotar_fuentes(
                 cx.text_system()

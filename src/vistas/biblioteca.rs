@@ -88,7 +88,7 @@ fn boton_nueva_playlist(cx: &Context<Yourust>) -> impl IntoElement {
                 .gap_2()
                 .px_4()
                 .py_2()
-                .rounded_full()
+                .rounded(tema::radio_boton())
                 .border_1()
                 .border_color(tema::borde())
                 .text_sm()
@@ -154,7 +154,11 @@ fn fila_gustada(
         .hover(|estilo| estilo.bg(tema::superficie_hover()))
         .cursor_pointer()
         .on_click(cx.listener(move |app, _, _, cx| app.tocar_gustada(indice, cx)))
-        .child(portada::dibujar(app.portada_de(cancion), PORTADA_FILA))
+        .child(portada::dibujar(
+            app.portada_de(cancion),
+            PORTADA_FILA,
+            tema::radio_miniatura(),
+        ))
         // Título y detalle
         .child(
             div()
@@ -309,7 +313,7 @@ pub(crate) fn dibujar_tarjeta(
         .opacity(0.95)
         .hover(|estilo| estilo.opacity(1.0))
         .on_click(cx.listener(move |app, _, _, cx| app.tocar_tarjeta(&para_el_clic, cx)))
-        .child(portada::dibujar(imagen, TARJETA))
+        .child(portada::dibujar(imagen, TARJETA, tema::radio_tarjeta()))
         .child(
             div()
                 .truncate()
