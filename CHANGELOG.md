@@ -158,6 +158,7 @@ Todos los cambios de yourust quedan anotados aquí.
 
 ### Seguridad
 - Los avisos de escuchas (que llevan las cookies de la sesión) solo se mandan a `https` y a `youtube.com` o sus subdominios. La URL viene en la respuesta de `/player`, así que antes se usaba tal cual. Prueba: que la sesión solo vaya a YouTube por https (sin cifrar, otro dominio, un dominio que termina parecido, un usuario falso en la URL).
+- La caché (`src/cache.rs`) solo lee y escribe archivos con nombres de letras, números, `-`, `_` y `.`, sin partir con punto. Los nombres salen de IDs que manda YouTube (`{video_id}.json`, `{clave}.jpg`), y uno con `/` o `..` habría escrito fuera de `~/.cache/yourust`. Prueba: nombres normales, con `..`, con `/`, ocultos, vacíos y con espacios.
 
 ### Notas
 - `gpui_platform` necesita las features `wayland` y `x11`. Sin ellas, la app arranca sin pantalla y nunca abre la ventana.

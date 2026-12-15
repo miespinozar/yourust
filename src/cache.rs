@@ -55,8 +55,22 @@ pub fn carpeta(subcarpeta: &str) -> Option<PathBuf> {
     Some(carpeta)
 }
 
+/// Si `nombre` sirve de nombre de archivo de la caché: letras, números, `-`, `_` y
+/// `.`, sin partir con punto. Los nombres salen de IDs que manda YouTube (un video, una
+/// lista, un canal), y uno con `/` o `..` escribiría fuera de la carpeta.
+fn nombre_seguro(nombre: &str) -> bool {
+    !nombre.is_empty()
+        && !nombre.starts_with('.')
+        && nombre
+            .chars()
+            .all(|letra| letra.is_ascii_alphanumeric() || matches!(letra, '-' | '_' | '.'))
+}
+
 /// Lee un archivo de texto de la caché. `None` si no está o no se puede leer.
 pub fn leer(nombre: &str) -> Option<String> {
+    if !nombre_seguro(nombre) {
+        return None;
+    }
     fs::read_to_string(carpeta("")?.join(nombre)).ok()
 }
 
@@ -69,6 +83,9 @@ pub fn guardar(nombre: &str, contenido: &str) {
 /// Lee un archivo de una subcarpeta y lo marca como recién usado
 /// (para que el tope bote primero los que no se usan)
 pub fn leer_bytes(subcarpeta: &str, nombre: &str) -> Option<Vec<u8>> {
+    if !nombre_seguro(nombre) {
+        return None;
+    }
     let ruta = carpeta(subcarpeta)?.join(nombre);
     let bytes = fs::read(&ruta).ok()?;
     if let Ok(archivo) = File::options()
@@ -82,6 +99,10 @@ pub fn leer_bytes(subcarpeta: &str, nombre: &str) -> Option<Vec<u8>> {
 
 /// Guarda un archivo en una subcarpeta
 pub fn guardar_bytes(subcarpeta: &str, nombre: &str, bytes: &[u8]) {
+    if !nombre_seguro(nombre) {
+        log::warn!("caché: nombre raro, no se guarda: {nombre:?}");
+        return;
+    }
     let Some(carpeta) = carpeta(subcarpeta) else {
         return;
     };
@@ -223,6 +244,22 @@ fn leer_datos(texto: &str) -> Option<DatosCancion> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn solo_nombres_que_quedan_dentro_de_la_carpeta() {
+        assert!(nombre_seguro("iW3JpwuHEkg.json"));
+        assert!(nombre_seguro("banner-UCSDwXTEapUN0qI5mBx9XzTw.jpg"));
+        assert!(nombre_seguro("MPSPPLIlZe8cHMkHClGxhYOFqA1E38BJe7VHXq.jpg"));
+        assert!(!nombre_seguro("../ajustes.json"));
+        assert!(!nombre_seguro("a/b.jpg"));
+        assert!(!nombre_seguro("/etc/passwd"));
+        assert!(!nombre_seguro(".."));
+        assert!(!nombre_seguro(".oculto"));
+        assert!(!nombre_seguro(""));
+        assert!(!nombre_seguro("con espacio.jpg"));
+        // Y la caché no los toca
+        assert_eq!(leer_bytes(PORTADAS, "../fuera.jpg"), None);
+    }
 
     fn archivo(nombre: &str, tamano: u64, hace_segundos: u64) -> (PathBuf, u64, SystemTime) {
         let usado = SystemTime::now() - Duration::from_secs(hace_segundos);
