@@ -1,15 +1,15 @@
 // La biblioteca de la cuenta y su página de inicio, como las muestra YouTube Music.
 //
-// Todo se pide con la sesión (ver sesion.rs, `browse_music`), igual que ytm-rs:
+// Todo se pide con la sesión (ver sesion.rs, `browse_music`):
 // - "Canciones que te gustan": la playlist LM (en `browse` va como "VLLM").
 // - "Tus playlists" y "Tus álbumes": las páginas FEmusic_liked_playlists y
 //   FEmusic_liked_albums, abiertas con el mismo token fijo que usa music.youtube.com
-//   (y ytm-rs) para que vengan ordenadas por lo último que se usó.
+//   para que vengan ordenadas por lo último que se usó.
 // - El inicio: FEmusic_home con la cuenta, sus carruseles ("Escuchar de nuevo",
 //   "Selección rápida", tus mixes…).
 //
 // Cada cosa llega por páginas: la primera trae una "ficha" (continuation token) para
-// pedir la siguiente, y así. Igual que ytm-rs, se siguen hasta traer todo, con un tope
+// pedir la siguiente, y así. Se siguen hasta traer todo, con un tope
 // de 100 páginas para no colgarse con listas de miles. La primera página se muestra
 // altiro y el resto se agrega cuando llega (ver `completar` y `resto_de_playlist`).
 //
@@ -28,18 +28,18 @@ use crate::innertube::{self, id_de_artista, leer_duracion, texto};
 use crate::sesion::{self, Sesion};
 
 /// Los tokens fijos con que music.youtube.com abre las playlists y álbumes guardados,
-/// ordenados por actividad reciente (los mismos de ytm-rs)
+/// ordenados por actividad reciente
 const TUS_PLAYLISTS: &str =
     "4qmFsgIrEhdGRW11c2ljX2xpa2VkX3BsYXlsaXN0cxoQZ2dNR0tnUUlBQkFCb0FZQg%3D%3D";
 const TUS_ALBUMES: &str = "4qmFsgIoEhRGRW11c2ljX2xpa2VkX2FsYnVtcxoQZ2dNR0tnUUlBQkFCb0FZQg%3D%3D";
 /// Los podcasts guardados, con las listas de la cuenta primero ("Episodios nuevos",
-/// "Episodios para más tarde"), como en YouTube Music (la misma página que ytm-rs)
+/// "Episodios para más tarde"), como en YouTube Music
 const TUS_PODCASTS: &str = "FEmusic_library_non_music_audio_list";
 
 /// La playlist de "Canciones que te gustan"
 pub const GUSTADAS: &str = "LM";
 
-/// Lo más que se siguen las páginas de una lista (como ytm-rs): unas 10.000 canciones
+/// Lo más que se siguen las páginas de una lista: unas 10.000 canciones
 /// o miles de playlists, más de lo que tiene casi cualquiera
 const TOPE_PAGINAS: usize = 100;
 
@@ -189,7 +189,7 @@ pub fn cargar(sesion: &Sesion) -> Biblioteca {
 }
 
 /// Las páginas que faltan de la biblioteca, las tres partes a la vez. Si una página
-/// falla, se queda con lo que ya trajo (como ytm-rs).
+/// falla, se queda con lo que ya trajo.
 pub fn completar(sesion: &Sesion, siguientes: &Siguientes) -> Resto {
     std::thread::scope(|hilos| {
         let gustadas = hilos.spawn(|| {
@@ -391,7 +391,7 @@ fn leer_historial(respuesta: &Value) -> Vec<GrupoHistorial> {
 
 // ---- Cambiar la biblioteca -----------------------------------------------------
 
-/// Le pone o le quita el me gusta a una canción (como ytm-rs: `like/like` o
+/// Le pone o le quita el me gusta a una canción (`like/like` o
 /// `like/removelike`). Usa internet: en segundo plano.
 pub fn me_gusta(sesion: &Sesion, video_id: &str, gusta: bool) -> anyhow::Result<()> {
     let ruta = if gusta {
@@ -621,7 +621,7 @@ pub(crate) fn secciones(respuesta: &Value) -> &[Value] {
 }
 
 /// Los carruseles del inicio. Los que traen filas de canciones ("Selección rápida")
-/// quedan como tarjetas de canción. Los videos se saltan, como en ytm-rs.
+/// quedan como tarjetas de canción. Los videos se saltan.
 pub(crate) fn leer_inicio(respuesta: &Value) -> Vec<Estante> {
     secciones(respuesta)
         .iter()
@@ -670,7 +670,7 @@ fn leer_guardadas(respuesta: &Value) -> (Vec<Tarjeta>, Option<String>) {
 
 // ---- Las fichas de la página siguiente -----------------------------------------
 //
-// YouTube las manda de dos formas, según la página y la época (ytm-rs lee las dos):
+// YouTube las manda de dos formas, según la página y la época (se leen las dos):
 // - en `continuations[0].nextContinuationData.continuation` del estante o la grilla
 // - como un último elemento "cargar más" (`continuationItemRenderer`) entre los demás
 
@@ -758,7 +758,7 @@ fn leer_mas_tarjetas(respuesta: &Value) -> (Vec<Tarjeta>, Option<String>) {
     (tarjetas(elementos), ficha_de_grilla(grilla))
 }
 
-/// Una tarjeta cuadrada (`musicTwoRowItemRenderer`), como `two_row` de ytm-rs
+/// Una tarjeta cuadrada (`musicTwoRowItemRenderer`)
 pub(crate) fn tarjeta(r: &Value) -> Option<Tarjeta> {
     let titulo = texto(&r["title"])?;
     let subtitulo = texto(&r["subtitle"]).unwrap_or_default();
@@ -880,7 +880,7 @@ pub(crate) fn cancion_de_fila(r: &Value) -> Option<Cancion> {
 }
 
 /// El título y las canciones de una página de playlist (dos columnas: la cabecera a
-/// un lado y las canciones al otro), como `parse_playlist` de ytm-rs
+/// un lado y las canciones al otro)
 fn leer_playlist(respuesta: &Value) -> Option<PaginaDePlaylist> {
     let dos_columnas = &respuesta["contents"]["twoColumnBrowseResultsRenderer"];
     let estante = &dos_columnas["secondaryContents"]["sectionListRenderer"]["contents"][0];

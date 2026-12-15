@@ -4,7 +4,7 @@
 // Con Premium, YouTube entrega la itag 774 (Opus a ~256 kbps) y la 141 (AAC a 256 kbps),
 // además de las de siempre, y deja tocar canciones que son solo para Premium o piden
 // edad. A cambio, sus URLs vienen con los acertijos `sig` y `n` (ver solver.rs).
-// Igual que ytm-rs: solo se usa con Premium (sin Premium, googlevideo corta en 1 MiB
+// Solo se usa con Premium (sin Premium, googlevideo corta en 1 MiB
 // porque pide un PO token), y si algo falla se vuelve al camino sin sesión.
 
 use anyhow::Context as _;
@@ -14,7 +14,7 @@ use url::Url;
 use crate::innertube::{self, Audio};
 use crate::{sesion, solver};
 
-/// Las calidades que se buscan, en orden (las mismas de ytm-rs para tocar):
+/// Las calidades que se buscan, en orden:
 /// Opus ~256 kbps, AAC 256 kbps, y las de siempre si no hay de esas
 const ITAGS: &[u64] = &[
     774, 141, 251, 140,

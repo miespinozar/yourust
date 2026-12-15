@@ -3,11 +3,10 @@
 // Palabra por palabra, si Unison la tiene (ver karaoke.rs); si no, por línea de LRCLib.
 //
 // Vienen de LRCLib (lrclib.net), una base de letras abierta que no pide sesión ni token.
-// ytm-rs junta muchas fuentes (Better Lyrics, Unison, la pestaña de YouTube Music…);
-// varias necesitan un token que se saca resolviendo un captcha de Cloudflare en un
-// webview, y aquí no queremos webview. LRCLib es la que ytm-rs usa directo como respaldo,
-// y elige igual que aquí: nada instrumental, que dure lo mismo (±3 s), y la
-// sincronizada antes que la de puro texto.
+// Hay otras fuentes (Better Lyrics, Unison, la pestaña de YouTube Music…), pero varias
+// necesitan un token que se saca resolviendo un captcha de Cloudflare en un webview, y
+// aquí no queremos webview. De LRCLib se elige así: nada instrumental, que dure lo
+// mismo (±3 s), y la sincronizada antes que la de puro texto.
 //
 // Las letras sincronizadas vienen en formato LRC: "[01:02.33] texto de la línea".
 //
@@ -25,7 +24,7 @@ use crate::{cache, red};
 
 const BUSCAR: &str = "https://lrclib.net/api/search";
 
-/// Cuánto puede diferir la duración de LRCLib de la de la canción (como ytm-rs)
+/// Cuánto puede diferir la duración de LRCLib de la de la canción
 const TOLERANCIA: Duration = Duration::from_secs(3);
 
 /// Una canción sin letra se vuelve a buscar pasado esto (quizás alguien la subió)

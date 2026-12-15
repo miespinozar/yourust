@@ -3,7 +3,7 @@
 // (título, artista), las canciones de un álbum o playlist, buscar, y la radio de
 // una canción.
 //
-// Igual que ytm-rs, se le pregunta a /player haciéndose pasar por el cliente de
+// Se le pregunta a /player haciéndose pasar por el cliente de
 // visionOS (Apple Vision). Hoy ese cliente recibe URLs sin cifrar que no necesitan
 // PO token, así que no hay que descifrar nada. Los datos del cliente son los de
 // yt-dlp (yt_dlp/extractor/youtube/_base.py): si YouTube lo cambia, actualizar junto.
@@ -45,7 +45,7 @@ const CONSENTIMIENTO: &str = "SOCS=CAISAiAD";
 const VISITANTE_DURA: Duration = Duration::from_secs(24 * 3600);
 
 /// Calidades que se buscan, en orden: Opus en WebM (251, ~130-160 kbps) y, si la
-/// canción no lo tiene, AAC en MP4 (140, ~128 kbps). Igual que ytm-rs sin Premium.
+/// canción no lo tiene, AAC en MP4 (140, ~128 kbps). Son las de sin Premium.
 /// La 139 (HE-AAC) no sirve: necesita SBR, que el AAC de Symphonia no hace.
 const ITAGS: &[u64] = &[
     ITAG_OPUS, 140,
@@ -128,10 +128,10 @@ pub struct Lista {
 
 /// Las canciones de un álbum o playlist (`OLAK5uy_…`, `PL…`).
 ///
-/// Se le pregunta a /next como el cliente de Android VR (los lentes Pico), igual que
-/// `album_queue` de ytm-rs: a diferencia de los clientes web, que muestran el videoclip
-/// cuando una canción tiene uno, este entrega las canciones del álbum. No necesita sesión
-/// ni PO token. Viene del parche "Play albums songs" de Morphe; si cambia, actualizar junto.
+/// Se le pregunta a /next como el cliente de Android VR (los lentes Pico): a diferencia
+/// de los clientes web, que muestran el videoclip cuando una canción tiene uno, este
+/// entrega las canciones del álbum. No necesita sesión ni PO token. Viene del parche
+/// "Play albums songs" de Morphe; si cambia, actualizar junto.
 pub fn lista(lista_id: &str) -> anyhow::Result<Lista> {
     let cuerpo = json!({
         "context": {
@@ -329,12 +329,12 @@ pub struct Resultados {
     pub episodios: Vec<Cancion>,
 }
 
-/// La versión del cliente web de YouTube Music. ytm-rs la saca de la página y usa esta
-/// si no puede; YouTube acepta versiones de hace meses, así que basta con actualizarla
-/// de vez en cuando (la página la trae en "INNERTUBE_CLIENT_VERSION").
+/// La versión del cliente web de YouTube Music. YouTube acepta versiones de hace meses,
+/// así que basta con actualizarla de vez en cuando (la página la trae en
+/// "INNERTUBE_CLIENT_VERSION").
 const VERSION_WEB: &str = "1.20261006.10.00";
 
-/// Los filtros de búsqueda de YouTube Music (los mismos de ytm-rs)
+/// Los filtros de búsqueda de YouTube Music (los mismos de la web)
 const SOLO_CANCIONES: &str = "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
 const SOLO_ALBUMES: &str = "EgWKAQIYAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
 const SOLO_ARTISTAS: &str = "EgWKAQIgAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
@@ -661,7 +661,7 @@ fn leer_album(fila: &Value) -> Option<Album> {
 // ---- Radio ---------------------------------------------------------------------
 
 /// La radio de una canción: canciones parecidas, como el "Iniciar radio" de YouTube
-/// Music. Igual que ytm-rs, se le pide a /next la lista `RDAMVM{video}` con los
+/// Music. Se le pide a /next la lista `RDAMVM{video}` con los
 /// mismos parámetros que usa la web. YouTube entrega unas 50; la primera es la misma
 /// canción, que aquí se deja fuera (ya está sonando).
 pub fn radio(video_id: &str) -> anyhow::Result<Vec<Cancion>> {
@@ -686,7 +686,7 @@ pub fn radio(video_id: &str) -> anyhow::Result<Vec<Cancion>> {
     Ok(canciones)
 }
 
-/// Las canciones de la radio. Como ytm-rs, se saltan los videoclips (y aquí también
+/// Las canciones de la radio. Se saltan los videoclips (y aquí también
 /// los episodios de podcast) si hay canciones; si solo hay videos, se dejan todos.
 fn leer_radio(respuesta: &Value) -> Vec<Cancion> {
     let panel = &respuesta["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]
@@ -770,7 +770,7 @@ fn no_es_cancion(video: &Value) -> bool {
 /// El último visitante que se consiguió y cuándo (segundos desde 1970)
 static VISITANTE: Mutex<Option<(String, u64)>> = Mutex::new(None);
 
-/// Dónde se guarda en la caché, para que sobreviva a cerrar la app (como en ytm-rs)
+/// Dónde se guarda en la caché, para que sobreviva a cerrar la app
 const ARCHIVO_VISITANTE: &str = "visitante.json";
 
 /// Deja listo el visitante en segundo plano, al abrir la app, para que la primera
@@ -946,7 +946,7 @@ fn elegir_audio(respuesta: &Value) -> Option<Audio> {
 
 /// Qué tan fuerte suena el formato, en dB sobre el objetivo de YouTube.
 /// Viene en el formato; si no, se calcula con lo de toda la canción
-/// (`playerConfig.audioConfig`), como hace ytm-rs.
+/// (`playerConfig.audioConfig`).
 pub(crate) fn sonoridad(respuesta: &Value, formato: &Value) -> Option<f32> {
     if let Some(db) = formato["loudnessDb"].as_f64() {
         return Some(db as f32);

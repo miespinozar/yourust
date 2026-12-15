@@ -1,4 +1,4 @@
-// Un solo cliente HTTP para toda la app (como ytm-rs).
+// Un solo cliente HTTP para toda la app.
 //
 // Hablar con un servidor nuevo tiene tres pasos: preguntar su dirección (DNS),
 // conectarse y presentarse con cifrado (TLS). El cliente deja las conexiones
@@ -16,8 +16,8 @@ pub const AGENTE: &str = concat!(
     " (https://github.com/miespinozar/yourust)"
 );
 
-/// Cuánto se espera para conectarse, la pregunta al DNS incluida. Generoso, como en
-/// ytm-rs: hay DNS que a veces pierden la pregunta y Linux espera 5 s para repetirla.
+/// Cuánto se espera para conectarse, la pregunta al DNS incluida. Generoso: hay DNS que
+/// a veces pierden la pregunta y Linux espera 5 s para repetirla.
 /// Con esto, un tropiezo así solo hace esperar; no hace fallar la canción.
 const CONECTAR: Duration = Duration::from_secs(15);
 
@@ -48,7 +48,7 @@ pub fn cliente() -> &'static ureq::Agent {
 
 /// Cambia cada URL de un texto por `<url>`. Las de googlevideo llevan la IP de
 /// quien escucha y firmas, y los errores terminan en el registro (que alguien
-/// podría pegar en un issue del repo público). ytm-rs hace lo mismo.
+/// podría pegar en un issue del repo público).
 pub fn sin_urls(texto: &str) -> String {
     texto
         .split(' ')

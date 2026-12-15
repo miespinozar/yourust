@@ -1,8 +1,7 @@
 // Limitador de picos: deja que la normalización también SUBA las canciones bajitas.
 //
 // Al subir una canción, sus picos pasarían del máximo y se saturarían (ese "crack"
-// feo). El limitador los mantiene en −1 dB, como el de Spotify y el de ytm-rs
-// (src/audio/limiter.rs; esta es la misma idea, escrita a nuestra manera):
+// feo). El limitador los mantiene en −1 dB, como el de Spotify:
 // - Mira 2 ms hacia adelante: la salida va con ese retraso, así ya bajó el volumen
 //   cuando el pico llega a salir.
 // - Después de los picos suelta de a poco, en unos 100 ms.
@@ -28,7 +27,7 @@ const MIRADA_MS: u64 = 2;
 /// Qué tan rápido suelta cuando ya pasaron los picos
 const SOLTAR_MS: f32 = 100.0;
 
-/// Lo más que la normalización sube una canción bajita (como ytm-rs). Más que esto
+/// Lo más que la normalización sube una canción bajita. Más que esto
 /// y el limitador estaría aplastándola todo el rato.
 pub const SUBIDA_MAXIMA_DB: f32 = 6.0;
 

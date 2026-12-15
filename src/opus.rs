@@ -1,13 +1,13 @@
 // Opus en WebM: la itag 251 de YouTube (~130-160 kbps, contra los 128 del AAC).
 //
 // Symphonia sabe abrir el WebM (la "caja" del audio) pero no trae decodificador de
-// Opus, y rodio solo sabe usar lo que trae Symphonia. Así que, igual que ytm-rs,
-// Symphonia saca los paquetes del WebM y `rusty-opus` (Rust puro) los decodifica.
+// Opus, y rodio solo sabe usar lo que trae Symphonia. Así que Symphonia saca los
+// paquetes del WebM y `rusty-opus` (Rust puro) los decodifica.
 //
 // A diferencia del AAC en MP4, el WebM de YouTube trae su índice al principio:
 // se puede adelantar desde el primer momento, sin el truco del segundo decodificador.
 //
-// Lo que ytm-rs hace y aquí no (todavía): recortar el silencio del último paquete
+// Lo que falta (todavía): recortar el silencio del último paquete
 // leyendo el `DiscardPadding` del WebM. Son unos milisegundos al final de la canción
 // que solo importan para pegar canciones sin pausa (gapless), que no tenemos.
 

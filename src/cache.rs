@@ -1,6 +1,6 @@
 // La caché: lo que la app guarda en disco solo para ser más rápida.
 //
-// La regla, igual que en ytm-rs: aquí va solo lo que se puede volver a bajar.
+// La regla: aquí va solo lo que se puede volver a bajar.
 // Borrar la carpeta entera nunca rompe nada; la app lo baja de nuevo.
 // Y si un archivo no se entiende (corrupto, de una versión vieja), cuenta como
 // que no estaba: nunca es un error.
@@ -14,7 +14,6 @@
 // Cuando una carpeta pasa su tope, se borra primero lo que hace más tiempo no se usa.
 //
 // Para probar sin tocar la caché de verdad: YOURUST_CACHE=/otra/carpeta cargo run
-// (como el YTM_DATA_DIR de ytm-rs).
 
 use std::fs::{self, File};
 use std::path::PathBuf;

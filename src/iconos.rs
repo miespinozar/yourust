@@ -1,4 +1,4 @@
-// Íconos de Lucide (https://lucide.dev, licencia ISC), los mismos que usa ytm-rs.
+// Íconos de Lucide (https://lucide.dev, licencia ISC).
 // Los SVG están en assets/iconos y quedan metidos dentro del ejecutable,
 // así la app no depende de archivos sueltos.
 //

@@ -6,14 +6,13 @@
 // Las funciones que las resuelven están escondidas en el reproductor de YouTube
 // (`base.js`, ~2,5 MB de JavaScript ofuscado), y cambian cada pocos días.
 //
-// Igual que ytm-rs: el solver EJS de yt-dlp (assets/ejs, licencia Unlicense; la `lib`
+// Para eso: el solver EJS de yt-dlp (assets/ejs, licencia Unlicense; la `lib`
 // trae meriyah, ISC, y astring, MIT) lee `base.js` y saca solo esas funciones. Eso
 // corre en QuickJS (rquickjs), dentro de la app: sin Node, sin Deno, sin yt-dlp.
 // - Preparar un reproductor nuevo toma unos segundos y se guarda en la caché del disco
 //   (`~/.cache/yourust/ejs/`), así se hace una vez por versión.
 // - QuickJS vive en un solo hilo (su contexto no se puede mover entre hilos) que recibe
-//   los pedidos por un canal. ytm-rs además lo apaga cuando no se usa y guarda el
-//   código ya compilado; aquí queda cargado mientras la app esté abierta.
+//   los pedidos por un canal, y queda cargado mientras la app esté abierta.
 //
 // Mati quería que esto se rompa de vez en cuando para tener cosas que arreglar: cuando
 // YouTube cambie su reproductor y el solver no lo entienda, hay que traer los archivos

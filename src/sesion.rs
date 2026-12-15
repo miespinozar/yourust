@@ -4,12 +4,12 @@
 // Con la sesión, cada pedido a YouTube lleva:
 // - la cabecera `Cookie` con las cookies de la cuenta
 // - `Authorization: SAPISIDHASH …`: un SHA-1 de la hora, la cookie SAPISID y la página
-//   de origen. Es lo que manda la web de YouTube (ytm-rs y yt-dlp hacen lo mismo).
+//   de origen. Es lo que manda la web de YouTube (yt-dlp hace lo mismo).
 //
 // Google va CAMBIANDO las cookies de una sesión a medida que se usa (`Set-Cookie` en las
 // respuestas), y una copia que nunca toma las nuevas parece robada y se corta. Así que,
-// como ytm-rs, cada respuesta firmada se revisa y las cookies nuevas se guardan.
-// Y además, igual que una pestaña de YouTube abierta (y que ytm-rs), cada 10 minutos se
+// cada respuesta firmada se revisa y las cookies nuevas se guardan.
+// Y además, igual que una pestaña de YouTube abierta, cada 10 minutos se
 // le piden cookies nuevas a Google con RotateCookies (ver `mantener`). Si Google dice que
 // la sesión ya no existe, se confirma dos veces antes de creerle y cerrarla.
 //
@@ -33,7 +33,7 @@ const LLAVERO_CUENTA: &str = "sesion-youtube";
 /// El cliente web de YouTube Music (el mismo que la búsqueda)
 const VERSION_WEB_REMIX: &str = "1.20261006.10.00";
 
-/// El cliente web de YouTube (para preguntar si hay Premium; el mismo de ytm-rs)
+/// El cliente web de YouTube (para preguntar si hay Premium)
 const VERSION_WEB: &str = "2.20260708.00.00";
 
 const AGENTE_WEB: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
@@ -102,7 +102,7 @@ impl Sesion {
 
     /// La sesión con las cookies nuevas que mandó Google (`Set-Cookie`), si cambió algo.
     /// Solo cuentan las de todo youtube.com, y las que se borran se ignoran (una sesión
-    /// cerrada se nota porque las respuestas llegan sin cuenta). Como `updated` de ytm-rs.
+    /// cerrada se nota porque las respuestas llegan sin cuenta).
     pub fn con_cookies_nuevas<'a>(
         &self,
         set_cookies: impl IntoIterator<Item = &'a str>,
@@ -186,7 +186,7 @@ static ACTUAL: Mutex<Option<Sesion>> = Mutex::new(None);
 
 /// Si la cuenta tiene Premium (se sabe después de `cuenta`). Sin Premium, el reproductor
 /// web le pide a la sesión un PO token y googlevideo corta en 1 MiB, así que solo se usa
-/// con Premium (como ytm-rs).
+/// con Premium.
 static PREMIUM: AtomicBool = AtomicBool::new(false);
 
 /// Si hay sesión con Premium: entonces suena en calidad Premium (ver premium.rs)
@@ -391,7 +391,7 @@ fn tomar_cookies_nuevas(sesion: &Sesion, respuesta: &ureq::http::Response<ureq::
 
 // ---- Renovar las cookies ---------------------------------------------------------
 
-/// Cada cuánto se le piden cookies nuevas a Google (lo mismo que ytm-rs)
+/// Cada cuánto se le piden cookies nuevas a Google (lo mismo que una pestaña abierta)
 pub const RENOVAR_CADA: Duration = Duration::from_secs(10 * 60);
 
 /// No dos veces en menos de esto: Google responde 429 (y las cookies ya están frescas)
@@ -459,7 +459,7 @@ pub fn mantener() -> Mantenimiento {
 }
 
 /// Le pide cookies nuevas a Google, como una pestaña de YouTube abierta cada tantos
-/// minutos (y ytm-rs, de quien es el cuerpo del pedido)
+/// minutos
 fn renovar_cookies() -> anyhow::Result<()> {
     let sesion = actual().context("no hay sesión")?;
     let ahora = cache::ahora();
@@ -496,7 +496,7 @@ fn es_no_autorizado(error: &ureq::Error) -> bool {
 }
 
 /// Un 401 al renovar no basta para cerrar la sesión: puede ser un tropiezo de Google.
-/// Como ytm-rs, se mira si YouTube todavía reconoce la cuenta, dos veces con un minuto
+/// Se mira si YouTube todavía reconoce la cuenta, dos veces con un minuto
 /// entre medio (renovando antes de cada vez, que a veces la revive). `true` solo si las
 /// dos veces YouTube respondió sin cuenta. Si salió de la cuenta mientras tanto, o no hay
 /// internet, no se cierra nada.
@@ -576,8 +576,7 @@ pub(crate) fn browse_music(sesion: &Sesion, cuerpo: Value) -> anyhow::Result<Val
 }
 
 /// Un cambio en la cuenta (me gusta, editar una playlist…), como la web de YouTube Music.
-/// Si YouTube responde con un `status` que no es de éxito, el cambio no se hizo
-/// (como en ytm-rs).
+/// Si YouTube responde con un `status` que no es de éxito, el cambio no se hizo.
 pub(crate) fn cambiar_music(sesion: &Sesion, ruta: &str, cuerpo: Value) -> anyhow::Result<Value> {
     let respuesta = pedir_music(sesion, ruta, cuerpo)?;
     if !cambio_aceptado(&respuesta) {
@@ -626,7 +625,7 @@ pub fn cuenta(sesion: &Sesion) -> anyhow::Result<Cuenta> {
         .and_then(|cabecera| texto(&cabecera["accountName"]))
         .context("YouTube no reconoció la sesión (¿se cerró?)")?;
 
-    // Premium: la portada de YouTube muestra el logo de Premium (como ytm-rs)
+    // Premium: la portada de YouTube muestra el logo de Premium
     let portada = pedir_firmado(
         sesion,
         "https://www.youtube.com",

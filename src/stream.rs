@@ -1,8 +1,7 @@
 // Streaming: baja una canción por bloques, con varios pedidos HTTP en paralelo,
 // y deja que el decodificador la lea como un archivo mientras va llegando.
 //
-// Es el mismo diseño que stream.rs de ytm-rs, pero con hilos y Condvar
-// (de la biblioteca estándar) en vez de tokio:
+// Con hilos y Condvar (de la biblioteca estándar), sin tokio:
 // - El archivo se parte en bloques: el primero chico (64 KB) para que suene
 //   altiro, y el resto de 256 KB.
 // - Unos pocos trabajadores (hilos) piden bloques. Cada uno toma el primer bloque
@@ -24,7 +23,7 @@ use anyhow::{Context as _, ensure};
 
 use crate::red;
 
-// ---- Ajustes (los mismos números que ytm-rs) -----------------------------------
+// ---- Ajustes --------------------------------------------------------------------
 
 /// Tamaño de cada bloque
 const BLOQUE: u64 = 256 * 1024;
@@ -41,7 +40,7 @@ const TRABAJADORES: usize = 4;
 const REINTENTOS: u32 = 6;
 
 /// Cuántas veces se pide una URL nueva por canción cuando googlevideo la rechaza
-/// (como ytm-rs). Si las nuevas también se rechazan, la canción falla.
+/// Si las nuevas también se rechazan, la canción falla.
 const RENOVACIONES: u32 = 2;
 
 /// Una canción preparada (que todavía no suena) baja solo esto: unos 10 s de audio,
@@ -433,7 +432,7 @@ fn total_de_content_range(valor: &str) -> Option<u64> {
 // ---- La URL, compartida entre los trabajadores ---------------------------------
 
 /// La URL que usan los trabajadores de una canción, con su versión
-/// (0 la original, 1 la primera renovada…), como el `UrlSlot` de ytm-rs
+/// (0 la original, 1 la primera renovada…)
 struct Direccion {
     url: Mutex<(String, u32)>,
     renovar: Option<Renovar>,
@@ -574,7 +573,7 @@ fn es_rechazo(error: &anyhow::Error) -> bool {
 
 // ---- Fallas simuladas, para probar a mano --------------------------------------
 //
-// Como los YTM_STREAM_FAIL y YTM_STREAM_REFUSE de ytm-rs:
+// Con variables de entorno:
 //   YOURUST_FALLA_EN=4     desde el bloque 4 la descarga falla, como si se cortara
 //                          internet (solo la primera canción; las siguientes andan)
 //   YOURUST_403_EN=4       desde el bloque 4 googlevideo "rechaza" la URL, como hace
