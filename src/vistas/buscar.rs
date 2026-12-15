@@ -13,6 +13,7 @@ use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
 use crate::vistas::biblioteca::dibujar_tarjeta;
+use crate::vistas::comun::mensaje;
 use crate::vistas::podcast::fila_episodio;
 use crate::vistas::portada;
 use crate::vistas::{agregar, me_gusta};
@@ -142,12 +143,6 @@ fn resultados(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 )
         }
     }
-}
-
-fn mensaje(texto: &str) -> impl IntoElement {
-    div()
-        .text_color(tema::texto_suave())
-        .child(texto.to_owned())
 }
 
 fn titulo_de_seccion(texto: &'static str) -> impl IntoElement {

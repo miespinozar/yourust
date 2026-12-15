@@ -165,6 +165,7 @@ Todos los cambios de yourust quedan anotados aquí.
 ### Cambiado
 - Por dentro: "hay una canción puesta" (sonando o en pausa) y "se puede saltar a otro punto" (eso, y con duración conocida) se preguntaban a mano en 7 lugares; ahora son `EstadoCompartido::hay_cancion` y `se_puede_adelantar`.
 - Por dentro: tocar una canción de una lista (poner la cola, borrar el aviso, hacerla sonar, pedir las portadas) se escribía igual en 9 lugares; ahora es `tocar_cola`, que reemplaza también al `tocar_cola_de_episodios` de los podcasts.
+- Por dentro: el texto suave de "Cargando…" o de un error estaba copiado en 7 vistas y el "← Volver" en 3. Ahora los dos están en `src/vistas/comun.rs` (`mensaje` y `volver`), y cada página le pone su margen.
 
 ### Notas
 - `gpui_platform` necesita las features `wayland` y `x11`. Sin ellas, la app arranca sin pantalla y nunca abre la ventana.

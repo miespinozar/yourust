@@ -10,6 +10,7 @@ pub mod biblioteca;
 pub mod buscar;
 pub mod caja_texto;
 pub mod cola;
+pub mod comun;
 pub mod contenido;
 pub mod dialogo;
 pub mod ecualizador;

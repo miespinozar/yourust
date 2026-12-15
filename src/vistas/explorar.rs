@@ -12,6 +12,7 @@ use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
 use crate::vistas::biblioteca::{dibujar_tarjeta, seccion_de_tarjetas};
+use crate::vistas::comun::mensaje;
 use crate::vistas::{agregar, me_gusta, portada};
 
 /// Tamaño de la portada de cada canción en la lista
@@ -102,12 +103,6 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 .enumerate()
                 .map(|(numero, grupo)| seccion_animos(numero, grupo, cx)),
         )
-}
-
-fn mensaje(texto: &str) -> impl IntoElement {
-    div()
-        .text_color(tema::texto_suave())
-        .child(texto.to_owned())
 }
 
 /// El título de una sección, con algo a la derecha (o nada)

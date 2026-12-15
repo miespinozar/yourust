@@ -10,6 +10,7 @@ use crate::cancion::Cancion;
 use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::barra_reproductor::formatear_tiempo;
+use crate::vistas::comun::mensaje;
 use crate::vistas::portada;
 use crate::vistas::{agregar, me_gusta};
 
@@ -379,10 +380,4 @@ fn titulo_de_seccion(texto: &'static str) -> impl IntoElement {
         .text_xl()
         .font_weight(FontWeight::BOLD)
         .child(texto)
-}
-
-fn mensaje(texto: &str) -> impl IntoElement {
-    div()
-        .text_color(tema::texto_suave())
-        .child(SharedString::from(texto.to_owned()))
 }

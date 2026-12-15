@@ -702,12 +702,23 @@ mod pruebas {
 
     #[test]
     fn la_sesion_solo_va_a_youtube_por_https() {
-        assert!(es_de_youtube("https://s.youtube.com/api/stats/playback?docid=abc"));
+        assert!(es_de_youtube(
+            "https://s.youtube.com/api/stats/playback?docid=abc"
+        ));
         assert!(es_de_youtube("https://youtube.com/x"));
-        assert!(!es_de_youtube("http://s.youtube.com/api/stats/playback"), "sin cifrar");
-        assert!(!es_de_youtube("https://youtube.com.otro.net/x"), "otro dominio");
+        assert!(
+            !es_de_youtube("http://s.youtube.com/api/stats/playback"),
+            "sin cifrar"
+        );
+        assert!(
+            !es_de_youtube("https://youtube.com.otro.net/x"),
+            "otro dominio"
+        );
         assert!(!es_de_youtube("https://malyoutube.com/x"), "otro dominio");
-        assert!(!es_de_youtube("https://s.youtube.com@otro.net/x"), "usuario falso");
+        assert!(
+            !es_de_youtube("https://s.youtube.com@otro.net/x"),
+            "usuario falso"
+        );
         assert!(!es_de_youtube("no es una url"));
     }
 
