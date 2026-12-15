@@ -14,6 +14,7 @@ pub mod contenido;
 pub mod dialogo;
 pub mod ecualizador;
 pub mod explorar;
+pub mod historial;
 pub mod marco;
 pub mod me_gusta;
 pub mod mini;

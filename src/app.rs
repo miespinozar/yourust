@@ -26,6 +26,7 @@ use crate::cancion::Cancion;
 use crate::cola::{Cola, Repetir};
 use crate::enlace::{self, Enlace};
 use crate::entrar;
+use crate::escuchas::{self, Escucha};
 use crate::fondo::{self, Paleta};
 use crate::iconos::Icono;
 use crate::inicio_sesion;
@@ -46,11 +47,13 @@ use crate::vistas::{
 };
 
 mod explorar;
+mod historial;
 mod playlists;
 mod reproduccion;
 mod ventana;
 
 pub use explorar::{EstadoAnimo, EstadoExplorar};
+pub use historial::EstadoHistorial;
 pub use playlists::{Dialogo, EstadoPlaylist, PlaylistAbierta};
 
 // ---- Páginas -----------------------------------------------------------------
@@ -70,6 +73,8 @@ pub enum Pagina {
     Playlist,
     /// La página de un ánimo o género, que se abre desde Explorar
     Animo,
+    /// Lo último que escuchó la cuenta, que se abre desde la Biblioteca
+    Historial,
 }
 
 impl Pagina {
@@ -90,6 +95,7 @@ impl Pagina {
             Pagina::Artista => "Artista",
             Pagina::Playlist => "Playlist",
             Pagina::Animo => "Explorar",
+            Pagina::Historial => "Historial",
         }
     }
 
@@ -103,6 +109,7 @@ impl Pagina {
             Pagina::Artista => Icono::Explorar,
             Pagina::Playlist => Icono::Biblioteca,
             Pagina::Animo => Icono::Explorar,
+            Pagina::Historial => Icono::Historial,
         }
     }
 }
@@ -261,6 +268,10 @@ pub struct Yourust {
     inicio: Instant,
     /// La ventana del mini reproductor, si se abrió
     mini: Option<WindowHandle<MiniReproductor>>,
+    /// La canción que se le está contando a YouTube (ver escuchas.rs)
+    escucha: Option<Escucha>,
+    /// La página Historial (ver app/historial.rs)
+    pub historial: EstadoHistorial,
     /// La ventana grande, si está abierta (cuando la app está en la bandeja, no hay).
     /// Ver app/ventana.rs.
     ventana: Option<AnyWindowHandle>,
@@ -373,6 +384,8 @@ impl Yourust {
             paletas: HashMap::new(),
             inicio: Instant::now(),
             mini: None,
+            escucha: None,
+            historial: EstadoHistorial::Nada,
             ventana: None,
             abriendo_ventana: false,
             limites_ventana: None,
@@ -738,6 +751,9 @@ impl Yourust {
     pub fn salir(&mut self, cx: &mut Context<Self>) {
         sesion::salir();
         self.cuenta = EstadoCuenta::SinSesion;
+        // Lo que suena ya no se cuenta en esa cuenta, y su historial no se muestra
+        self.escucha = None;
+        self.historial = EstadoHistorial::Nada;
         // La biblioteca era de esa cuenta: se vacía
         self.biblioteca = EstadoBiblioteca::Nada;
         self.cerrar_playlists();
@@ -1468,6 +1484,15 @@ impl Yourust {
             );
         }
 
+        if let EstadoHistorial::Listo(grupos) = &self.historial {
+            pedidos.extend(
+                grupos
+                    .iter()
+                    .flat_map(|grupo| &grupo.canciones)
+                    .filter_map(portadas::de_cancion),
+            );
+        }
+
         if let EstadoBiblioteca::Lista(cargada) = &self.biblioteca {
             pedidos.extend(
                 cargada
@@ -1696,7 +1721,25 @@ impl Yourust {
             self.audio
                 .reproducir(&cancion.origen);
         }
+        self.contar_escucha();
         self.mandar_siguiente();
+    }
+
+    /// Empieza a contarle a YouTube la canción actual (si hay sesión). La anterior, si
+    /// se estaba contando, manda su último aviso.
+    fn contar_escucha(&mut self) {
+        self.escucha = self
+            .cola
+            .actual()
+            .and_then(Cancion::video_id)
+            .and_then(|video_id| {
+                escuchas::empezar(
+                    video_id,
+                    self.audio
+                        .estado
+                        .clone(),
+                )
+            });
     }
 
     /// El motor pasó sola a la siguiente, sin pausa (ya estaba encolada y sonando):
@@ -1708,6 +1751,7 @@ impl Yourust {
         {
             return;
         }
+        self.contar_escucha();
         self.preparar_siguiente();
         self.pedir_portadas(cx);
         cx.notify();

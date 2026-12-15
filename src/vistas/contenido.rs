@@ -7,7 +7,7 @@ use gpui::{Context, FontWeight, IntoElement, div, prelude::*};
 
 use crate::app::{Pagina, Yourust};
 use crate::tema;
-use crate::vistas::{biblioteca, buscar, cola, explorar};
+use crate::vistas::{biblioteca, buscar, cola, explorar, historial};
 
 pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
@@ -49,6 +49,10 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .when(app.pagina == Pagina::Animo, |contenido| {
             contenido.child(explorar::dibujar_animo(app, cx))
         })
+        // El historial, que se abre desde la Biblioteca
+        .when(app.pagina == Pagina::Historial, |contenido| {
+            contenido.child(historial::dibujar(app, cx))
+        })
         // En Inicio con sesión, los carruseles de la cuenta en vez de los de mentira
         .when_some(
             (app.pagina == Pagina::Inicio)
@@ -69,7 +73,8 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             | Pagina::Artista
             | Pagina::Playlist
             | Pagina::Explorar
-            | Pagina::Animo => vec![],
+            | Pagina::Animo
+            | Pagina::Historial => vec![],
             Pagina::Biblioteca => vec![],
         })
 }

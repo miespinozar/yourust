@@ -15,6 +15,9 @@
 //
 // Las tarjetas de artistas abren su página (ver artista.rs).
 //
+// El historial (FEmusic_history) también es de la cuenta: lo que se escuchó en YouTube
+// Music, en yourust (ver escuchas.rs) o en cualquier otro lado, agrupado por cuándo.
+//
 // Las cookies nunca salen de sesion.rs; aquí solo llegan las respuestas.
 
 use anyhow::Context as _;
@@ -302,6 +305,57 @@ fn browse_con(sesion: Option<&Sesion>, cuerpo: Value) -> anyhow::Result<Value> {
         Some(sesion) => sesion::browse_music(sesion, cuerpo),
         None => innertube::browse_web(cuerpo),
     }
+}
+
+// ---- El historial --------------------------------------------------------------
+
+/// Un grupo del historial: "Hoy", "Ayer", "Esta semana"… con sus canciones
+#[derive(Clone, Debug, PartialEq)]
+pub struct GrupoHistorial {
+    pub titulo: String,
+    pub canciones: Vec<Cancion>,
+}
+
+/// Lo último que escuchó la cuenta, lo más nuevo primero. Usa internet: en segundo plano.
+pub fn historial(sesion: &Sesion) -> anyhow::Result<Vec<GrupoHistorial>> {
+    // El mismo `params` que manda music.youtube.com al abrir el historial
+    let respuesta = sesion::browse_music(
+        sesion,
+        json!({ "browseId": "FEmusic_history", "params": "oggECgIIAQ%3D%3D" }),
+    )?;
+    Ok(leer_historial(&respuesta))
+}
+
+/// Los grupos del historial. Cada canción aparece una sola vez, en la última vez que
+/// sonó (YouTube repite las que se escucharon varias veces); un grupo que queda vacío
+/// no se muestra.
+fn leer_historial(respuesta: &Value) -> Vec<GrupoHistorial> {
+    let secciones = &respuesta["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
+        ["content"]["sectionListRenderer"]["contents"];
+    let mut vistas = std::collections::HashSet::new();
+    secciones
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|seccion| &seccion["musicShelfRenderer"])
+        .filter_map(|estante| {
+            let canciones: Vec<Cancion> = estante["contents"]
+                .as_array()?
+                .iter()
+                .filter_map(|fila| cancion_de_fila(&fila["musicResponsiveListItemRenderer"]))
+                .filter(|cancion| {
+                    cancion
+                        .video_id()
+                        .is_some_and(|video_id| vistas.insert(video_id.to_owned()))
+                })
+                .collect();
+            (!canciones.is_empty()).then(|| GrupoHistorial {
+                titulo: texto(&estante["title"]).unwrap_or_else(|| "Antes".into()),
+                canciones,
+            })
+        })
+        .collect()
 }
 
 // ---- Cambiar la biblioteca -----------------------------------------------------
@@ -898,6 +952,63 @@ mod pruebas {
             ],
             "thumbnail": { "musicThumbnailRenderer": miniatura("https://cancion") }
         } })
+    }
+
+    #[test]
+    fn el_historial_viene_por_grupos_sin_repetir() {
+        let estante = |titulo: &str, filas: Vec<Value>| {
+            json!({ "musicShelfRenderer": {
+                "title": { "runs": [{ "text": titulo }] },
+                "contents": filas
+            } })
+        };
+        let respuesta = json!({ "contents": { "singleColumnBrowseResultsRenderer": { "tabs": [
+            { "tabRenderer": { "content": { "sectionListRenderer": { "contents": [
+                estante("Hoy", vec![fila_de_cancion("a", "Uno"), fila_de_cancion("b", "Dos")]),
+                // "Uno" se escuchó también ayer: queda solo en "Hoy"
+                estante("Ayer", vec![fila_de_cancion("a", "Uno"), fila_de_cancion("c", "Tres")]),
+                // Un grupo que solo repite queda vacío y no se muestra
+                estante("Esta semana", vec![fila_de_cancion("b", "Dos")]),
+            ] } } } }
+        ] } } });
+
+        let grupos = leer_historial(&respuesta);
+        let resumen: Vec<(&str, Vec<&str>)> = grupos
+            .iter()
+            .map(|grupo| {
+                (
+                    grupo
+                        .titulo
+                        .as_str(),
+                    grupo
+                        .canciones
+                        .iter()
+                        .map(|cancion| {
+                            cancion
+                                .titulo
+                                .as_str()
+                        })
+                        .collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            resumen,
+            vec![
+                (
+                    "Hoy",
+                    vec![
+                        "Uno", "Dos"
+                    ]
+                ),
+                ("Ayer", vec!["Tres"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn un_historial_vacio_no_tiene_grupos() {
+        assert!(leer_historial(&json!({})).is_empty());
     }
 
     #[test]

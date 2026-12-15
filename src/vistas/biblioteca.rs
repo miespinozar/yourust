@@ -42,8 +42,8 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     };
 
     contenido
-        // Crear una playlist (se abre la ventanita del nombre)
-        .child(boton_nueva_playlist(cx))
+        // Crear una playlist (se abre la ventanita del nombre) y el historial
+        .child(botones_de_arriba(cx))
         .when(
             !cargada
                 .playlists
@@ -75,30 +75,45 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .child(seccion_gustadas(app, &cargada.gustadas, cx))
 }
 
-/// "+ Nueva playlist", arriba de todo
-fn boton_nueva_playlist(cx: &Context<Yourust>) -> impl IntoElement {
+/// Arriba de todo: "+ Nueva playlist" e "Historial"
+fn botones_de_arriba(cx: &Context<Yourust>) -> impl IntoElement {
     div()
         .flex()
+        .flex_row()
+        .gap_2()
         .child(
-            div()
-                .id("nueva-playlist")
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .px_4()
-                .py_2()
-                .rounded(tema::radio_boton())
-                .border_1()
-                .border_color(tema::borde())
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .hover(|estilo| estilo.bg(tema::superficie_hover()))
-                .cursor_pointer()
-                .on_click(cx.listener(|app, _, window, cx| app.abrir_nueva(None, window, cx)))
-                .child(Icono::Mas.dibujar(16.0, tema::texto()))
-                .child("Nueva playlist"),
+            boton_de_arriba("nueva-playlist", Icono::Mas, "Nueva playlist")
+                .on_click(cx.listener(|app, _, window, cx| app.abrir_nueva(None, window, cx))),
         )
+        .child(
+            boton_de_arriba("abrir-historial", Icono::Historial, "Historial")
+                .on_click(cx.listener(|app, _, _, cx| app.abrir_historial(cx))),
+        )
+}
+
+/// Un botón con borde, su ícono y su nombre
+fn boton_de_arriba(
+    id: &'static str,
+    icono: Icono,
+    nombre: &'static str,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_4()
+        .py_2()
+        .rounded(tema::radio_boton())
+        .border_1()
+        .border_color(tema::borde())
+        .text_sm()
+        .font_weight(FontWeight::SEMIBOLD)
+        .hover(|estilo| estilo.bg(tema::superficie_hover()))
+        .cursor_pointer()
+        .child(icono.dibujar(16.0, tema::texto()))
+        .child(nombre)
 }
 
 /// "Canciones que te gustan": una fila por canción
@@ -123,17 +138,25 @@ fn seccion_gustadas(
                     canciones
                         .iter()
                         .enumerate()
-                        .map(|(indice, cancion)| fila_gustada(app, indice, cancion, cx)),
+                        .map(|(indice, cancion)| {
+                            fila_cancion(app, "gustada", indice, cancion, cx, |app, indice, cx| {
+                                app.tocar_gustada(indice, cx)
+                            })
+                        }),
                 ),
         )
 }
 
-/// Una canción que te gusta: portada, título, "artista • álbum" y duración
-fn fila_gustada(
+/// Una canción en una lista (las que te gustan, el historial): portada, título,
+/// "artista • álbum", me gusta, agregar a playlist y duración. `clave` distingue sus
+/// botones de los de otras listas; un clic en la fila llama a `tocar` con su número.
+pub fn fila_cancion(
     app: &Yourust,
+    clave: &'static str,
     indice: usize,
     cancion: &Cancion,
     cx: &Context<Yourust>,
+    tocar: impl Fn(&mut Yourust, usize, &mut Context<Yourust>) + 'static,
 ) -> impl IntoElement {
     let detalle = match &cancion.album {
         Some(album) => format!("{} • {album}", cancion.artista),
@@ -143,7 +166,7 @@ fn fila_gustada(
     };
 
     div()
-        .id(("cancion-que-te-gusta", indice))
+        .id(ElementId::named_usize(format!("{clave}-cancion"), indice))
         .flex()
         .flex_row()
         .items_center()
@@ -153,7 +176,7 @@ fn fila_gustada(
         .rounded_lg()
         .hover(|estilo| estilo.bg(tema::superficie_hover()))
         .cursor_pointer()
-        .on_click(cx.listener(move |app, _, _, cx| app.tocar_gustada(indice, cx)))
+        .on_click(cx.listener(move |app, _, _, cx| tocar(app, indice, cx)))
         .child(portada::dibujar(
             app.portada_de(cancion),
             PORTADA_FILA,
@@ -187,14 +210,14 @@ fn fila_gustada(
         // Me gusta
         .children(me_gusta::boton(
             app,
-            ("me-gusta-gustada", indice),
+            ElementId::named_usize(format!("{clave}-me-gusta"), indice),
             cancion,
             16.0,
             cx,
         ))
         .children(agregar::boton(
             app,
-            ("agregar-gustada", indice),
+            ElementId::named_usize(format!("{clave}-agregar"), indice),
             cancion,
             16.0,
             cx,

@@ -314,6 +314,40 @@ fn pedir_firmado(
         .read_json()?)
 }
 
+/// Un aviso a YouTube Music como la cuenta: un GET a una URL que mandó YouTube (las de
+/// las estadísticas de reproducción, ver escuchas.rs), con lo que se le suma a la URL.
+/// No se lee la respuesta: solo importa que YouTube la haya aceptado.
+pub(crate) fn avisar_music(
+    sesion: &Sesion,
+    url: &str,
+    datos: &[(&str, &str)],
+) -> anyhow::Result<()> {
+    let origen = "https://music.youtube.com";
+    let ahora = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs();
+
+    let respuesta = red::cliente()
+        .get(url)
+        .query_pairs(
+            datos
+                .iter()
+                .copied(),
+        )
+        .header("User-Agent", AGENTE_WEB)
+        .header("Origin", origen)
+        .header("Referer", origen)
+        .header("Cookie", &sesion.cookies)
+        .header("Authorization", sesion.autorizacion(origen, ahora)?)
+        .header("X-Goog-AuthUser", "0")
+        .call()
+        .context("YouTube no respondió al aviso")?;
+
+    tomar_cookies_nuevas(sesion, &respuesta);
+    Ok(())
+}
+
 /// Las cookies nuevas que mandó Google en una respuesta (`Set-Cookie`): quedan como la
 /// sesión actual y se guardan en el llavero. Si mientras tanto la sesión cambió (otro
 /// pedido ya trajo las suyas, o salió de la cuenta), estas se ignoran.

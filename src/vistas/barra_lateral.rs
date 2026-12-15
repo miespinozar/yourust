@@ -24,9 +24,11 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             Pagina::TODAS
                 .into_iter()
                 .map(|pagina| {
-                    // La página de un ánimo es parte de Explorar
+                    // La página de un ánimo es parte de Explorar, y el historial de
+                    // la Biblioteca
                     let activa = app.pagina == pagina
-                        || (app.pagina == Pagina::Animo && pagina == Pagina::Explorar);
+                        || (app.pagina == Pagina::Animo && pagina == Pagina::Explorar)
+                        || (app.pagina == Pagina::Historial && pagina == Pagina::Biblioteca);
                     boton_pagina(pagina, activa, cx)
                 }),
         )
