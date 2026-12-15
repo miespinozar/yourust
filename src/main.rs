@@ -34,6 +34,7 @@ mod sesion;
 mod solver;
 mod stream;
 mod tema;
+mod tramo;
 mod velocidad;
 mod vistas;
 

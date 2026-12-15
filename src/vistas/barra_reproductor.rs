@@ -1,13 +1,17 @@
 // Barra del reproductor, abajo de todo: canción actual, controles y volumen.
 // Lee el estado del motor de audio (audio.rs) cada vez que se dibuja.
+//
+// El clic derecho en la barra de progreso abre el menú de repetir de A a B (ver
+// tramo.rs); el tramo marcado se pinta encima de la barra.
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Bounds, Context, DragMoveEvent, EmptyView, FontWeight, IntoElement, MouseButton,
-    MouseDownEvent, Pixels, Point, ScrollDelta, ScrollEvent, canvas, div, prelude::*, relative,
+    Anchor, Bounds, Context, DragMoveEvent, EmptyView, FontWeight, IntoElement, MouseButton,
+    MouseDownEvent, Pixels, Point, ScrollDelta, ScrollEvent, anchored, canvas, deferred, div,
+    prelude::*, px, relative,
 };
 
 use crate::app::Yourust;
@@ -69,6 +73,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .child(cancion_actual(app, cx))
         .child(controles(app, cx))
         .child(volumen(app, cx))
+        .children(menu_tramo(app, cx))
 }
 
 /// Izquierda: portada chica, título y artista
@@ -249,6 +254,7 @@ fn controles(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 .child(deslizador(
                     Deslizador::Progreso,
                     avance,
+                    app.marcas_del_tramo(),
                     app.limites_progreso
                         .clone(),
                     cx,
@@ -299,6 +305,7 @@ fn volumen(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                     app.audio
                         .estado
                         .volumen(),
+                    None,
                     app.limites_volumen
                         .clone(),
                     cx,
@@ -478,9 +485,11 @@ fn boton_salto(segundos: i64, cx: &Context<Yourust>) -> impl IntoElement {
 /// Una barra que se mueve con el mouse: clic para saltar, o arrastrar.
 /// `limites` guarda dónde quedó dibujada, porque el clic de GPUI trae la
 /// posición del mouse en la ventana, pero no dónde está la barra.
+/// `tramo`: el de repetir de A a B, para pintarlo (ver `barra`).
 fn deslizador(
     cual: Deslizador,
     lleno: f32,
+    tramo: Option<(f32, Option<f32>)>,
     limites: Rc<Cell<Bounds<Pixels>>>,
     cx: &Context<Yourust>,
 ) -> impl IntoElement {
@@ -489,6 +498,7 @@ fn deslizador(
         Deslizador::Volumen => "deslizador-volumen",
     };
     let limites_al_dibujar = limites.clone();
+    let limites_clic_derecho = limites.clone();
 
     div()
         .id(id)
@@ -499,7 +509,7 @@ fn deslizador(
         .items_center()
         .relative()
         .cursor_pointer()
-        .child(barra(lleno))
+        .child(barra(lleno, tramo))
         // Anota dónde quedó dibujada la barra (no pinta nada)
         .child(
             canvas(
@@ -517,6 +527,17 @@ fn deslizador(
                 app.mover_deslizador(cual, fraccion, cx);
             }),
         )
+        // Clic derecho en el progreso: el menú de repetir de A a B
+        .when(cual == Deslizador::Progreso, |barra| {
+            let limites = limites_clic_derecho;
+            barra.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, evento: &MouseDownEvent, _, cx| {
+                    let fraccion = fraccion_en(evento.position, limites.get());
+                    app.abrir_menu_tramo(evento.position, fraccion, cx);
+                }),
+            )
+        })
         // Arrastrar: GPUI sigue avisando aunque el mouse salga de la barra.
         // El "fantasma" que acompaña al mouse va vacío.
         .on_drag(cual, |_, _, _, cx| cx.new(|_| EmptyView))
@@ -552,8 +573,9 @@ fn fraccion_en(posicion: Point<Pixels>, limites: Bounds<Pixels>) -> f32 {
 
 /// Barra delgada con la parte llena pintada del color de acento
 /// y una bolita en la punta, para ver qué se está agarrando.
-/// `lleno` va de 0.0 a 1.0.
-fn barra(lleno: f32) -> impl IntoElement {
+/// `lleno` va de 0.0 a 1.0. Con un `tramo` de repetir de A a B (desde y hasta, de 0.0
+/// a 1.0), se ve una rayita en cada punta y, si ya tiene fin, el pedazo iluminado.
+fn barra(lleno: f32, tramo: Option<(f32, Option<f32>)>) -> impl IntoElement {
     div()
         .flex_1()
         .h(tema::z(4.0))
@@ -568,6 +590,30 @@ fn barra(lleno: f32) -> impl IntoElement {
                 .rounded_full()
                 .bg(tema::color_progreso()),
         )
+        // El tramo que se repite: iluminado de punta a punta
+        .when_some(
+            tramo.and_then(|(desde, hasta)| Some((desde, hasta?))),
+            |barra, (desde, hasta)| {
+                let mut color = tema::color_progreso();
+                color.a = 0.35;
+                barra.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(relative(desde))
+                        .w(relative(hasta - desde))
+                        .h_full()
+                        .rounded_full()
+                        .bg(color),
+                )
+            },
+        )
+        // Y una rayita en cada punta
+        .when_some(tramo, |barra, (desde, hasta)| {
+            barra
+                .child(rayita(desde))
+                .children(hasta.map(rayita))
+        })
         // Bolita roja (el acento): centrada en la punta de la parte llena
         .child(
             div()
@@ -580,6 +626,107 @@ fn barra(lleno: f32) -> impl IntoElement {
                 .bg(tema::color_progreso())
                 .shadow_sm(),
         )
+}
+
+/// La marca de una punta del tramo, en `en` (de 0.0 a 1.0): una rayita parada que
+/// sobresale de la barra, con borde oscuro para que se vea encima de la parte llena
+fn rayita(en: f32) -> impl IntoElement {
+    let alto = 12.0;
+    div()
+        .absolute()
+        .left(relative(en))
+        .top(tema::z(2.0 - alto / 2.0))
+        .ml(tema::z(-1.5))
+        .w(tema::z(3.0))
+        .h(tema::z(alto))
+        .rounded_sm()
+        .bg(tema::color_progreso())
+        .border_1()
+        .border_color(gpui::rgba(0x00000080))
+}
+
+/// El menú del clic derecho en la barra de progreso, si está abierto: marcar desde
+/// dónde y hasta dónde se repite, o dejar de repetir. Flota encima de todo, abriéndose
+/// hacia arriba desde el mouse; un clic afuera lo cierra.
+fn menu_tramo(app: &Yourust, cx: &Context<Yourust>) -> Option<impl IntoElement> {
+    let (donde, en) = app.menu_tramo?;
+    let repitiendo = app
+        .tramo_actual()
+        .is_some();
+    Some(deferred(
+        anchored()
+            .position(donde)
+            .anchor(Anchor::BottomLeft)
+            .snap_to_window_with_margin(px(8.0))
+            .child(
+                div()
+                    .id("menu-tramo")
+                    .occlude()
+                    .min_w(tema::z(200.0))
+                    .flex()
+                    .flex_col()
+                    .p_1()
+                    .rounded(tema::radio_panel())
+                    .bg(tema::color_menu())
+                    .border_1()
+                    .border_color(tema::borde())
+                    .shadow_lg()
+                    .text_sm()
+                    .on_mouse_down_out(cx.listener(|app, _, _, cx| app.cerrar_menu_tramo(cx)))
+                    // El punto que se marca
+                    .child(
+                        div()
+                            .px_3()
+                            .py_1()
+                            .text_xs()
+                            .text_color(tema::texto_suave())
+                            .child(format!("En {}", formatear_tiempo(en))),
+                    )
+                    .child(opcion_del_menu(
+                        "repetir-desde",
+                        "Repetir desde aquí",
+                        cx,
+                        |app, cx| app.repetir_desde(cx),
+                    ))
+                    .child(opcion_del_menu(
+                        "repetir-hasta",
+                        "Repetir hasta aquí",
+                        cx,
+                        |app, cx| app.repetir_hasta(cx),
+                    ))
+                    .when(repitiendo, |menu| {
+                        menu.child(opcion_del_menu(
+                            "dejar-de-repetir",
+                            "Dejar de repetir",
+                            cx,
+                            |app, cx| app.dejar_de_repetir(cx),
+                        ))
+                    }),
+            ),
+    ))
+}
+
+/// Una opción del menú del tramo
+fn opcion_del_menu(
+    id: &'static str,
+    texto: &'static str,
+    cx: &Context<Yourust>,
+    al_clic: impl Fn(&mut Yourust, &mut Context<Yourust>) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded(tema::radio_boton())
+        .cursor_pointer()
+        .hover(|estilo| estilo.bg(tema::superficie_hover()))
+        .on_click(cx.listener(move |app, _, _, cx| al_clic(app, cx)))
+        .child(Icono::Repetir.dibujar(16.0, tema::texto()))
+        .child(texto)
 }
 
 /// 0:00, 3:07, 1:02:45…

@@ -10,11 +10,13 @@
 //   viene después (ver cola.rs).
 // - Cada vez que cambia lo que viene después, se le avisa al motor: así la canción que
 //   tenía encolada para el gapless se cambia por la nueva (ver `preparar_siguiente`).
+// - Repetir de A a B: el tramo marcado en la barra de progreso (ver tramo.rs). Cada vez
+//   que la app mira el audio, si llegó al fin del tramo vuelve a su inicio.
 // - Repetir, aleatorio y saltar silencios se guardan (ver ajustes.rs).
 
 use std::time::Duration;
 
-use gpui::{AppContext, Context};
+use gpui::{AppContext, Context, Pixels, Point};
 
 use crate::ajustes::Ajustes;
 use crate::audio::Fase;
@@ -24,6 +26,7 @@ use crate::cola::Cola;
 use crate::ecualizador::MAX_DB;
 use crate::innertube;
 use crate::tema;
+use crate::tramo::{self, Tramo};
 
 use super::{Dialogo, Yourust};
 
@@ -199,6 +202,175 @@ impl Yourust {
     pub fn abrir_opciones(&mut self, cx: &mut Context<Self>) {
         self.dialogo = Some(Dialogo::Opciones);
         cx.notify();
+    }
+
+    // ---- Repetir de A a B ----
+
+    /// El tramo de la canción que suena, si tiene uno
+    pub fn tramo_actual(&self) -> Option<&Tramo> {
+        let origen = &self
+            .cola
+            .actual()?
+            .origen;
+        self.tramo
+            .as_ref()
+            .filter(|tramo| &tramo.origen == origen)
+    }
+
+    /// Dónde empieza y termina el tramo, de 0.0 a 1.0 de la canción, para pintarlo en
+    /// la barra de progreso. Sin fin (solo se marcó el inicio), el fin va vacío.
+    pub fn marcas_del_tramo(&self) -> Option<(f32, Option<f32>)> {
+        let tramo = self.tramo_actual()?;
+        let duracion = self
+            .audio
+            .estado
+            .duracion();
+        if duracion.is_zero() {
+            return None;
+        }
+        let fraccion = |en: Duration| (en.as_secs_f32() / duracion.as_secs_f32()).clamp(0.0, 1.0);
+        Some((
+            fraccion(tramo.desde),
+            tramo
+                .fin(self.tope_del_tramo())
+                .map(fraccion),
+        ))
+    }
+
+    /// Lo más tarde que puede terminar el tramo en la canción que suena (ver `tramo::tope`)
+    fn tope_del_tramo(&self) -> Duration {
+        let estado = &self
+            .audio
+            .estado;
+        tramo::tope(
+            estado.duracion(),
+            estado.crossfade(),
+            estado
+                .velocidad
+                .velocidad(),
+        )
+    }
+
+    /// Clic derecho en la barra de progreso, en `fraccion` de la canción: abre el menú
+    pub fn abrir_menu_tramo(
+        &mut self,
+        donde: Point<Pixels>,
+        fraccion: f32,
+        cx: &mut Context<Self>,
+    ) {
+        let estado = &self
+            .audio
+            .estado;
+        let duracion = estado.duracion();
+        let hay_cancion = matches!(estado.fase(), Fase::Sonando | Fase::Pausado);
+        if !hay_cancion || duracion.is_zero() {
+            return;
+        }
+        self.menu_tramo = Some((donde, duracion.mul_f32(fraccion)));
+        cx.notify();
+    }
+
+    pub fn cerrar_menu_tramo(&mut self, cx: &mut Context<Self>) {
+        self.menu_tramo = None;
+        cx.notify();
+    }
+
+    /// El tramo de la que suena para marcarlo: el que tiene, o uno nuevo
+    fn tramo_para_marcar(&mut self) -> Option<&mut Tramo> {
+        let origen = self
+            .cola
+            .actual()?
+            .origen
+            .clone();
+        if self
+            .tramo_actual()
+            .is_none()
+        {
+            self.tramo = Some(Tramo::de(origen));
+        }
+        self.tramo
+            .as_mut()
+    }
+
+    /// "Repetir desde aquí": el tramo empieza donde se hizo clic, y suena desde ahí
+    pub fn repetir_desde(&mut self, cx: &mut Context<Self>) {
+        let Some((_, en)) = self
+            .menu_tramo
+            .take()
+        else {
+            return;
+        };
+        if let Some(tramo) = self.tramo_para_marcar() {
+            tramo.empezar_en(en);
+            let desde = tramo.desde;
+            self.audio
+                .adelantar(desde);
+        }
+        cx.notify();
+    }
+
+    /// "Repetir hasta aquí": el tramo termina donde se hizo clic. Si ya va pasado,
+    /// vuelve altiro al inicio.
+    pub fn repetir_hasta(&mut self, cx: &mut Context<Self>) {
+        let Some((_, en)) = self
+            .menu_tramo
+            .take()
+        else {
+            return;
+        };
+        // Sin pasarse de donde ya no se alcanza a volver (el crossfade, el final)
+        let en = en.min(self.tope_del_tramo());
+        if let Some(tramo) = self.tramo_para_marcar() {
+            tramo.terminar_en(en);
+        }
+        self.seguir_tramo();
+        cx.notify();
+    }
+
+    /// "Dejar de repetir"
+    pub fn dejar_de_repetir(&mut self, cx: &mut Context<Self>) {
+        self.menu_tramo = None;
+        self.tramo = None;
+        cx.notify();
+    }
+
+    /// Si la que suena llegó al fin de su tramo, vuelve al inicio. Devuelve cuánto
+    /// falta (de reloj) para el fin, para volver a mirar justo a tiempo. Si suena otra
+    /// canción, el tramo era de la anterior y se borra.
+    pub(super) fn seguir_tramo(&mut self) -> Option<Duration> {
+        if self
+            .tramo
+            .is_some()
+            && self
+                .tramo_actual()
+                .is_none()
+        {
+            self.tramo = None;
+            self.menu_tramo = None;
+        }
+        let tramo = self.tramo_actual()?;
+        let estado = &self
+            .audio
+            .estado;
+        if estado.fase() != Fase::Sonando {
+            return None;
+        }
+        let tope = self.tope_del_tramo();
+        let posicion = estado.posicion();
+        if let Some(desde) = tramo.volver_desde(posicion, tope) {
+            self.audio
+                .adelantar(desde);
+            return None;
+        }
+        let fin = tramo.fin(tope)?;
+        let velocidad = estado
+            .velocidad
+            .velocidad()
+            .max(0.1);
+        Some(
+            fin.saturating_sub(posicion)
+                .div_f32(velocidad),
+        )
     }
 
     // ---- El temporizador para dormir ----

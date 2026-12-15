@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyWindowHandle, Bounds, Context, Entity, Focusable, Image, IntoElement, Pixels, Render,
+    AnyWindowHandle, Bounds, Context, Entity, Focusable, Image, IntoElement, Pixels, Point, Render,
     ScrollHandle, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
     WindowDecorations, WindowHandle, WindowOptions, div, point, prelude::*, px, size,
 };
@@ -38,6 +38,7 @@ use crate::portadas::{self, Portadas};
 use crate::sesion::{self, Cuenta};
 use crate::solver;
 use crate::tema;
+use crate::tramo::Tramo;
 use crate::vistas::barra_reproductor::Deslizador;
 use crate::vistas::caja_texto::{CajaTexto, Enviado};
 use crate::vistas::mini::MiniReproductor;
@@ -251,6 +252,11 @@ pub struct Yourust {
     pub aleatorio_inteligente: bool,
     /// La canción (por video) cuyas parecidas se pidieron: solo esas se meten
     parecidas_pedidas: Option<String>,
+    /// Repetir de A a B: el tramo marcado, si hay (ver tramo.rs)
+    tramo: Option<Tramo>,
+    /// El menú del clic derecho en la barra de progreso, si está abierto: dónde se
+    /// abrió y qué punto de la canción marcó
+    pub menu_tramo: Option<(Point<Pixels>, Duration)>,
     /// El temporizador "al terminar esta canción"
     pub parar_al_terminar: bool,
     /// La caja del nombre en las ventanitas de playlist nueva y renombrar
@@ -375,6 +381,8 @@ impl Yourust {
             orden_original: None,
             aleatorio_inteligente: ajustes.aleatorio_inteligente,
             parecidas_pedidas: None,
+            tramo: None,
+            menu_tramo: None,
             parar_al_terminar: false,
             caja_nombre,
             explorar: EstadoExplorar::Nada,
@@ -1933,12 +1941,14 @@ impl Yourust {
                     app.seguir_letra(cx);
                     let hubo_pedidos = app.atender_al_sistema(cx);
                     app.contarle_al_sistema();
+                    // Repitiendo de A a B: vuelve al inicio si llegó al fin
+                    let hasta_el_fin = app.seguir_tramo();
                     if redibujar || hubo_pedidos {
                         cx.notify();
                     }
-                    app.karaoke_a_la_vista()
+                    (app.karaoke_a_la_vista(), hasta_el_fin)
                 });
-                let Ok(karaoke) = seguir else {
+                let Ok((karaoke, hasta_el_fin)) = seguir else {
                     break;
                 };
                 espera = if karaoke && fase == Fase::Sonando {
@@ -1946,6 +1956,10 @@ impl Yourust {
                 } else {
                     REFRESCO
                 };
+                // Con un tramo repitiéndose, mirar de nuevo justo cuando llega a su fin
+                if let Some(falta) = hasta_el_fin {
+                    espera = espera.min(falta.max(REFRESCO_KARAOKE / 5));
+                }
                 fase_anterior = fase;
                 terminadas_vistas = terminadas;
                 encadenadas_vistas = encadenadas;
