@@ -1,7 +1,7 @@
 // La página Buscar: la caja de texto y, abajo, lo que encontró YouTube Music.
 // Un clic en una canción la hace sonar; en un álbum, lo carga en la cola y suena.
 
-use gpui::{Context, FontWeight, IntoElement, MouseButton, div, prelude::*, relative};
+use gpui::{Context, ElementId, FontWeight, IntoElement, MouseButton, div, prelude::*, relative};
 
 use crate::app::{Busqueda, Yourust};
 use crate::audio::Fase;
@@ -12,6 +12,7 @@ use crate::innertube::Album;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
+use crate::vistas::biblioteca::dibujar_tarjeta;
 use crate::vistas::portada;
 use crate::vistas::{agregar, me_gusta};
 
@@ -81,6 +82,9 @@ fn resultados(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 && resultados
                     .artistas
                     .is_empty()
+                && resultados
+                    .playlists
+                    .is_empty()
             {
                 return contenido.child(mensaje(&format!("No se encontró nada para «{texto}».")));
             }
@@ -103,6 +107,14 @@ fn resultados(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                         .albumes
                         .is_empty(),
                     |contenido| contenido.child(seccion_albumes(app, &resultados.albumes, cx)),
+                )
+                .when(
+                    !resultados
+                        .playlists
+                        .is_empty(),
+                    |contenido| {
+                        contenido.child(seccion_playlists(app, &resultados.playlists, cx))
+                    },
                 )
         }
     }
@@ -389,6 +401,42 @@ fn seccion_albumes(app: &Yourust, albumes: &[Album], cx: &Context<Yourust>) -> i
                         .iter()
                         .enumerate()
                         .map(|(indice, album)| tarjeta_album(app, indice, album, cx)),
+                ),
+        )
+}
+
+// ---- Playlists ----
+
+/// Las playlists: las de YouTube Music primero y después las de la comunidad. Un clic
+/// abre su página (con la sesión) o la hace sonar (sin la sesión), como en la Biblioteca.
+fn seccion_playlists(
+    app: &Yourust,
+    playlists: &[Tarjeta],
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(titulo_de_seccion("Playlists"))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_6()
+                .children(
+                    playlists
+                        .iter()
+                        .enumerate()
+                        .map(|(indice, playlist)| {
+                            dibujar_tarjeta(
+                                app,
+                                ElementId::named_usize("resultado-playlist", indice),
+                                playlist,
+                                cx,
+                            )
+                        }),
                 ),
         )
 }

@@ -320,6 +320,9 @@ pub struct Resultados {
     pub albumes: Vec<Album>,
     /// Los artistas, como tarjetas que abren su página (ver artista.rs)
     pub artistas: Vec<Tarjeta>,
+    /// Las playlists, como tarjetas: primero las de YouTube Music, después las de la
+    /// comunidad (las que arma la gente)
+    pub playlists: Vec<Tarjeta>,
 }
 
 /// La versión del cliente web de YouTube Music. ytm-rs la saca de la página y usa esta
@@ -331,17 +334,37 @@ const VERSION_WEB: &str = "1.20261006.10.00";
 const SOLO_CANCIONES: &str = "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
 const SOLO_ALBUMES: &str = "EgWKAQIYAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
 const SOLO_ARTISTAS: &str = "EgWKAQIgAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
+/// Las playlists que arma YouTube Music ("Íconos: Rock en Español"…)
+const SOLO_PLAYLISTS_DE_YOUTUBE: &str = "EgeKAQQoADgBahIQAxAEEAkQDhAKEAUQERAQEBU%3D";
+/// Las playlists de la comunidad (las que arma la gente)
+const SOLO_PLAYLISTS_DE_LA_COMUNIDAD: &str = "EgeKAQQoAEABahIQAxAEEAkQDhAKEAUQERAQEBU%3D";
 
-/// Busca en YouTube Music: canciones, álbumes y artistas, las tres preguntas a la vez
+/// Cuántas playlists de cada tipo se muestran (llegan unas 20 de cada una)
+const PLAYLISTS_POR_TIPO: usize = 10;
+
+/// Busca en YouTube Music: canciones, álbumes, artistas y playlists, todas las
+/// preguntas a la vez
 pub fn buscar(texto: &str) -> anyhow::Result<Resultados> {
     let agente = red::cliente();
     let visitante = visitante(agente)?;
 
-    let (canciones, albumes, artistas) = std::thread::scope(|hilos| {
-        let canciones = hilos.spawn(|| pedir_busqueda(agente, &visitante, texto, SOLO_CANCIONES));
-        let albumes = hilos.spawn(|| pedir_busqueda(agente, &visitante, texto, SOLO_ALBUMES));
-        let artistas = hilos.spawn(|| pedir_busqueda(agente, &visitante, texto, SOLO_ARTISTAS));
-        (canciones.join(), albumes.join(), artistas.join())
+    let (canciones, albumes, artistas, de_youtube, de_la_comunidad) = std::thread::scope(|hilos| {
+        let pedir = |filtro| {
+            let visitante = &visitante;
+            hilos.spawn(move || pedir_busqueda(agente, visitante, texto, filtro))
+        };
+        let canciones = pedir(SOLO_CANCIONES);
+        let albumes = pedir(SOLO_ALBUMES);
+        let artistas = pedir(SOLO_ARTISTAS);
+        let de_youtube = pedir(SOLO_PLAYLISTS_DE_YOUTUBE);
+        let de_la_comunidad = pedir(SOLO_PLAYLISTS_DE_LA_COMUNIDAD);
+        (
+            canciones.join(),
+            albumes.join(),
+            artistas.join(),
+            de_youtube.join(),
+            de_la_comunidad.join(),
+        )
     });
     let canciones =
         canciones.map_err(|_| anyhow::anyhow!("se cayó la búsqueda de canciones"))??;
@@ -356,6 +379,23 @@ pub fn buscar(texto: &str) -> anyhow::Result<Resultados> {
             Vec::new()
         }
     };
+    // Las playlists tampoco son imprescindibles: las que fallen quedan vacías
+    let playlists = [
+        de_youtube,
+        de_la_comunidad,
+    ]
+    .into_iter()
+    .flat_map(|respuesta| match respuesta {
+        Ok(Ok(respuesta)) => filas(&respuesta)
+            .filter_map(leer_playlist)
+            .take(PLAYLISTS_POR_TIPO)
+            .collect(),
+        _ => {
+            log::warn!("no se pudieron buscar playlists");
+            Vec::new()
+        }
+    })
+    .collect();
 
     Ok(Resultados {
         canciones: filas(&canciones)
@@ -365,6 +405,7 @@ pub fn buscar(texto: &str) -> anyhow::Result<Resultados> {
             .filter_map(leer_album)
             .collect(),
         artistas,
+        playlists,
     })
 }
 
@@ -510,6 +551,28 @@ pub(crate) fn leer_artista(fila: &Value) -> Option<Tarjeta> {
         subtitulo: detalle,
         portada: portada_de_fila(fila),
         destino: Destino::Artista(id.to_owned()),
+    })
+}
+
+/// Una playlist de la búsqueda: "YouTube Music • 50 canciones" o, de la comunidad,
+/// "quien la armó • 9,3 M de visualizaciones". Su página es "VL" + la lista; si no
+/// viene, la lista sale del botón de play.
+fn leer_playlist(fila: &Value) -> Option<Tarjeta> {
+    let id = fila["navigationEndpoint"]["browseEndpoint"]["browseId"]
+        .as_str()
+        .and_then(|pagina| pagina.strip_prefix("VL"))
+        .or_else(|| {
+            fila["overlay"]["musicItemThumbnailOverlayRenderer"]["content"]
+                ["musicPlayButtonRenderer"]["playNavigationEndpoint"]["watchPlaylistEndpoint"]
+                ["playlistId"]
+                .as_str()
+        })?;
+    let (titulo, partes) = columnas(fila);
+    Some(Tarjeta {
+        titulo: titulo?,
+        subtitulo: partes.join(" • "),
+        portada: portada_de_fila(fila),
+        destino: Destino::Playlist(id.to_owned()),
     })
 }
 
@@ -1244,6 +1307,58 @@ mod pruebas {
     }
 
     #[test]
+    fn lee_las_playlists_de_la_busqueda() {
+        let de_youtube = fila_de_busqueda(
+            "Íconos: Rock en Español",
+            &[
+                "YouTube Music",
+                " • ",
+                "50 canciones",
+            ],
+            json!({ "navigationEndpoint": { "browseEndpoint": {
+                "browseId": "VLRDCLAK5uy_lSogQlOWorqTv0Laig4R-tTCu1AY27Iv8"
+            } } }),
+        );
+        let leida = leer_playlist(&de_youtube).unwrap();
+        assert_eq!(leida.titulo, "Íconos: Rock en Español");
+        assert_eq!(leida.subtitulo, "YouTube Music • 50 canciones");
+        assert_eq!(
+            leida
+                .portada
+                .as_deref(),
+            Some("https://grande=w120-h120")
+        );
+        assert_eq!(
+            leida.destino,
+            Destino::Playlist("RDCLAK5uy_lSogQlOWorqTv0Laig4R-tTCu1AY27Iv8".into())
+        );
+
+        // Sin página: la lista sale del botón de play
+        let de_la_comunidad = fila_de_busqueda(
+            "Rock en Español",
+            &[
+                "Alguien",
+                " • ",
+                "9,3 M de visualizaciones",
+            ],
+            json!({ "overlay": { "musicItemThumbnailOverlayRenderer": { "content": {
+                "musicPlayButtonRenderer": { "playNavigationEndpoint": {
+                    "watchPlaylistEndpoint": { "playlistId": "PLIYb7zHjOlLe9ItO6qstCvmUm9MGjGmw6" }
+                } }
+            } } } }),
+        );
+        assert_eq!(
+            leer_playlist(&de_la_comunidad)
+                .unwrap()
+                .destino,
+            Destino::Playlist("PLIYb7zHjOlLe9ItO6qstCvmUm9MGjGmw6".into())
+        );
+
+        // Sin lista no hay playlist
+        assert!(leer_playlist(&fila_de_busqueda("Nada", &[], json!({}))).is_none());
+    }
+
+    #[test]
     fn el_artista_de_una_cancion_sale_de_sus_runs() {
         let detalle = json!({ "runs": [
             { "text": "KISIDA", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCSDwXTEapUN0qI5mBx9XzTw" } } },
@@ -1351,6 +1466,33 @@ mod pruebas {
                 .iter()
                 .any(|album| album.lista == "OLAK5uy_ndQHwiHLu5jI33BpuUjKD9u7qupslLm6s"),
             "no apareció el álbum"
+        );
+    }
+
+    /// Usa internet. "rock en español" trae playlists de YouTube Music y de la comunidad.
+    #[test]
+    #[ignore]
+    fn youtube_music_encuentra_playlists() {
+        let resultados = buscar("rock en español").expect("no buscó");
+        let listas: Vec<&str> = resultados
+            .playlists
+            .iter()
+            .filter_map(|tarjeta| match &tarjeta.destino {
+                Destino::Playlist(id) => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            listas
+                .iter()
+                .any(|id| id.starts_with("RDCLAK")),
+            "sin playlists de YouTube Music: {listas:?}"
+        );
+        assert!(
+            listas
+                .iter()
+                .any(|id| id.starts_with("PL")),
+            "sin playlists de la comunidad: {listas:?}"
         );
     }
 
