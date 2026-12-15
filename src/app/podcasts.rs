@@ -159,7 +159,7 @@ impl Yourust {
             actual: indice,
             ..Cola::default()
         };
-        self.tocar_cola_de_episodios(cola, cx);
+        self.tocar_cola(cola, cx);
     }
 
     /// Clic en un episodio de la búsqueda: suena ese solo (sin radio: no es música)
@@ -184,15 +184,7 @@ impl Yourust {
             canciones: vec![episodio],
             ..Cola::default()
         };
-        self.tocar_cola_de_episodios(cola, cx);
-    }
-
-    fn tocar_cola_de_episodios(&mut self, cola: Cola, cx: &mut Context<Self>) {
-        self.cambiar_cola(cola, cx);
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
-        cx.notify();
+        self.tocar_cola(cola, cx);
     }
 
     // ---- Seguir donde quedaste ----

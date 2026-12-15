@@ -989,7 +989,7 @@ impl Yourust {
         {
             return;
         }
-        self.cambiar_cola(
+        self.tocar_cola(
             Cola {
                 tipo: Some("Artista".into()),
                 titulo: Some(format!("Lo más escuchado de {}", artista.nombre)),
@@ -1001,10 +1001,6 @@ impl Yourust {
             },
             cx,
         );
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
-        cx.notify();
     }
 
     /// Clic en una tarjeta de la biblioteca, del inicio o de un artista
@@ -1016,10 +1012,7 @@ impl Yourust {
                 return;
             }
             Destino::Cancion(cancion) => {
-                self.cambiar_cola(Cola::de_una(cancion.clone()), cx);
-                self.aviso = None;
-                self.tocar_actual();
-                self.pedir_portadas(cx);
+                self.tocar_cola(Cola::de_una(cancion.clone()), cx);
                 // Una canción suelta sigue con su radio
                 self.pedir_radio(cx);
             }
@@ -1073,7 +1066,7 @@ impl Yourust {
                             .canciones
                             .is_empty() =>
                     {
-                        app.cambiar_cola(
+                        app.tocar_cola(
                             Cola {
                                 tipo: Some("Playlist".into()),
                                 titulo: Some(pagina.titulo),
@@ -1083,9 +1076,6 @@ impl Yourust {
                             },
                             cx,
                         );
-                        app.aviso = None;
-                        app.tocar_actual();
-                        app.pedir_portadas(cx);
                         // La primera página ya suena; el resto llega después
                         if let Some(ficha) = pagina.siguiente {
                             app.completar_playlist(ficha, cx);
@@ -1177,7 +1167,7 @@ impl Yourust {
         {
             return;
         }
-        self.cambiar_cola(
+        self.tocar_cola(
             Cola {
                 tipo: Some("Playlist".into()),
                 titulo: Some("Canciones que te gustan".into()),
@@ -1189,10 +1179,6 @@ impl Yourust {
             },
             cx,
         );
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
-        cx.notify();
     }
 
     // ---- Me gusta ----
@@ -1372,13 +1358,9 @@ impl Yourust {
         else {
             return;
         };
-        self.cambiar_cola(Cola::de_una(cancion), cx);
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
+        self.tocar_cola(Cola::de_una(cancion), cx);
         // Después de ella, canciones parecidas (llegan en segundo plano)
         self.pedir_radio(cx);
-        cx.notify();
     }
 
     /// Si la cola es una canción suelta de YouTube, le pide su radio a YouTube Music y,

@@ -72,7 +72,7 @@ impl Yourust {
         if indice >= canciones.len() {
             return;
         }
-        self.cambiar_cola(
+        self.tocar_cola(
             Cola {
                 tipo: Some("Playlist".into()),
                 titulo: Some("Historial".into()),
@@ -82,9 +82,5 @@ impl Yourust {
             },
             cx,
         );
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
-        cx.notify();
     }
 }

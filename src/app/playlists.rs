@@ -193,7 +193,7 @@ impl Yourust {
         {
             return;
         }
-        self.cambiar_cola(
+        self.tocar_cola(
             Cola {
                 tipo: Some("Playlist".into()),
                 titulo: Some(
@@ -209,10 +209,6 @@ impl Yourust {
             },
             cx,
         );
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
-        cx.notify();
     }
 
     // ---- Sacar y mover canciones de una playlist tuya ----

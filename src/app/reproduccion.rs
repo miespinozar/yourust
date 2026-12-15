@@ -45,6 +45,16 @@ impl Yourust {
         }
     }
 
+    /// Pone una cola nueva y hace sonar la elegida: lo que pasa con cada clic en una
+    /// canción de una lista (una playlist, un álbum, el historial, un episodio…)
+    pub(super) fn tocar_cola(&mut self, cola: Cola, cx: &mut Context<Self>) {
+        self.cambiar_cola(cola, cx);
+        self.aviso = None;
+        self.tocar_actual();
+        self.pedir_portadas(cx);
+        cx.notify();
+    }
+
     /// Agrega canciones al final de la cola (el resto de una playlist, la radio). Con el
     /// aleatorio, llegan mezcladas entre ellas y también quedan en el orden de antes.
     pub(super) fn sumar_al_final(&mut self, mut canciones: Vec<Cancion>) {

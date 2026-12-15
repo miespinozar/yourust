@@ -119,7 +119,7 @@ impl Yourust {
         {
             return;
         }
-        self.cambiar_cola(
+        self.tocar_cola(
             Cola {
                 tipo: Some("Lista".into()),
                 titulo: Some("Canciones más escuchadas".into()),
@@ -131,10 +131,6 @@ impl Yourust {
             },
             cx,
         );
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
-        cx.notify();
     }
 
     // ---- Ánimos y géneros ----
