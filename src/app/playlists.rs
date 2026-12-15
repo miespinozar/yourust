@@ -7,14 +7,14 @@
 
 use std::time::Duration;
 
-use gpui::{Context, Focusable, Window, prelude::*};
+use gpui::{Context, Focusable, Window};
 
 use crate::biblioteca::{self, Destino, OpcionPlaylist, Tarjeta};
 use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::sesion;
 
-use super::{EstadoBiblioteca, Pagina, Yourust};
+use super::{EstadoBiblioteca, Pagina, Yourust, en_segundo_plano};
 
 /// Cuánto se ve un aviso como "Se agregó a «Rock»" antes de irse solo
 const AVISO_DURA: Duration = Duration::from_secs(4);
@@ -98,15 +98,15 @@ impl Yourust {
         cx.notify();
 
         let id = id.to_owned();
-        let tarea = cx.background_spawn({
-            let id = id.clone();
-            async move {
-                biblioteca::playlist(actual.as_ref(), &id).map_err(|error| format!("{error:#}"))
-            }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let id = id.clone();
+                async move {
+                    biblioteca::playlist(actual.as_ref(), &id).map_err(|error| format!("{error:#}"))
+                }
+            },
+            move |app, resultado, cx| {
                 // Si mientras tanto se abrió otra, esta llegó tarde
                 if !matches!(&app.playlist, EstadoPlaylist::Cargando(esperada) if *esperada == id) {
                     return;
@@ -133,8 +133,8 @@ impl Yourust {
                     }
                 }
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -142,13 +142,10 @@ impl Yourust {
     fn completar_pagina_playlist(&mut self, id: String, ficha: String, cx: &mut Context<Self>) {
         // Sin sesión también: las playlists públicas se piden como visitante
         let actual = sesion::actual();
-        let tarea =
-            cx.background_spawn(
-                async move { biblioteca::resto_de_playlist(actual.as_ref(), &ficha) },
-            );
-        cx.spawn(async move |vista, cx| {
-            let resto = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            async move { biblioteca::resto_de_playlist(actual.as_ref(), &ficha) },
+            move |app, resto, cx| {
                 let EstadoPlaylist::Lista(abierta) = &mut app.playlist else {
                     return;
                 };
@@ -175,8 +172,8 @@ impl Yourust {
                 app.sumar_a_la_cola(Some(&titulo), primera.as_ref(), resto);
                 app.pedir_portadas(cx);
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -245,20 +242,20 @@ impl Yourust {
         let entrada = cancion
             .entrada
             .clone();
-        let tarea = cx.background_spawn({
-            let id = id.clone();
-            async move {
-                biblioteca::sacar_de_playlist(&actual, &id, &video_id, entrada.as_deref())
-                    .map_err(|error| format!("{error:#}"))
-            }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| match resultado {
+        en_segundo_plano(
+            cx,
+            {
+                let id = id.clone();
+                async move {
+                    biblioteca::sacar_de_playlist(&actual, &id, &video_id, entrada.as_deref())
+                        .map_err(|error| format!("{error:#}"))
+                }
+            },
+            move |app, resultado, cx| match resultado {
                 Ok(()) => app.avisar_un_rato(format!("Se sacó «{}»", cancion.titulo), cx),
                 Err(error) => app.cambio_fallido(&id, "No se pudo sacar la canción", &error, cx),
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -310,21 +307,21 @@ impl Yourust {
             .clone();
         cx.notify();
 
-        let tarea = cx.background_spawn({
-            let id = id.clone();
-            async move {
-                biblioteca::mover_en_playlist(&actual, &id, &entrada, antes_de.as_deref())
-                    .map_err(|error| format!("{error:#}"))
-            }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let id = id.clone();
+                async move {
+                    biblioteca::mover_en_playlist(&actual, &id, &entrada, antes_de.as_deref())
+                        .map_err(|error| format!("{error:#}"))
+                }
+            },
+            move |app, resultado, cx| {
                 if let Err(error) = resultado {
                     app.cambio_fallido(&id, "No se pudo mover la canción", &error, cx);
                 }
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -356,16 +353,16 @@ impl Yourust {
         });
         cx.notify();
 
-        let tarea = cx.background_spawn({
-            let video_id = video_id.clone();
-            async move {
-                biblioteca::playlists_para_agregar(&actual, &video_id)
-                    .map_err(|error| format!("{error:#}"))
-            }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let video_id = video_id.clone();
+                async move {
+                    biblioteca::playlists_para_agregar(&actual, &video_id)
+                        .map_err(|error| format!("{error:#}"))
+                }
+            },
+            move |app, resultado, cx| {
                 // Si mientras tanto se cerró o es de otra canción, llegó tarde
                 let Some(Dialogo::Agregar { cancion, opciones }) = &mut app.dialogo else {
                     return;
@@ -378,8 +375,8 @@ impl Yourust {
                 }
                 *opciones = Some(resultado);
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -402,16 +399,16 @@ impl Yourust {
         };
         let OpcionPlaylist { id, titulo, .. } = opcion.clone();
 
-        let tarea = cx.background_spawn({
-            let id = id.clone();
-            async move {
-                biblioteca::agregar_a_playlist(&actual, &id, &video_id)
-                    .map_err(|error| format!("{error:#}"))
-            }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let id = id.clone();
+                async move {
+                    biblioteca::agregar_a_playlist(&actual, &id, &video_id)
+                        .map_err(|error| format!("{error:#}"))
+                }
+            },
+            move |app, resultado, cx| {
                 match resultado {
                     Ok(true) => app.avisar_un_rato(format!("Se agregó a «{titulo}»"), cx),
                     Ok(false) => app.avisar_un_rato(format!("Ya estaba en «{titulo}»"), cx),
@@ -424,8 +421,8 @@ impl Yourust {
                 if matches!(&app.playlist, EstadoPlaylist::Lista(abierta) if abierta.id == id) {
                     app.cargar_pagina_playlist(&id, cx);
                 }
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -533,16 +530,16 @@ impl Yourust {
             .as_ref()
             .and_then(Cancion::video_id)
             .map(str::to_owned);
-        let tarea = cx.background_spawn({
-            let nombre = nombre.clone();
-            async move {
-                biblioteca::crear_playlist(&actual, &nombre, video_id.as_deref())
-                    .map_err(|error| format!("{error:#}"))
-            }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| match resultado {
+        en_segundo_plano(
+            cx,
+            {
+                let nombre = nombre.clone();
+                async move {
+                    biblioteca::crear_playlist(&actual, &nombre, video_id.as_deref())
+                        .map_err(|error| format!("{error:#}"))
+                }
+            },
+            move |app, resultado, cx| match resultado {
                 Ok(id) => {
                     log::info!("playlist nueva: {id}");
                     // Queda primera en "Tus playlists", como en YouTube Music
@@ -569,8 +566,8 @@ impl Yourust {
                     log::warn!("no se pudo crear la playlist: {error}");
                     app.avisar_un_rato(format!("No se pudo crear la playlist: {error}"), cx);
                 }
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -579,23 +576,23 @@ impl Yourust {
             return;
         };
         self.anotar_nombre(&id, &nombre);
-        let tarea = cx.background_spawn({
-            let id = id.clone();
-            async move {
-                biblioteca::renombrar_playlist(&actual, &id, &nombre)
-                    .map_err(|error| format!("{error:#}"))
-            }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let id = id.clone();
+                async move {
+                    biblioteca::renombrar_playlist(&actual, &id, &nombre)
+                        .map_err(|error| format!("{error:#}"))
+                }
+            },
+            move |app, resultado, cx| {
                 if let Err(error) = resultado {
                     // La biblioteca se queda con el nombre nuevo hasta que se vuelva a
                     // pedir; la página abierta se pide de nuevo con el de verdad
                     app.cambio_fallido(&id, "No se pudo cambiar el nombre", &error, cx);
                 }
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -619,15 +616,12 @@ impl Yourust {
         let Some(actual) = sesion::actual() else {
             return;
         };
-        let tarea = cx.background_spawn({
+        en_segundo_plano(cx, {
             let id = id.clone();
             async move {
                 biblioteca::borrar_playlist(&actual, &id).map_err(|error| format!("{error:#}"))
             }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        }, move |app, resultado, cx| {
                 match resultado {
                     Ok(()) => {
                         if let EstadoBiblioteca::Lista(cargada) = &mut app.biblioteca {
@@ -653,8 +647,7 @@ impl Yourust {
                     }
                 }
                 cx.notify();
-            });
-        })
+            })
         .detach();
     }
 

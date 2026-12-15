@@ -3,13 +3,13 @@
 // día con lo que acaba de sonar). Un clic en una canción hace sonar el historial
 // entero desde esa.
 
-use gpui::{AppContext, Context};
+use gpui::Context;
 
 use crate::biblioteca::{self, GrupoHistorial};
 use crate::cola::Cola;
 use crate::sesion;
 
-use super::{Pagina, Yourust};
+use super::{Pagina, Yourust, en_segundo_plano};
 
 /// En qué anda el historial
 pub enum EstadoHistorial {
@@ -34,12 +34,10 @@ impl Yourust {
         }
         cx.notify();
 
-        let tarea = cx.background_spawn(async move {
-            biblioteca::historial(&actual).map_err(|error| format!("{error:#}"))
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            async move { biblioteca::historial(&actual).map_err(|error| format!("{error:#}")) },
+            move |app, resultado, cx| {
                 app.historial = match resultado {
                     Ok(grupos) => EstadoHistorial::Listo(grupos),
                     Err(error) => {
@@ -49,8 +47,8 @@ impl Yourust {
                 };
                 app.pedir_portadas(cx);
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 

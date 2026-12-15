@@ -16,7 +16,7 @@
 
 use std::time::Duration;
 
-use gpui::{AppContext, Context, Pixels, Point};
+use gpui::{Context, Pixels, Point};
 
 use crate::ajustes::Ajustes;
 use crate::audio::Fase;
@@ -28,7 +28,7 @@ use crate::innertube;
 use crate::tema;
 use crate::tramo::{self, Tramo};
 
-use super::{Dialogo, Yourust};
+use super::{Dialogo, Yourust, en_segundo_plano};
 
 impl Yourust {
     /// Pone una cola nueva. Con el aleatorio prendido, se mezcla (la elegida primera) y,
@@ -140,13 +140,13 @@ impl Yourust {
         };
         self.parecidas_pedidas = Some(video_id.clone());
 
-        let tarea = cx.background_spawn({
-            let video_id = video_id.clone();
-            async move { innertube::radio(&video_id).map_err(|error| format!("{error:#}")) }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let video_id = video_id.clone();
+                async move { innertube::radio(&video_id).map_err(|error| format!("{error:#}")) }
+            },
+            move |app, resultado, cx| {
                 if app
                     .parecidas_pedidas
                     .as_deref()
@@ -181,8 +181,8 @@ impl Yourust {
                         log::warn!("no se pudieron traer las parecidas a {video_id}: {error}")
                     }
                 }
-            });
-        })
+            },
+        )
         .detach();
     }
 

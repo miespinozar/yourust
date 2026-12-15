@@ -170,6 +170,7 @@ Todos los cambios de yourust quedan anotados aquí.
 - Por dentro: `src/carpetas.rs` dice dónde guarda sus cosas la app. `ProjectDirs::from("cl", "mati", "yourust")` estaba escrito en 5 lugares, y "un archivo de config que se cambia con una variable de entorno" en 3 (ajustes, reanudar, tema).
 - Por dentro: la sesión usa `cache::ahora()` para los segundos desde 1970, en vez de 3 copias de la misma cuenta.
 - Por dentro: partir un detalle como "artista • álbum • 3:26" en sus partes se hacía igual en 3 lugares; ahora es `innertube::partes`. Los episodios de la búsqueda también usan `columnas` y `portada_de_fila` de `innertube` en vez de sus propias copias.
+- Por dentro: `en_segundo_plano` (en `src/app.rs`) hace un trabajo en segundo plano y le pasa el resultado a la app cuando termina. Ese baile (`background_spawn` + `spawn` + `update`) estaba escrito a mano en 28 lugares. Devuelve la tarea, para soltarla o guardarla y poder cancelarla.
 
 ### Notas
 - `gpui_platform` necesita las features `wayland` y `x11`. Sin ellas, la app arranca sin pantalla y nunca abre la ventana.
