@@ -38,6 +38,8 @@ use std::sync::{OnceLock, RwLock};
 use gpui::{FontWeight, Pixels, Rgba, px, rgb};
 use serde_json::Value;
 
+use crate::carpetas;
+
 // ---- Cómo es un tema -------------------------------------------------------------
 
 /// Un fondo (el de "Ahora suena" o el de las páginas)
@@ -880,15 +882,7 @@ fn de_hsl(tono: f32, saturacion: f32, luz: f32) -> u32 {
 
 /// Dónde va el tema propio (para probar otro: `YOURUST_TEMA=<archivo>`)
 pub fn archivo_del_tema_propio() -> Option<PathBuf> {
-    if let Some(otro) = std::env::var_os("YOURUST_TEMA") {
-        return Some(PathBuf::from(otro));
-    }
-    let carpetas = directories::ProjectDirs::from("cl", "mati", "yourust")?;
-    Some(
-        carpetas
-            .config_dir()
-            .join("tema.json"),
-    )
+    carpetas::archivo_de_config("tema.json", "YOURUST_TEMA")
 }
 
 /// El tema propio, si hay archivo y se entiende

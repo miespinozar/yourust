@@ -23,6 +23,8 @@ use tao::platform::run_return::EventLoopExtRunReturn;
 use tao::window::WindowBuilder;
 use wry::{PageLoadEvent, WebContext, WebViewBuilder};
 
+use crate::carpetas;
+
 /// El argumento con que la app se abre a sí misma como ventanita de inicio de sesión
 pub const ARGUMENTO: &str = "--entrar";
 
@@ -38,7 +40,7 @@ const COOKIE_DE_SESION: &str = "SAPISID";
 /// La carpeta del navegador de la ventanita (se borra al terminar)
 pub fn carpeta_perfil() -> Option<PathBuf> {
     Some(
-        directories::ProjectDirs::from("cl", "mati", "yourust")?
+        carpetas::de_la_app()?
             .data_dir()
             .join("entrar"),
     )

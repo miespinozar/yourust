@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::carpetas;
+
 /// Desde este largo, algo es para volver a él en vez de escucharlo de una vez
 pub const LARGO: Duration = Duration::from_secs(20 * 60);
 
@@ -117,15 +119,7 @@ impl Puntos {
 
 /// Dónde se guarda (para probar sin tocar el de verdad: `YOURUST_REANUDAR=<archivo>`)
 fn archivo() -> Option<PathBuf> {
-    if let Some(otro) = std::env::var_os("YOURUST_REANUDAR") {
-        return Some(PathBuf::from(otro));
-    }
-    let carpetas = directories::ProjectDirs::from("cl", "mati", "yourust")?;
-    Some(
-        carpetas
-            .config_dir()
-            .join("reanudar.json"),
-    )
+    carpetas::archivo_de_config("reanudar.json", "YOURUST_REANUDAR")
 }
 
 // ---- Pruebas -------------------------------------------------------------------

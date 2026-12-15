@@ -10,20 +10,13 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use crate::carpetas;
 use crate::cola::Repetir;
 use crate::tema;
 
 /// Dónde se guardan (para probar sin tocar los de verdad: `YOURUST_AJUSTES=<archivo>`)
 fn archivo() -> Option<PathBuf> {
-    if let Some(otro) = std::env::var_os("YOURUST_AJUSTES") {
-        return Some(PathBuf::from(otro));
-    }
-    let carpetas = directories::ProjectDirs::from("cl", "mati", "yourust")?;
-    Some(
-        carpetas
-            .config_dir()
-            .join("ajustes.json"),
-    )
+    carpetas::archivo_de_config("ajustes.json", "YOURUST_AJUSTES")
 }
 
 #[derive(Clone, Debug, PartialEq)]

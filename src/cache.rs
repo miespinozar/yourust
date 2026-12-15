@@ -20,8 +20,9 @@ use std::fs::{self, File};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use directories::ProjectDirs;
 use serde_json::{Value, json};
+
+use crate::carpetas;
 
 /// Las portadas guardadas: con unos 20 KB cada una, caben miles
 pub const PORTADAS: &str = "portadas";
@@ -46,7 +47,7 @@ const VERSION_CANCIONES: u64 = 1;
 pub fn carpeta(subcarpeta: &str) -> Option<PathBuf> {
     let base = match std::env::var_os("YOURUST_CACHE") {
         Some(otra) if !otra.is_empty() => PathBuf::from(otra),
-        _ => ProjectDirs::from("cl", "mati", "yourust")?
+        _ => carpetas::de_la_app()?
             .cache_dir()
             .to_path_buf(),
     };
