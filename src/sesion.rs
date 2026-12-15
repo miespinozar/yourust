@@ -40,10 +40,18 @@ const AGENTE_WEB: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 
 // ---- La sesión -----------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Sesion {
     /// La cabecera `Cookie` entera ("SAPISID=…; SID=…; …")
     cookies: String,
+}
+
+/// Las cookies son la cuenta entera: nunca se muestran, ni en el registro ni en una
+/// prueba que falle
+impl fmt::Debug for Sesion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Sesion(<oculta>)")
+    }
 }
 
 /// Lo que se sabe de la cuenta
@@ -684,6 +692,13 @@ fn texto(valor: &Value) -> Option<String> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn la_sesion_no_muestra_sus_cookies() {
+        let mostrada = format!("{:?}", sesion());
+        assert_eq!(mostrada, "Sesion(<oculta>)");
+        assert!(!mostrada.contains("secreto"));
+    }
 
     #[test]
     fn la_sesion_solo_va_a_youtube_por_https() {
