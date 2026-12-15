@@ -124,22 +124,7 @@ fn episodio(r: &Value, programa: &str) -> Option<Cancion> {
 /// programa)
 pub(crate) fn episodio_de_busqueda(fila: &Value) -> Option<Cancion> {
     let video_id = fila["playlistItemData"]["videoId"].as_str()?;
-    let columna = |numero: usize| {
-        &fila["flexColumns"][numero]["musicResponsiveListItemFlexColumnRenderer"]["text"]
-    };
-    let partes: Vec<String> = texto(columna(1))
-        .map(|detalle| {
-            detalle
-                .split(" • ")
-                .map(|parte| {
-                    parte
-                        .trim()
-                        .to_owned()
-                })
-                .filter(|parte| !parte.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
+    let (titulo, partes) = innertube::columnas(fila);
     let (fecha, programa) = match partes.as_slice() {
         [
             fecha,
@@ -151,15 +136,11 @@ pub(crate) fn episodio_de_busqueda(fila: &Value) -> Option<Cancion> {
     };
 
     Some(Cancion {
-        titulo: texto(columna(0))?,
+        titulo: titulo?,
         artista: programa,
         duracion: None,
         album: fecha,
-        portada: fila["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"]
-            .as_array()
-            .and_then(|portadas| portadas.last())
-            .and_then(|portada| portada["url"].as_str())
-            .map(str::to_owned),
+        portada: innertube::portada_de_fila(fila),
         artista_id: None,
         origen: Origen::YouTube(video_id.to_owned()),
         entrada: None,
