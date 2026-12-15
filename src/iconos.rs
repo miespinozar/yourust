@@ -49,6 +49,8 @@ pub enum Icono {
     Mas,
     /// De dónde se toma una canción para moverla
     Arrastrar,
+    /// Lo que escuchaste (botón de la Biblioteca)
+    Historial,
     // Barra lateral
     Inicio,
     Buscar,
@@ -85,6 +87,7 @@ impl Icono {
             Icono::Borrar => "iconos/trash-2.svg",
             Icono::Mas => "iconos/plus.svg",
             Icono::Arrastrar => "iconos/grip-vertical.svg",
+            Icono::Historial => "iconos/history.svg",
             Icono::Inicio => "iconos/house.svg",
             Icono::Buscar => "iconos/search.svg",
             Icono::Explorar => "iconos/compass.svg",
