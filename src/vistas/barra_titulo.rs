@@ -73,10 +73,11 @@ pub fn dibujar(maximizada: bool) -> impl IntoElement {
                     )
                     .on_click(|_, window, _| window.zoom_window()),
                 )
-                // Cerrar: cierra la app entera
+                // Cerrar: deja la app en la bandeja (o la cierra, si así se eligió o no
+                // hay bandeja: ver app/ventana.rs)
                 .child(
                     boton_ventana("cerrar", Icono::Cerrar, tema::boton_cerrar(), tema::texto())
-                        .on_click(|_, _, cx| cx.quit()),
+                        .on_click(|_, window, _| window.remove_window()),
                 ),
         )
 }

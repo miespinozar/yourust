@@ -18,6 +18,7 @@ mod entrar;
 mod explorar;
 mod fondo;
 mod iconos;
+mod inicio_sesion;
 mod innertube;
 mod karaoke;
 mod letras;
@@ -37,10 +38,7 @@ mod vistas;
 
 use std::borrow::Cow;
 
-use gpui::{
-    App, Bounds, KeyBinding, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,
-    WindowDecorations, WindowOptions, actions, prelude::*, px, size,
-};
+use gpui::{App, KeyBinding, QuitMode, actions, prelude::*};
 use gpui_platform::application;
 
 use crate::ajustes::Ajustes;
@@ -80,6 +78,11 @@ fn main() {
         entrar::ventanita(carpeta.into());
         return;
     }
+    // `yourust --bandeja`: abrir escondida en la bandeja, sin ventana (así se abre al
+    // iniciar sesión: ver inicio_sesion.rs)
+    let escondida = argumentos
+        .iter()
+        .any(|argumento| argumento == inicio_sesion::ARGUMENTO);
 
     // Registro: avisos de todo, y más detalle de GPUI y de yourust.
     // Se puede cambiar con RUST_LOG, por ejemplo: RUST_LOG=debug cargo run
@@ -96,7 +99,7 @@ fn main() {
     // Los íconos van dentro del ejecutable (ver iconos.rs)
     application()
         .with_assets(Recursos)
-        .run(|cx: &mut App| {
+        .run(move |cx: &mut App| {
             // Las fuentes abiertas que usan los temas van dentro de la app (Inter, Figtree
             // y DM Sans, con licencia OFL: assets/fuentes). Las que no se pueden repartir
             // (como SF Pro o Segoe UI) se cambian por la más parecida de estas.
@@ -118,28 +121,25 @@ fn main() {
                     .all_font_names(),
             );
 
-            // Tamaño inicial de la ventana, centrada en la pantalla
-            let tamano = Bounds::centered(None, size(px(1200.0), px(780.0)), cx);
+            // La app vive aparte de su ventana: cerrar la ventana no la cierra, porque
+            // puede quedar en la bandeja. Se cierra con "Salir" o cuando la ventana se
+            // cierra sin bandeja (ver app/ventana.rs).
+            cx.set_quit_mode(QuitMode::Explicit);
+            let app = cx.new(Yourust::new);
 
-            let opciones = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(tamano)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("yourust".into()),
-                    ..Default::default()
-                }),
-                // Así KDE agrupa la ventana con el ícono de la app
-                app_id: Some("yourust".into()),
-                window_min_size: Some(size(px(800.0), px(500.0))),
-                // Sin el marco de KDE: yourust dibuja su propia barra y botones.
-                // El fondo transparente deja ver la sombra y las esquinas redondeadas.
-                window_decorations: Some(WindowDecorations::Client),
-                window_background: WindowBackgroundAppearance::Transparent,
-                ..Default::default()
-            };
+            // Cada vez que se cierra una ventana, la app ve si era la suya. Esto además
+            // mantiene viva la app mientras no tenga ventana.
+            let vigilada = app.clone();
+            cx.on_window_closed(move |cx, id| {
+                vigilada.update(cx, |app, cx| app.ventana_cerrada(id, cx));
+            })
+            .detach();
 
-            // Abrir la ventana es asíncrono: se lanza y queda corriendo sola
-            cx.open_window(opciones, |window, cx| cx.new(|cx| Yourust::new(window, cx)))
-                .detach_and_log_err(cx);
+            if escondida {
+                app.update(cx, |app, cx| app.esperar_la_bandeja(cx));
+            } else {
+                Yourust::abrir_ventana(app, cx);
+            }
 
             // Las teclas de la caja de texto (borrar, flechas, copiar, pegar, Enter…)
             cx.bind_keys(vistas::caja_texto::teclas());

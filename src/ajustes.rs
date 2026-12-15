@@ -1,6 +1,6 @@
 // Las preferencias que se recuerdan al volver a abrir la app: repetir, aleatorio,
-// saltar el silencio del final, la velocidad y el tono, el crossfade, el ecualizador y
-// el tema. Van en ~/.config/yourust/ajustes.json.
+// saltar el silencio del final, la velocidad y el tono, el crossfade, el ecualizador,
+// el tema y si la X manda la app a la bandeja. Van en ~/.config/yourust/ajustes.json.
 //
 // Como en la caché, un archivo que no se entiende (o al que le falta algo) no rompe
 // nada: lo que no se pudo leer queda como viene de fábrica.
@@ -47,6 +47,8 @@ pub struct Ajustes {
     pub efecto_letra: Option<String>,
     /// El zoom, en porcentaje
     pub zoom: u32,
+    /// Que la X esconda la ventana en la bandeja en vez de cerrar la app
+    pub cerrar_a_la_bandeja: bool,
 }
 
 impl Default for Ajustes {
@@ -65,6 +67,7 @@ impl Default for Ajustes {
             fuente: None,
             efecto_letra: None,
             zoom: 100,
+            cerrar_a_la_bandeja: true,
         }
     }
 }
@@ -141,6 +144,9 @@ impl Ajustes {
             zoom: valor["zoom"]
                 .as_u64()
                 .map_or(de_fabrica.zoom, |zoom| zoom as u32),
+            cerrar_a_la_bandeja: valor["cerrar_a_la_bandeja"]
+                .as_bool()
+                .unwrap_or(de_fabrica.cerrar_a_la_bandeja),
         }
     }
 
@@ -164,6 +170,7 @@ impl Ajustes {
             "fuente": self.fuente,
             "efecto_letra": self.efecto_letra,
             "zoom": self.zoom,
+            "cerrar_a_la_bandeja": self.cerrar_a_la_bandeja,
         })
     }
 }
@@ -208,6 +215,7 @@ mod pruebas {
             fuente: Some("Hack".into()),
             efecto_letra: Some("brillo".into()),
             zoom: 125,
+            cerrar_a_la_bandeja: false,
         };
         assert_eq!(Ajustes::leer(&ajustes.escribir()), ajustes);
     }

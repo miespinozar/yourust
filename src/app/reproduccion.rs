@@ -232,6 +232,7 @@ impl Yourust {
                     .to_owned()
             }),
             zoom: tema::zoom(),
+            cerrar_a_la_bandeja: self.cerrar_a_la_bandeja,
         }
         .guardar();
     }
