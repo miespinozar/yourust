@@ -18,13 +18,13 @@
 use std::fmt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use anyhow::Context as _;
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 
-use crate::red;
+use crate::{cache, red};
 
 /// Dónde va en el llavero
 const LLAVERO_SERVICIO: &str = "yourust";
@@ -296,10 +296,7 @@ fn pedir_firmado(
             "gl": "CL",
         }
     });
-    let ahora = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or(Duration::ZERO)
-        .as_secs();
+    let ahora = cache::ahora();
 
     let mut respuesta = red::cliente()
         .post(format!("{origen}/youtubei/v1/{ruta}?prettyPrint=false"))
@@ -338,10 +335,7 @@ pub(crate) fn avisar_music(
         "el aviso no es para YouTube: no se manda la sesión"
     );
     let origen = "https://music.youtube.com";
-    let ahora = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or(Duration::ZERO)
-        .as_secs();
+    let ahora = cache::ahora();
 
     let respuesta = red::cliente()
         .get(url)
@@ -468,10 +462,7 @@ pub fn mantener() -> Mantenimiento {
 /// minutos (y ytm-rs, de quien es el cuerpo del pedido)
 fn renovar_cookies() -> anyhow::Result<()> {
     let sesion = actual().context("no hay sesión")?;
-    let ahora = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or(Duration::ZERO)
-        .as_secs();
+    let ahora = cache::ahora();
     if !toca_renovar(ULTIMA_RENOVACION.load(Ordering::Relaxed), ahora) {
         return Ok(());
     }
