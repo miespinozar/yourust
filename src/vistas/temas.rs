@@ -6,7 +6,7 @@
 use gpui::{AnyElement, Context, ElementId, FontWeight, IntoElement, div, prelude::*, rgb};
 
 use crate::app::Yourust;
-use crate::tema::{self, EfectoLetra, Tema};
+use crate::tema::{self, EfectoLetra, Tema, Vidrio};
 use crate::vistas::dialogo::{boton_listo, chip, tarjeta};
 
 /// Ancho de la ventanita (más ancha que las otras: es una grilla)
@@ -89,6 +89,8 @@ pub fn dibujar(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                         ),
                 ),
         )
+        // El fondo de la ventana: sólido o vidrio
+        .child(seccion_vidrio(cx))
         // El efecto de la letra
         .child(seccion_efecto(cx))
         // La fuente
@@ -120,6 +122,86 @@ pub fn dibujar(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                 .child(boton_listo(cx)),
         )
         .into_any_element()
+}
+
+/// Sólido o vidrio y, con el vidrio, cuánta transparencia. Vale para cualquier tema.
+fn seccion_vidrio(cx: &Context<Yourust>) -> impl IntoElement {
+    let elegido = tema::vidrio();
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Fondo de la ventana"),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(chip(
+                    "fondo-solido",
+                    "Sólido".into(),
+                    elegido.is_none(),
+                    cx,
+                    |app, cx| app.poner_vidrio(None, cx),
+                ))
+                .child(chip(
+                    "fondo-vidrio",
+                    "Vidrio".into(),
+                    elegido.is_some(),
+                    cx,
+                    // Al prenderlo, con transparencia media
+                    move |app, cx| app.poner_vidrio(Some(elegido.unwrap_or(Vidrio::Medio)), cx),
+                )),
+        )
+        // La transparencia, solo con el vidrio
+        .when(elegido.is_some(), |seccion| {
+            seccion.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(tema::texto_suave())
+                            .child("Transparencia"),
+                    )
+                    .children(
+                        Vidrio::TODOS
+                            .iter()
+                            .enumerate()
+                            .map(|(numero, &vidrio)| {
+                                chip(
+                                    ElementId::named_usize("vidrio", numero),
+                                    vidrio
+                                        .nombre()
+                                        .to_owned(),
+                                    elegido == Some(vidrio),
+                                    cx,
+                                    move |app, cx| app.poner_vidrio(Some(vidrio), cx),
+                                )
+                            }),
+                    ),
+            )
+        })
+        .child(
+            div()
+                .text_sm()
+                .text_color(tema::texto_suave())
+                .child(
+                    "El vidrio deja ver el escritorio desenfocado detrás de la app. \
+                     Necesita el efecto Desenfoque de KDE (Preferencias del sistema › \
+                     Gestión de ventanas › Efectos del escritorio).",
+                ),
+        )
 }
 
 fn seccion_efecto(cx: &Context<Yourust>) -> impl IntoElement {

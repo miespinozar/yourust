@@ -5,9 +5,9 @@
 // Basado en el ejemplo window_shadow.rs de GPUI.
 
 use gpui::{
-    AnyElement, Bounds, BoxShadow, CursorStyle, Decorations, HitboxBehavior, Hsla, IntoElement,
-    MouseButton, Pixels, Point, ResizeEdge, Size, Tiling, Window, canvas, div, point, prelude::*,
-    px, transparent_black,
+    AnyElement, Bounds, BoxShadow, Corners, CursorStyle, Decorations, HitboxBehavior, Hsla,
+    IntoElement, MouseButton, Pixels, Point, ResizeEdge, Size, Tiling, Window, canvas, div, point,
+    prelude::*, px, transparent_black,
 };
 
 use crate::tema;
@@ -20,6 +20,8 @@ const REDONDEO: Pixels = px(10.0);
 
 /// Envuelve el contenido de la app con el marco de la ventana
 pub fn envolver(window: &mut Window, contenido: impl IntoElement) -> AnyElement {
+    // Con el vidrio, KWin desenfoca lo que hay detrás (GPUI no hace nada si no cambió)
+    window.set_background_appearance(tema::fondo_de_la_ventana());
     let decoraciones = window.window_decorations();
 
     // Si KDE dibuja el marco (por ejemplo en X11), no hace falta nada
@@ -36,6 +38,13 @@ pub fn envolver(window: &mut Window, contenido: impl IntoElement) -> AnyElement 
 
     // Maximizada o en mosaico: sin sombra, sin esquinas y sin bordes
     let suelta = !tiling.is_tiled();
+
+    // Las esquinas de la ventana, para que el desenfoque del vidrio no se salga de ellas
+    window.set_client_corner_radii(if suelta {
+        Corners::all(REDONDEO)
+    } else {
+        Corners::default()
+    });
 
     div()
         .id("marco")

@@ -17,11 +17,12 @@
 use std::time::Duration;
 
 use gpui::{
-    App, AppContext, Bounds, Context, Entity, TitlebarOptions, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowDecorations, WindowId, WindowOptions, point, px, size,
+    App, AppContext, Bounds, Context, Entity, TitlebarOptions, Window, WindowBounds,
+    WindowDecorations, WindowId, WindowOptions, point, px, size,
 };
 
 use crate::inicio_sesion;
+use crate::tema;
 use crate::vistas::mini::MiniReproductor;
 
 use super::Yourust;
@@ -64,9 +65,10 @@ impl Yourust {
             app_id: Some("yourust".into()),
             window_min_size: Some(size(px(800.0), px(500.0))),
             // Sin el marco de KDE: yourust dibuja su propia barra y botones.
-            // El fondo transparente deja ver la sombra y las esquinas redondeadas.
+            // El fondo transparente deja ver la sombra y las esquinas redondeadas (y con
+            // el vidrio, además, el escritorio desenfocado: ver `tema::Vidrio`).
             window_decorations: Some(WindowDecorations::Client),
-            window_background: WindowBackgroundAppearance::Transparent,
+            window_background: tema::fondo_de_la_ventana(),
             ..Default::default()
         };
 
@@ -240,7 +242,7 @@ impl Yourust {
             is_resizable: false,
             // Sin el marco de KDE, igual que la ventana principal
             window_decorations: Some(WindowDecorations::Client),
-            window_background: WindowBackgroundAppearance::Transparent,
+            window_background: tema::fondo_de_la_ventana(),
             ..Default::default()
         };
         let abrir = cx.open_window(opciones, move |_, cx| {

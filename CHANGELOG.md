@@ -5,6 +5,7 @@ Todos los cambios de yourust quedan anotados aquí.
 ## [Sin publicar]
 
 ### Agregado
+- **Vidrio**: en Opciones › Temas, el fondo de la ventana puede ser sólido o de vidrio, con transparencia poca, media, mucha o máxima (casi puro desenfoque, como los paneles de Plasma). Con el vidrio la app queda translúcida y detrás se ve el escritorio desenfocado por KWin (GPUI lo pide con el protocolo `ext-background-effect`, solo en la forma de la ventana: sin la sombra y con las esquinas redondeadas). Vale para cualquier tema y para el mini reproductor, y se prende o apaga al tiro, sin reiniciar. Los fondos (el de la ventana, el de la portada, las barras) tapan menos; los menús y ventanitas siguen sólidos para que se lean. Se guarda en los ajustes (`vidrio`).
 - Esqueleto de la app con GPUI 0.3.0: ventana, barra lateral con las páginas Inicio, Explorar y Biblioteca, contenido de ejemplo y barra del reproductor abajo.
 - Colores del modo oscuro, todos juntos en `src/tema.rs`.
 - Fuente Noto Sans en toda la app, porque la fuente por defecto de GPUI no existe en Linux.
