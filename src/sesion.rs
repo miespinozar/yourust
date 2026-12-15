@@ -317,11 +317,18 @@ fn pedir_firmado(
 /// Un aviso a YouTube Music como la cuenta: un GET a una URL que mandó YouTube (las de
 /// las estadísticas de reproducción, ver escuchas.rs), con lo que se le suma a la URL.
 /// No se lee la respuesta: solo importa que YouTube la haya aceptado.
+///
+/// La URL viene en una respuesta, y el aviso lleva las cookies de la sesión: solo se
+/// manda a YouTube y por https (ver `es_de_youtube`).
 pub(crate) fn avisar_music(
     sesion: &Sesion,
     url: &str,
     datos: &[(&str, &str)],
 ) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        es_de_youtube(url),
+        "el aviso no es para YouTube: no se manda la sesión"
+    );
     let origen = "https://music.youtube.com";
     let ahora = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -390,6 +397,18 @@ const ENTRE_RENOVACIONES: u64 = 60;
 
 /// Cuándo se renovó la última vez (segundos desde 1970)
 static ULTIMA_RENOVACION: AtomicU64 = AtomicU64::new(0);
+
+/// Si una URL es de YouTube y va cifrada: https y youtube.com (o un subdominio, como
+/// s.youtube.com). Solo a esas se les mandan las cookies.
+fn es_de_youtube(url: &str) -> bool {
+    let Ok(url) = url::Url::parse(url) else {
+        return false;
+    };
+    url.scheme() == "https"
+        && url
+            .host_str()
+            .is_some_and(|dominio| dominio == "youtube.com" || dominio.ends_with(".youtube.com"))
+}
 
 /// Google dijo que la sesión ya no existe (respondió 401 al renovar)
 #[derive(Debug)]
@@ -665,6 +684,17 @@ fn texto(valor: &Value) -> Option<String> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn la_sesion_solo_va_a_youtube_por_https() {
+        assert!(es_de_youtube("https://s.youtube.com/api/stats/playback?docid=abc"));
+        assert!(es_de_youtube("https://youtube.com/x"));
+        assert!(!es_de_youtube("http://s.youtube.com/api/stats/playback"), "sin cifrar");
+        assert!(!es_de_youtube("https://youtube.com.otro.net/x"), "otro dominio");
+        assert!(!es_de_youtube("https://malyoutube.com/x"), "otro dominio");
+        assert!(!es_de_youtube("https://s.youtube.com@otro.net/x"), "usuario falso");
+        assert!(!es_de_youtube("no es una url"));
+    }
 
     fn sesion() -> Sesion {
         Sesion::new("SID=uno; SAPISID=secreto; __Secure-3PAPISID=otro")

@@ -156,6 +156,9 @@ Todos los cambios de yourust quedan anotados aquí.
 - **Limitador de picos** (`src/limitador.rs`), como el de Spotify: al subir una canción bajita, sus picos se saturarían, así que el limitador los mantiene en −1 dB. Mira 2 ms hacia adelante (la salida va con ese retraso) para bajar antes de que llegue el pico, y suelta de a poco en unos 100 ms. Bajo el techo no cambia nada. La normalización y el limitador van juntos en `Limitado`, que envuelve lo que suena; el volumen de la barra se aplica después, en el `Player`, y como nunca pasa de 1 no puede saturar.
 - Ya no aparece "audio stream error: Buffer underrun/overrun occurred." en la terminal. En `cargo run`, Symphonia decodificaba sin optimizar y el audio no alcanzaba a llegar a la tarjeta de sonido. Ahora las dependencias se compilan con `opt-level = 2` también en debug. Los errores de la tarjeta de sonido pasan por el registro y los cortes de un instante solo se ven con `RUST_LOG=yourust=debug`.
 
+### Seguridad
+- Los avisos de escuchas (que llevan las cookies de la sesión) solo se mandan a `https` y a `youtube.com` o sus subdominios. La URL viene en la respuesta de `/player`, así que antes se usaba tal cual. Prueba: que la sesión solo vaya a YouTube por https (sin cifrar, otro dominio, un dominio que termina parecido, un usuario falso en la URL).
+
 ### Notas
 - `gpui_platform` necesita las features `wayland` y `x11`. Sin ellas, la app arranca sin pantalla y nunca abre la ventana.
 - En Fedora hacen falta `libxkbcommon-x11-devel` (para compilar) y `alsa-lib-devel` (para el audio).
