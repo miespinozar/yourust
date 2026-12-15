@@ -345,6 +345,7 @@ impl Yourust {
         );
         tema::poner_zoom(ajustes.zoom);
         tema::poner_vidrio(ajustes.vidrio);
+        tema::poner_modo(ajustes.modo);
         audio
             .estado
             .ecualizador
@@ -534,6 +535,8 @@ impl Render for Yourust {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Los temas con acento de portada lo sacan de la canción que suena
         tema::poner_color_de_portada(self.color_de_portada());
+        // Si el escritorio está en claro (para el modo "Como el sistema")
+        tema::poner_sistema_claro(tema::apariencia_clara(window.appearance()));
         // El zoom: los textos y espacios de GPUI van en rems
         window.set_rem_size(tema::rem());
 

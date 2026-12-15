@@ -6,7 +6,7 @@
 use gpui::{AnyElement, Context, ElementId, FontWeight, IntoElement, div, prelude::*, rgb};
 
 use crate::app::Yourust;
-use crate::tema::{self, EfectoLetra, Tema, Vidrio};
+use crate::tema::{self, EfectoLetra, Modo, Tema, Vidrio};
 use crate::vistas::dialogo::{boton_listo, chip, tarjeta};
 
 /// Ancho de la ventanita (más ancha que las otras: es una grilla)
@@ -89,6 +89,8 @@ pub fn dibujar(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                         ),
                 ),
         )
+        // Claro u oscuro
+        .child(seccion_modo(cx))
         // El fondo de la ventana: sólido o vidrio
         .child(seccion_vidrio(cx))
         // El efecto de la letra
@@ -122,6 +124,42 @@ pub fn dibujar(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                 .child(boton_listo(cx)),
         )
         .into_any_element()
+}
+
+/// Claro, oscuro o como el sistema. Vale para cualquier tema.
+fn seccion_modo(cx: &Context<Yourust>) -> impl IntoElement {
+    let elegido = tema::modo();
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Modo"),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .children(
+                    Modo::TODOS
+                        .iter()
+                        .enumerate()
+                        .map(|(numero, &modo)| {
+                            chip(
+                                ElementId::named_usize("modo", numero),
+                                modo.nombre()
+                                    .to_owned(),
+                                elegido == modo,
+                                cx,
+                                move |app, cx| app.poner_modo(modo, cx),
+                            )
+                        }),
+                ),
+        )
 }
 
 /// Sólido o vidrio y, con el vidrio, cuánta transparencia. Vale para cualquier tema.
@@ -417,7 +455,8 @@ fn vista_previa(
     elegido: bool,
     cx: &Context<Yourust>,
 ) -> impl IntoElement {
-    let colores = opcion.colores;
+    // Como se vería con el modo puesto (claro u oscuro)
+    let colores = tema::colores_con_modo(&opcion);
     let clave = opcion
         .clave
         .clone();

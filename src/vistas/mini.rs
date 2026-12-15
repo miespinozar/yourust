@@ -94,6 +94,8 @@ impl Render for MiniReproductor {
 
         // El zoom y la fuente, como en la ventana grande
         window.set_rem_size(tema::rem());
+        // Y si el escritorio está en claro (por si la ventana grande está en la bandeja)
+        tema::poner_sistema_claro(tema::apariencia_clara(window.appearance()));
         // El vidrio, como en la ventana grande: desenfocado detrás y con sus esquinas
         // (las de `rounded_lg`: medio rem)
         window.set_background_appearance(tema::fondo_de_la_ventana());
