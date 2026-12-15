@@ -29,6 +29,16 @@ const SALTO: i64 = 5;
 /// Tamaño de la bolita de las barras (en píxeles)
 const BOLITA: f32 = 12.0;
 
+/// Alto de los deslizadores (el progreso y el volumen): más que la barra, para que
+/// sea fácil atinarle con el mouse. La fila del progreso mide lo mismo: si no, mide lo
+/// que el texto de los tiempos (19 px, por el alto de línea) y la columna no cabe.
+const ALTO_DESLIZADOR: f32 = 14.0;
+
+/// Lo más baja que puede ser la barra, aunque el tema diga menos: el botón de play
+/// (40), el espacio (8) y el progreso (14), con 4 de aire arriba y abajo y el borde.
+/// Con menos, el play toca el borde de arriba y la bolita el de abajo.
+const ALTO_MINIMO: f32 = 72.0;
+
 /// Las dos barras que se pueden mover con el mouse
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Deslizador {
@@ -38,14 +48,14 @@ pub enum Deslizador {
 
 pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     // Cómo es la barra lo dice el tema: pegada abajo o flotando, con su alto y su color.
-    // Nunca más baja que 68 px: aquí lleva dos filas (los botones y el progreso).
+    // Nunca más baja que `ALTO_MINIMO`: aquí lleva dos filas (los botones y el progreso).
     let barra = tema::barra_reproductor();
     div()
         // Tamaño y orden: tres columnas
         .h(tema::z(
             barra
                 .alto
-                .max(68.0),
+                .max(ALTO_MINIMO),
         ))
         .flex_none()
         .flex()
@@ -244,6 +254,7 @@ fn controles(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .child(
             div()
                 .w_full()
+                .h(tema::z(ALTO_DESLIZADOR))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -504,7 +515,7 @@ fn deslizador(
         .id(id)
         // Más alto que la barra, para que sea fácil atinarle con el mouse
         .flex_1()
-        .h(tema::z(14.0))
+        .h(tema::z(ALTO_DESLIZADOR))
         .flex()
         .items_center()
         .relative()
