@@ -363,37 +363,31 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
         // Crossfade y el botón del ecualizador
         .child(seccion_crossfade(app, cx))
         // Saltar silencios
-        .child(
-            div()
-                .id("saltar-silencios")
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .cursor_pointer()
-                .on_click(cx.listener(|app, _, _, cx| app.alternar_saltar_silencios(cx)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("Saltar el silencio del final"),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(tema::texto_suave())
-                                .child(
-                                    "Si una canción termina con varios segundos callada, pasa a la siguiente.",
-                                ),
-                        ),
-                )
-                .child(interruptor(saltar)),
-        )
+        .child(fila_interruptor(
+            "saltar-silencios",
+            "Saltar el silencio del final",
+            "Si una canción termina con varios segundos callada, pasa a la siguiente.",
+            saltar,
+            cx,
+            |app, cx| app.alternar_saltar_silencios(cx),
+        ))
+        // La bandeja y el inicio de sesión (ver app/ventana.rs)
+        .child(fila_interruptor(
+            "cerrar-a-la-bandeja",
+            "Cerrar a la bandeja",
+            "La X esconde la ventana y la música sigue. Para cerrar yourust: Salir, en el menú del ícono.",
+            app.cierra_a_la_bandeja(),
+            cx,
+            |app, cx| app.alternar_cerrar_a_la_bandeja(cx),
+        ))
+        .child(fila_interruptor(
+            "al-iniciar-sesion",
+            "Abrir al iniciar sesión",
+            "yourust parte escondido en la bandeja, listo para sonar.",
+            app.abre_al_iniciar_sesion(),
+            cx,
+            |app, cx| app.alternar_al_iniciar_sesion(cx),
+        ))
         .child(
             div()
                 .flex()
@@ -802,6 +796,45 @@ pub(crate) fn chip(
 }
 
 /// Un interruptor de prendido / apagado
+/// Una opción que se prende o apaga: su nombre, una explicación chiquita abajo y el
+/// interruptor a la derecha. Un clic en cualquier parte de la fila la cambia.
+fn fila_interruptor(
+    id: &'static str,
+    titulo: &'static str,
+    detalle: &'static str,
+    prendido: bool,
+    cx: &Context<Yourust>,
+    al_cambiar: impl Fn(&mut Yourust, &mut Context<Yourust>) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .cursor_pointer()
+        .on_click(cx.listener(move |app, _, _, cx| al_cambiar(app, cx)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(titulo),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(tema::texto_suave())
+                        .child(detalle),
+                ),
+        )
+        .child(interruptor(prendido))
+}
+
 fn interruptor(prendido: bool) -> impl IntoElement {
     let fondo = if prendido {
         tema::acento()
