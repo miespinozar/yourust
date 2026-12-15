@@ -344,6 +344,7 @@ impl Yourust {
                 .and_then(tema::EfectoLetra::desde_clave),
         );
         tema::poner_zoom(ajustes.zoom);
+        tema::poner_vidrio(ajustes.vidrio);
         audio
             .estado
             .ecualizador
@@ -536,13 +537,15 @@ impl Render for Yourust {
         // El zoom: los textos y espacios de GPUI van en rems
         window.set_rem_size(tema::rem());
 
-        // El fondo de toda la app, si el tema pide la portada detrás de las páginas
+        // El fondo de toda la app, si el tema pide la portada detrás de las páginas. Con
+        // el vidrio, deja ver el escritorio.
         let fondo_de_paginas = (tema::fondo_paginas() != tema::FondoAhoraSuena::Liso).then(|| {
             div()
                 .absolute()
                 .top_0()
                 .left_0()
                 .size_full()
+                .opacity(tema::opacidad_del_fondo())
                 .child(fondo::dibujar_paginas(
                     &self.paleta_actual(),
                     self.segundos(),
@@ -557,8 +560,13 @@ impl Render for Yourust {
             .size_full()
             .flex()
             .flex_col()
-            // Colores y fuente
-            .bg(tema::fondo())
+            // Colores y fuente. Con el vidrio y un fondo de páginas, ese es el fondo: dos
+            // fondos translúcidos uno encima del otro taparían más de la cuenta.
+            .bg(if fondo_de_paginas.is_some() && tema::vidrio().is_some() {
+                gpui::transparent_black().into()
+            } else {
+                tema::con_vidrio(tema::fondo())
+            })
             .text_color(tema::texto())
             .font_family(tema::fuente())
             .when(tema::negrita(), |app| {

@@ -19,7 +19,7 @@ pub fn dibujar(maximizada: bool) -> impl IntoElement {
         .justify_between()
         .px_3()
         // Colores
-        .bg(tema::fondo_barras())
+        .bg(tema::con_vidrio(tema::fondo_barras()))
         .border_b_1()
         .border_color(tema::borde())
         // Arrastrar para mover la ventana; doble clic para maximizar

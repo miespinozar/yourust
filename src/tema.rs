@@ -35,7 +35,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::{OnceLock, RwLock};
 
-use gpui::{FontWeight, Pixels, Rgba, px, rgb};
+use gpui::{FontWeight, Pixels, Rgba, WindowBackgroundAppearance, px, rgb};
 use serde_json::Value;
 
 use crate::carpetas;
@@ -1114,6 +1114,118 @@ pub fn rem() -> Pixels {
     z(16.0)
 }
 
+// ---- El vidrio ---------------------------------------------------------------------
+
+/// El fondo de la ventana como vidrio: la app se vuelve translúcida y detrás se ve el
+/// escritorio desenfocado. El desenfoque lo hace KWin (GPUI se lo pide con el protocolo
+/// ext-background-effect, solo en la forma de la ventana: sin la sombra y con las
+/// esquinas redondeadas). Vale para cualquier tema: solo cambia cuánto tapa el fondo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Vidrio {
+    /// Se ve poco del escritorio
+    Poco,
+    Medio,
+    Mucho,
+    /// Casi puro desenfoque, como los paneles de Plasma
+    Maximo,
+}
+
+impl Vidrio {
+    pub const TODOS: [Vidrio; 4] = [
+        Vidrio::Poco,
+        Vidrio::Medio,
+        Vidrio::Mucho,
+        Vidrio::Maximo,
+    ];
+
+    /// Cómo se llama en Opciones (es la transparencia)
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Vidrio::Poco => "Poca",
+            Vidrio::Medio => "Media",
+            Vidrio::Mucho => "Mucha",
+            Vidrio::Maximo => "Máxima",
+        }
+    }
+
+    /// Cómo se guarda en los ajustes
+    pub fn clave(self) -> &'static str {
+        match self {
+            Vidrio::Poco => "poco",
+            Vidrio::Medio => "medio",
+            Vidrio::Mucho => "mucho",
+            Vidrio::Maximo => "maximo",
+        }
+    }
+
+    pub fn desde_clave(clave: &str) -> Option<Self> {
+        Self::TODOS
+            .into_iter()
+            .find(|vidrio| vidrio.clave() == clave)
+    }
+
+    /// Cuánto tapa el fondo de la app (1 sería sólido)
+    pub fn opacidad(self) -> f32 {
+        match self {
+            Vidrio::Poco => 0.82,
+            Vidrio::Medio => 0.62,
+            Vidrio::Mucho => 0.42,
+            Vidrio::Maximo => 0.18,
+        }
+    }
+
+    fn numero(vidrio: Option<Self>) -> u8 {
+        match vidrio {
+            None => 0,
+            Some(Vidrio::Poco) => 1,
+            Some(Vidrio::Medio) => 2,
+            Some(Vidrio::Mucho) => 3,
+            Some(Vidrio::Maximo) => 4,
+        }
+    }
+}
+
+/// El vidrio puesto (0: sólido; ver `Vidrio::numero`)
+static VIDRIO: AtomicU8 = AtomicU8::new(0);
+
+pub fn poner_vidrio(vidrio: Option<Vidrio>) {
+    VIDRIO.store(Vidrio::numero(vidrio), Ordering::Relaxed);
+}
+
+pub fn vidrio() -> Option<Vidrio> {
+    match VIDRIO.load(Ordering::Relaxed) {
+        1 => Some(Vidrio::Poco),
+        2 => Some(Vidrio::Medio),
+        3 => Some(Vidrio::Mucho),
+        4 => Some(Vidrio::Maximo),
+        _ => None,
+    }
+}
+
+/// Cuánto tapan los fondos (el de la ventana, el de la portada, las barras): 1 sin
+/// vidrio
+pub fn opacidad_del_fondo() -> f32 {
+    vidrio().map_or(1.0, Vidrio::opacidad)
+}
+
+/// Un fondo con el vidrio puesto: igual, pero dejando ver el escritorio
+pub fn con_vidrio(color: Rgba) -> Rgba {
+    Rgba {
+        a: color.a * opacidad_del_fondo(),
+        ..color
+    }
+}
+
+/// Cómo pide la ventana su fondo: desenfocado con el vidrio, transparente si no (para
+/// la sombra y las esquinas redondeadas, que dibuja la app)
+pub fn fondo_de_la_ventana() -> WindowBackgroundAppearance {
+    if vidrio().is_some() {
+        WindowBackgroundAppearance::Blurred
+    } else {
+        WindowBackgroundAppearance::Transparent
+    }
+}
+
 // ---- Lo que usa el resto de la app -----------------------------------------------------
 
 /// Fondo general de la ventana
@@ -1197,28 +1309,29 @@ pub fn color_menu() -> Rgba {
     rgb(colores().menu)
 }
 
-/// La barra lateral: el color de las barras, tan tapado como diga el tema
+/// La barra lateral: el color de las barras, tan tapado como diga el tema (y el vidrio)
 pub fn fondo_barra_lateral() -> Rgba {
-    Rgba {
+    con_vidrio(Rgba {
         a: del_tema(|tema| tema.barra_lateral),
         ..fondo_barras()
-    }
+    })
 }
 
 pub fn barra_reproductor() -> BarraReproductor {
     del_tema(|tema| tema.barra_reproductor)
 }
 
-/// El fondo de la barra del reproductor, con su color y tan tapado como diga el tema
+/// El fondo de la barra del reproductor, con su color y tan tapado como diga el tema (y
+/// el vidrio)
 pub fn fondo_barra_reproductor() -> Rgba {
     let barra = barra_reproductor();
     let color = barra
         .color
         .map_or_else(fondo_barras, rgb);
-    Rgba {
+    con_vidrio(Rgba {
         a: barra.alfa,
         ..color
-    }
+    })
 }
 
 /// El color de lo avanzado en la barra de progreso (y la del volumen)
@@ -1343,6 +1456,21 @@ pub fn boton_cerrar() -> Rgba {
 mod pruebas {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn el_vidrio_se_guarda_y_tapa_menos_mientras_mas_transparente() {
+        for vidrio in Vidrio::TODOS {
+            assert_eq!(Vidrio::desde_clave(vidrio.clave()), Some(vidrio));
+        }
+        assert_eq!(Vidrio::desde_clave("otro"), None);
+        let opacidades = Vidrio::TODOS.map(Vidrio::opacidad);
+        assert!(opacidades.is_sorted_by(|a, b| a > b), "{opacidades:?}");
+        assert!(
+            opacidades
+                .iter()
+                .all(|opacidad| (0.0..1.0).contains(opacidad))
+        );
+    }
 
     #[test]
     fn todos_los_temas_de_la_app_se_leen_y_el_primero_es_el_de_siempre() {

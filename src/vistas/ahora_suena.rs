@@ -39,6 +39,9 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             div()
                 .absolute()
                 .size_full()
+                // Con el vidrio, deja ver el escritorio (un poco menos que las otras
+                // páginas: queda encima del fondo de la ventana, y la letra se lee mejor)
+                .opacity(tema::opacidad_del_fondo())
                 .child(fondo::dibujar_segun_tema(
                     &app.paleta_actual(),
                     app.segundos(),

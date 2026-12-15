@@ -513,6 +513,7 @@ impl Yourust {
                     .to_owned()
             }),
             zoom: tema::zoom(),
+            vidrio: tema::vidrio(),
             cerrar_a_la_bandeja: self.cerrar_a_la_bandeja,
         }
         .guardar();
@@ -553,6 +554,14 @@ impl Yourust {
     /// El zoom de toda la app
     pub fn poner_zoom(&mut self, porcentaje: u32, cx: &mut Context<Self>) {
         tema::poner_zoom(porcentaje);
+        self.guardar_ajustes();
+        cx.refresh_windows();
+    }
+
+    /// El fondo de la ventana: vidrio (con cuánta transparencia) o sólido (`None`). Las
+    /// ventanas se lo piden a KWin al redibujarse (ver `marco::envolver`).
+    pub fn poner_vidrio(&mut self, vidrio: Option<tema::Vidrio>, cx: &mut Context<Self>) {
+        tema::poner_vidrio(vidrio);
         self.guardar_ajustes();
         cx.refresh_windows();
     }

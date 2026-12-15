@@ -10,8 +10,8 @@
 // ventanita → "Mantener por encima de otras" (el mismo menú de la ventana grande).
 
 use gpui::{
-    Context, Entity, FontWeight, IntoElement, MouseButton, Render, Window, div, prelude::*,
-    relative,
+    Context, Corners, Entity, FontWeight, IntoElement, MouseButton, Render, Window, div,
+    prelude::*, relative,
 };
 
 use crate::app::Yourust;
@@ -94,18 +94,27 @@ impl Render for MiniReproductor {
 
         // El zoom y la fuente, como en la ventana grande
         window.set_rem_size(tema::rem());
+        // El vidrio, como en la ventana grande: desenfocado detrás y con sus esquinas
+        // (las de `rounded_lg`: medio rem)
+        window.set_background_appearance(tema::fondo_de_la_ventana());
+        window.set_client_corner_radii(Corners::all(tema::z(8.0)));
         let contenido = div()
             .font_family(tema::fuente())
             .size_full()
             .relative()
             .rounded_lg()
             .overflow_hidden()
-            .bg(tema::fondo_barras())
+            // Con el vidrio, el fondo es solo el de la portada: dos translúcidos
+            // juntos taparían más de la cuenta
+            .when(tema::vidrio().is_none(), |mini| {
+                mini.bg(tema::fondo_barras())
+            })
             // El fondo con los colores de la portada (el mismo de "Ahora suena")
             .child(
                 div()
                     .absolute()
                     .size_full()
+                    .opacity(tema::opacidad_del_fondo())
                     .child(fondo::dibujar_segun_tema(
                         &paleta,
                         segundos,
