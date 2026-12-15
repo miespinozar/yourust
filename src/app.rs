@@ -1469,12 +1469,13 @@ impl Yourust {
             );
         }
 
-        // Los artistas de la búsqueda
+        // Los artistas y las playlists de la búsqueda
         if let Busqueda::Lista { resultados, .. } = &self.busqueda {
             pedidos.extend(
                 resultados
                     .artistas
                     .iter()
+                    .chain(&resultados.playlists)
                     .filter_map(|tarjeta| {
                         let url = tarjeta
                             .portada
