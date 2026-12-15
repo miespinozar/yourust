@@ -101,6 +101,13 @@ impl Yourust {
         })
         .detach();
 
+        // Si el escritorio pasa a claro u oscuro: para el modo "Como el sistema"
+        cx.observe_window_appearance(window, |_, window, cx| {
+            tema::poner_sistema_claro(tema::apariencia_clara(window.appearance()));
+            cx.refresh_windows();
+        })
+        .detach();
+
         // Si la ventana está al frente (las notificaciones son para cuando no)
         cx.observe_window_activation(window, |app, window, _| {
             app.ventana_al_frente = window.is_window_active();

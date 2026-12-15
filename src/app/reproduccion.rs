@@ -514,6 +514,7 @@ impl Yourust {
             }),
             zoom: tema::zoom(),
             vidrio: tema::vidrio(),
+            modo: tema::modo(),
             cerrar_a_la_bandeja: self.cerrar_a_la_bandeja,
         }
         .guardar();
@@ -562,6 +563,13 @@ impl Yourust {
     /// ventanas se lo piden a KWin al redibujarse (ver `marco::envolver`).
     pub fn poner_vidrio(&mut self, vidrio: Option<tema::Vidrio>, cx: &mut Context<Self>) {
         tema::poner_vidrio(vidrio);
+        self.guardar_ajustes();
+        cx.refresh_windows();
+    }
+
+    /// Claro, oscuro o como el sistema, para cualquier tema
+    pub fn poner_modo(&mut self, modo: tema::Modo, cx: &mut Context<Self>) {
+        tema::poner_modo(modo);
         self.guardar_ajustes();
         cx.refresh_windows();
     }

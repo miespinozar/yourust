@@ -262,8 +262,9 @@ fn lineas(
                         },
                     };
                     // Con la escalera del tema, las demás van en el color del texto (su
-                    // opacidad ya las apaga)
-                    let color = if apagada && tema::efecto_letra().is_none() {
+                    // opacidad ya las apaga). En claro también con un efecto: el gris
+                    // suave, encima apagado, se pierde en el blanco.
+                    let color = if apagada && (tema::efecto_letra().is_none() || tema::es_claro()) {
                         tema::texto()
                     } else {
                         color
@@ -282,7 +283,9 @@ fn lineas(
                         .text_size(tema::z(tema::letra_tamano() * aspecto.escala))
                         .font_weight(tema::letra_peso())
                         .text_color(color)
-                        .when(apagada, |linea| linea.opacity(aspecto.opacidad))
+                        .when(apagada, |linea| {
+                            linea.opacity(tema::opacidad_de_linea_apagada(aspecto.opacidad))
+                        })
                         // El halo detrás de la que suena (efecto Brillo)
                         .when(aspecto.halo, |linea| {
                             linea

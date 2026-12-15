@@ -45,6 +45,8 @@ pub struct Ajustes {
     pub zoom: u32,
     /// El fondo de la ventana como vidrio (`None`: sólido)
     pub vidrio: Option<tema::Vidrio>,
+    /// Claro, oscuro o como el sistema
+    pub modo: tema::Modo,
     /// Que la X esconda la ventana en la bandeja en vez de cerrar la app
     pub cerrar_a_la_bandeja: bool,
 }
@@ -67,6 +69,7 @@ impl Default for Ajustes {
             efecto_letra: None,
             zoom: 100,
             vidrio: None,
+            modo: tema::Modo::Oscuro,
             cerrar_a_la_bandeja: true,
         }
     }
@@ -150,6 +153,10 @@ impl Ajustes {
             vidrio: valor["vidrio"]
                 .as_str()
                 .and_then(tema::Vidrio::desde_clave),
+            modo: valor["modo"]
+                .as_str()
+                .and_then(tema::Modo::desde_clave)
+                .unwrap_or(de_fabrica.modo),
             cerrar_a_la_bandeja: valor["cerrar_a_la_bandeja"]
                 .as_bool()
                 .unwrap_or(de_fabrica.cerrar_a_la_bandeja),
@@ -178,6 +185,7 @@ impl Ajustes {
             "efecto_letra": self.efecto_letra,
             "zoom": self.zoom,
             "vidrio": self.vidrio.map(tema::Vidrio::clave),
+            "modo": self.modo.clave(),
             "cerrar_a_la_bandeja": self.cerrar_a_la_bandeja,
         })
     }
@@ -225,6 +233,7 @@ mod pruebas {
             efecto_letra: Some("brillo".into()),
             zoom: 125,
             vidrio: Some(tema::Vidrio::Medio),
+            modo: tema::Modo::Sistema,
             cerrar_a_la_bandeja: false,
         };
         assert_eq!(Ajustes::leer(&ajustes.escribir()), ajustes);

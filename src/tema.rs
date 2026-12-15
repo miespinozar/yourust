@@ -32,10 +32,10 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{OnceLock, RwLock};
 
-use gpui::{FontWeight, Pixels, Rgba, WindowBackgroundAppearance, px, rgb};
+use gpui::{FontWeight, Pixels, Rgba, WindowAppearance, WindowBackgroundAppearance, px, rgb};
 use serde_json::Value;
 
 use crate::carpetas;
@@ -762,13 +762,18 @@ pub fn poner_color_de_portada(color: Option<Rgba>) {
 /// Los colores del tema actual, con el acento que corresponda: el propio si se eligió
 /// uno; si no, el del tema (fijo, el de la portada o el del escritorio)
 fn colores() -> Colores {
-    let (mut colores, claro, acento_del_tema) = actual()
+    let (mut colores, claro_del_tema, acento_del_tema) = actual()
         .read()
         .map(|tema| (tema.colores, tema.claro, tema.acento))
         .unwrap_or_else(|_| {
             let tema = de_fabrica();
             (tema.colores, tema.claro, tema.acento)
         });
+    // Un tema oscuro en modo claro: sus colores, aclarados (ver `aclarar_colores`)
+    if modo_claro() && !claro_del_tema {
+        colores = aclarar_colores(colores);
+    }
+    let claro = claro_del_tema || modo_claro();
     let de_la_portada = || leer(&COLOR_DE_PORTADA).map(|color| acento_desde(color, claro));
     let acento = acento_propio().or_else(|| match acento_del_tema {
         Acento::Fijo(_) => None,
@@ -1216,6 +1221,135 @@ pub fn con_vidrio(color: Rgba) -> Rgba {
     }
 }
 
+// ---- Claro u oscuro --------------------------------------------------------------
+
+/// Claro u oscuro, para cualquier tema (como en ytm-rs). Los temas son oscuros: en
+/// modo claro sus colores se aclaran (ver `aclarar_colores`), guardando el tono de cada
+/// uno. "Sistema" sigue al escritorio: GPUI lo sabe por el portal (`color-scheme`) y
+/// avisa cuando cambia (ver `conectar_ventana`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Modo {
+    Sistema,
+    Claro,
+    Oscuro,
+}
+
+impl Modo {
+    pub const TODOS: [Modo; 3] = [
+        Modo::Sistema,
+        Modo::Claro,
+        Modo::Oscuro,
+    ];
+
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Modo::Sistema => "Como el sistema",
+            Modo::Claro => "Claro",
+            Modo::Oscuro => "Oscuro",
+        }
+    }
+
+    pub fn clave(self) -> &'static str {
+        match self {
+            Modo::Sistema => "sistema",
+            Modo::Claro => "claro",
+            Modo::Oscuro => "oscuro",
+        }
+    }
+
+    pub fn desde_clave(clave: &str) -> Option<Self> {
+        Self::TODOS
+            .into_iter()
+            .find(|modo| modo.clave() == clave)
+    }
+
+    fn numero(self) -> u8 {
+        match self {
+            Modo::Oscuro => 0,
+            Modo::Claro => 1,
+            Modo::Sistema => 2,
+        }
+    }
+}
+
+/// El modo elegido (0: oscuro, como siempre fue; ver `Modo::numero`)
+static MODO: AtomicU8 = AtomicU8::new(0);
+
+/// Si el escritorio está en claro (lo avisa la ventana: ver `poner_sistema_claro`)
+static SISTEMA_CLARO: AtomicBool = AtomicBool::new(false);
+
+pub fn poner_modo(modo: Modo) {
+    MODO.store(modo.numero(), Ordering::Relaxed);
+}
+
+pub fn modo() -> Modo {
+    match MODO.load(Ordering::Relaxed) {
+        1 => Modo::Claro,
+        2 => Modo::Sistema,
+        _ => Modo::Oscuro,
+    }
+}
+
+/// Lo que dice el escritorio (claro o no), para el modo "Como el sistema"
+pub fn poner_sistema_claro(claro: bool) {
+    SISTEMA_CLARO.store(claro, Ordering::Relaxed);
+}
+
+/// Si lo que dice GPUI del escritorio es claro
+pub fn apariencia_clara(apariencia: WindowAppearance) -> bool {
+    matches!(
+        apariencia,
+        WindowAppearance::Light | WindowAppearance::VibrantLight
+    )
+}
+
+/// Los colores de un tema como se ven con el modo puesto (para las vistas previas)
+pub fn colores_con_modo(tema: &Tema) -> Colores {
+    if modo_claro() && !tema.claro {
+        aclarar_colores(tema.colores)
+    } else {
+        tema.colores
+    }
+}
+
+/// Si ahora toca verse claro
+fn modo_claro() -> bool {
+    match modo() {
+        Modo::Claro => true,
+        Modo::Oscuro => false,
+        Modo::Sistema => SISTEMA_CLARO.load(Ordering::Relaxed),
+    }
+}
+
+/// Los colores de un tema oscuro, en claro. Cada color se arma desde el tono del fondo
+/// oscuro (un tema rojizo queda blanco cálido; uno gris, blanco neutro): el fondo casi
+/// blanco, las barras un poco más oscuras, el texto casi negro, y las superficies y
+/// bordes, el fondo con un poco de negro. El acento se queda, salvo que sea tan clarito
+/// que no se vería sobre blanco.
+fn aclarar_colores(oscuro: Colores) -> Colores {
+    let (tono, saturacion, _) = a_hsl(oscuro.fondo);
+    // Solo un toque del color: más, y el blanco se vería sucio
+    let tinte = saturacion.min(0.3);
+    let fondo = de_hsl(tono, tinte, 0.965);
+    let acento = if luminancia(oscuro.acento) > 0.72 {
+        acento_desde(oscuro.acento, true)
+    } else {
+        oscuro.acento
+    };
+    Colores {
+        fondo,
+        fondo_barras: de_hsl(tono, tinte, 0.93),
+        superficie: mezclar(fondo, 0x000000, 0.06),
+        superficie_hover: mezclar(fondo, 0x000000, 0.11),
+        texto: de_hsl(tono, tinte.min(0.15), 0.1),
+        texto_suave: de_hsl(tono, tinte.min(0.1), 0.38),
+        borde: mezclar(fondo, 0x000000, 0.13),
+        acento,
+        sobre_acento: sobre(acento),
+        menu: de_hsl(tono, tinte, 0.99),
+    }
+}
+
 /// Cómo pide la ventana su fondo: desenfocado con el vidrio, transparente si no (para
 /// la sombra y las esquinas redondeadas, que dibuja la app)
 pub fn fondo_de_la_ventana() -> WindowBackgroundAppearance {
@@ -1273,9 +1407,10 @@ pub fn borde() -> Rgba {
 
 /// Si el tema es claro (texto oscuro sobre fondo claro)
 pub fn es_claro() -> bool {
-    actual()
-        .read()
-        .is_ok_and(|tema| tema.claro)
+    modo_claro()
+        || actual()
+            .read()
+            .is_ok_and(|tema| tema.claro)
 }
 
 /// Lee algo del tema actual (o del de siempre, si no se puede)
@@ -1325,8 +1460,10 @@ pub fn barra_reproductor() -> BarraReproductor {
 /// el vidrio)
 pub fn fondo_barra_reproductor() -> Rgba {
     let barra = barra_reproductor();
+    // El color propio de la barra es para el tema oscuro: en modo claro, el de las barras
     let color = barra
         .color
+        .filter(|_| !modo_claro())
         .map_or_else(fondo_barras, rgb);
     con_vidrio(Rgba {
         a: barra.alfa,
@@ -1421,6 +1558,17 @@ pub fn letra_brillo() -> bool {
     })
 }
 
+/// Cuánto se ve una línea de la letra que no suena. En claro, el negro apagado queda
+/// gris clarito y se pierde en el blanco: ahí se apaga menos, para que todas se lean
+/// (la que suena igual destaca en el acento).
+pub fn opacidad_de_linea_apagada(opacidad: f32) -> f32 {
+    if es_claro() {
+        0.6 + 0.4 * opacidad
+    } else {
+        opacidad
+    }
+}
+
 /// Cuánto se ve una línea y de qué tamaño (ver `Tema::linea`)
 pub fn linea(distancia: isize) -> (f32, f32) {
     del_tema(|tema| tema.linea(distancia))
@@ -1456,6 +1604,59 @@ pub fn boton_cerrar() -> Rgba {
 mod pruebas {
     use super::*;
     use serde_json::json;
+
+    /// El contraste entre dos colores, como lo mide WCAG (1 a 21)
+    fn contraste(a: u32, b: u32) -> f32 {
+        let relativa = |color: u32| {
+            let canal = |corrimiento: u32| {
+                let valor = ((color >> corrimiento) & 0xff) as f32 / 255.0;
+                if valor <= 0.03928 {
+                    valor / 12.92
+                } else {
+                    ((valor + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * canal(16) + 0.7152 * canal(8) + 0.0722 * canal(0)
+        };
+        let (uno, otro) = (relativa(a), relativa(b));
+        (uno.max(otro) + 0.05) / (uno.min(otro) + 0.05)
+    }
+
+    #[test]
+    fn en_modo_claro_todos_los_temas_se_leen() {
+        for tema in de_la_app() {
+            let claro = aclarar_colores(tema.colores);
+            let nombre = &tema.clave;
+            assert!(
+                luminancia(claro.fondo) > 0.85,
+                "{nombre}: el fondo no es claro"
+            );
+            assert!(
+                contraste(claro.texto, claro.fondo) >= 7.0,
+                "{nombre}: el texto no se lee"
+            );
+            assert!(
+                contraste(claro.texto_suave, claro.fondo) >= 4.5,
+                "{nombre}: el texto suave no se lee"
+            );
+            assert!(
+                contraste(claro.texto, claro.fondo_barras) >= 7.0,
+                "{nombre}: el texto no se lee en las barras"
+            );
+            assert!(
+                luminancia(claro.acento) <= 0.72,
+                "{nombre}: el acento se pierde en el blanco"
+            );
+        }
+    }
+
+    #[test]
+    fn el_modo_se_guarda_igual() {
+        for modo in Modo::TODOS {
+            assert_eq!(Modo::desde_clave(modo.clave()), Some(modo));
+        }
+        assert_eq!(Modo::desde_clave("otro"), None);
+    }
 
     #[test]
     fn el_vidrio_se_guarda_y_tapa_menos_mientras_mas_transparente() {
