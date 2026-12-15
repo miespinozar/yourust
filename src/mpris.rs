@@ -196,7 +196,7 @@ fn atender(audio: &Audio, pedidos: &Sender<Pedido>, evento: MediaControlEvent) {
         MediaControlEvent::Seek(direccion) => adelantar(audio, direccion, SALTO),
         MediaControlEvent::SeekBy(direccion, cuanto) => adelantar(audio, direccion, cuanto),
         MediaControlEvent::SetPosition(MediaPosition(posicion)) => {
-            if puede_adelantar(audio) {
+            if estado.se_puede_adelantar() {
                 audio.adelantar(posicion.min(estado.duracion()));
             }
         }
@@ -207,17 +207,12 @@ fn atender(audio: &Audio, pedidos: &Sender<Pedido>, evento: MediaControlEvent) {
     }
 }
 
-fn puede_adelantar(audio: &Audio) -> bool {
-    let estado = &audio.estado;
-    matches!(estado.fase(), Fase::Sonando | Fase::Pausado)
-        && !estado
-            .duracion()
-            .is_zero()
-}
-
 /// Adelanta o retrocede `cuanto`, sin pasarse del inicio ni del final
 fn adelantar(audio: &Audio, direccion: SeekDirection, cuanto: Duration) {
-    if !puede_adelantar(audio) {
+    if !audio
+        .estado
+        .se_puede_adelantar()
+    {
         return;
     }
     let estado = &audio.estado;

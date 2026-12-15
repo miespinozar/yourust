@@ -262,8 +262,7 @@ impl Yourust {
             .audio
             .estado;
         let duracion = estado.duracion();
-        let hay_cancion = matches!(estado.fase(), Fase::Sonando | Fase::Pausado);
-        if !hay_cancion || duracion.is_zero() {
+        if !estado.se_puede_adelantar() {
             return;
         }
         self.menu_tramo = Some((donde, duracion.mul_f32(fraccion)));

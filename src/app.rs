@@ -650,14 +650,11 @@ impl Yourust {
                 .and_then(|linea| linea.inicio),
             _ => None,
         };
-        let hay_cancion = matches!(
-            self.audio
-                .estado
-                .fase(),
-            Fase::Sonando | Fase::Pausado
-        );
         if let Some(inicio) = inicio
-            && hay_cancion
+            && self
+                .audio
+                .estado
+                .hay_cancion()
         {
             self.audio
                 .adelantar(inicio);
@@ -1871,7 +1868,7 @@ impl Yourust {
         let estado = &self
             .audio
             .estado;
-        let hay_cancion = matches!(estado.fase(), Fase::Sonando | Fase::Pausado);
+        let hay_cancion = estado.hay_cancion();
         let va_avanzada = estado.posicion() > REINICIAR_DESDE;
 
         if hay_cancion
@@ -1914,8 +1911,7 @@ impl Yourust {
                     .estado;
                 let duracion = estado.duracion();
                 // Solo con una canción sonando o en pausa (y con duración conocida)
-                let hay_cancion = matches!(estado.fase(), Fase::Sonando | Fase::Pausado);
-                if hay_cancion && !duracion.is_zero() {
+                if estado.se_puede_adelantar() {
                     self.audio
                         .adelantar(duracion.mul_f32(fraccion));
                 }
@@ -1930,8 +1926,7 @@ impl Yourust {
             .audio
             .estado;
         let duracion = estado.duracion();
-        let hay_cancion = matches!(estado.fase(), Fase::Sonando | Fase::Pausado);
-        if !hay_cancion || duracion.is_zero() {
+        if !estado.se_puede_adelantar() {
             return;
         }
 

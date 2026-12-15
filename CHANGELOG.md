@@ -162,6 +162,9 @@ Todos los cambios de yourust quedan anotados aquí.
 - `Sesion` ya no se puede imprimir con sus cookies: su `Debug` muestra `Sesion(<oculta>)`. Hoy nadie la imprimía, pero un `{:?}` futuro o una prueba que falle habría mostrado la cuenta entera. Prueba: que no muestre las cookies.
 - QuickJS (el solver) tiene un tope de memoria de 512 MB, además del de tiempo que ya tenía. Preparar el `base.js` de hoy usa entre 128 y 256 MB (medido), así que queda el doble de margen, y un reproductor raro ya no puede comerse la RAM.
 
+### Cambiado
+- Por dentro: "hay una canción puesta" (sonando o en pausa) y "se puede saltar a otro punto" (eso, y con duración conocida) se preguntaban a mano en 7 lugares; ahora son `EstadoCompartido::hay_cancion` y `se_puede_adelantar`.
+
 ### Notas
 - `gpui_platform` necesita las features `wayland` y `x11`. Sin ellas, la app arranca sin pantalla y nunca abre la ventana.
 - En Fedora hacen falta `libxkbcommon-x11-devel` (para compilar) y `alsa-lib-devel` (para el audio).
