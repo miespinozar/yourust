@@ -19,7 +19,7 @@ use crate::cola::Cola;
 use crate::podcast::{self, Podcast};
 use crate::reanudar;
 
-use super::{Busqueda, Pagina, Yourust, en_segundo_plano};
+use super::{Busqueda, Pagina, Yourust, en_segundo_plano, texto_del_error};
 
 /// Cada cuánto se guarda dónde va un episodio mientras suena
 const GUARDAR_CADA: Duration = Duration::from_secs(15);
@@ -55,7 +55,7 @@ impl Yourust {
             cx,
             {
                 let id = id.clone();
-                async move { podcast::pedir(&id).map_err(|error| format!("{error:#}")) }
+                async move { podcast::pedir(&id).map_err(texto_del_error) }
             },
             move |app, resultado, cx| {
                 // Si mientras tanto se abrió otro, este llegó tarde
@@ -105,9 +105,10 @@ impl Yourust {
         let titulo = abierto
             .titulo
             .clone();
-        en_segundo_plano(cx, async move {
-            podcast::mas_episodios(&ficha, &titulo).map_err(|error| format!("{error:#}"))
-        }, move |app, resultado, cx| {
+        en_segundo_plano(
+            cx,
+            async move { podcast::mas_episodios(&ficha, &titulo).map_err(texto_del_error) },
+            move |app, resultado, cx| {
                 app.trayendo_episodios = false;
                 let EstadoPodcast::Listo(abierto) = &mut app.podcast else {
                     return;
@@ -126,7 +127,8 @@ impl Yourust {
                 }
                 app.pedir_portadas(cx);
                 cx.notify();
-            })
+            },
+        )
         .detach();
     }
 
