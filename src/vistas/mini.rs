@@ -5,7 +5,7 @@
 // así lo que se toca aquí se ve en la ventana grande y al revés. Se redibuja cada
 // vez que la app avisa un cambio (cinco veces por segundo mientras suena).
 //
-// ytm-rs también lo abre como una segunda ventana. En Wayland una ventana normal
+// Es una segunda ventana. En Wayland una ventana normal
 // no puede pedir "siempre encima": en KDE se activa con clic derecho sobre la
 // ventanita → "Mantener por encima de otras" (el mismo menú de la ventana grande).
 

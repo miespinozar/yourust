@@ -1,7 +1,7 @@
 // El fondo animado: los colores de la portada, moviéndose despacio.
 //
-// ytm-rs (backdrop.rs) dibuja la portada borroneada con un shader propio en la GPU.
-// Aquí lo hacemos más simple y liviano, con lo que GPUI ya trae: dos degradados
+// En vez de borronear la portada con un shader propio en la GPU, se hace simple y
+// liviano, con lo que GPUI ya trae: dos degradados
 // con los colores dominantes de la portada, que van girando de a poco. No necesita
 // shaders ni texturas grandes, y con la NVIDIA de la casa no hay riesgo de parpadeo.
 //

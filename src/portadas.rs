@@ -1,7 +1,7 @@
 // Portadas de las canciones. Cada una se baja una sola vez, en segundo plano,
 // y queda en memoria mientras la app esté abierta y en la caché del disco
 // (así al reabrir la app aparecen sin internet). Si una falla, se reintenta
-// pasados 30 s, como en ytm-rs.
+// pasados 30 s.
 //
 // Cada portada tiene una clave (el ID del video, o la lista de un álbum) y una URL:
 // - La búsqueda trae la carátula cuadrada de verdad (googleusercontent), que se pide
@@ -100,7 +100,7 @@ fn formato(bytes: &[u8]) -> ImageFormat {
 /// Tope de una portada (las miniaturas pesan unos 20 KB)
 const MAXIMO: u64 = 2 * 1024 * 1024;
 
-/// Solo se guardan en disco las de hasta este tamaño (como en ytm-rs)
+/// Solo se guardan en disco las de hasta este tamaño
 const MAXIMO_EN_DISCO: usize = 256 * 1024;
 
 /// Una que falló se vuelve a intentar pasado este tiempo

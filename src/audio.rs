@@ -51,7 +51,7 @@ const FUNDIDO_MINIMO_MS: u32 = 40;
 
 // ---- Volumen ------------------------------------------------------------------
 //
-// Dos cosas, las mismas que ytm-rs:
+// Dos cosas:
 // - Curva cúbica (la de PulseAudio): el oído escucha el volumen en forma logarítmica,
 //   así que con una barra lineal casi todo el cambio queda en la puntita de abajo y el
 //   resto suena casi igual de fuerte. Elevando al cubo, la mitad de la barra son −18 dB.
@@ -449,7 +449,7 @@ impl Audio {
 
 // ---- El motor (vive en su propio hilo) ----------------------------------------
 //
-// Adelantar, como en ytm-rs: el MP4 de YouTube trae su índice repartido por todo el
+// Adelantar: el MP4 de YouTube trae su índice repartido por todo el
 // archivo, así que un decodificador que pueda adelantar tiene que recorrerlo entero
 // antes de sonar. Para que suene altiro, un MP4 parte con uno que no adelanta
 // (los OGG, en cambio, adelantan barato y parten pudiendo).
@@ -808,7 +808,7 @@ impl Motor {
     }
 
     /// Encola la canción preparada en el mismo Player, detrás de la que suena, para que
-    /// rodio pase de una a otra sin pausa (gapless, como `QueueNext` de ytm-rs).
+    /// rodio pase de una a otra sin pausa (gapless).
     /// Solo si algo está sonando (o en pausa): si no, queda preparada para el play.
     fn encolar_preparada(&mut self) {
         // Con crossfade la siguiente no va pegada en el mismo Player: entra en su
@@ -955,7 +955,7 @@ impl Motor {
         self.encolar_preparada();
     }
 
-    /// Abre la tarjeta de sonido por adelantado (como el `Warm` de ytm-rs).
+    /// Abre la tarjeta de sonido por adelantado.
     /// Si falla, no importa aquí: `tocar` lo vuelve a intentar y avisa.
     fn calentar_salida(&mut self) {
         if let Err(error) = self.abrir_salida() {
@@ -1565,7 +1565,7 @@ fn avisar_error_de_salida(error: StreamError) {
 // ---- Abrir y decodificar ------------------------------------------------------
 
 /// Lo que suena: el decodificador de rodio (AAC, OGG, MP3) o el de Opus.
-/// Como el `TrackDecoder` de ytm-rs: el Player recibe cualquiera de los dos.
+/// El Player recibe cualquiera de los dos.
 pub enum Pista {
     Rodio(Decoder<Lector>),
     Opus(Box<Opus>),
@@ -1620,8 +1620,7 @@ impl Source for Pista {
 }
 
 /// Envuelve una fuente y prende `empezo` con la primera muestra que entrega: así el
-/// motor sabe cuándo una canción encolada empezó a sonar (ytm-rs avisa lo mismo con
-/// su `GaplessStarted`)
+/// motor sabe cuándo una canción encolada empezó a sonar
 pub struct Avisador<S> {
     adentro: S,
     empezo: Arc<AtomicBool>,

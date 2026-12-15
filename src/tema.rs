@@ -1223,7 +1223,7 @@ pub fn con_vidrio(color: Rgba) -> Rgba {
 
 // ---- Claro u oscuro --------------------------------------------------------------
 
-/// Claro u oscuro, para cualquier tema (como en ytm-rs). Los temas son oscuros: en
+/// Claro u oscuro, para cualquier tema. Los temas son oscuros: en
 /// modo claro sus colores se aclaran (ver `aclarar_colores`), guardando el tono de cada
 /// uno. "Sistema" sigue al escritorio: GPUI lo sabe por el portal (`color-scheme`) y
 /// avisa cuando cambia (ver `conectar_ventana`).

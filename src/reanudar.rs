@@ -1,7 +1,7 @@
 // Seguir donde quedaste: los episodios de podcast (y cualquier cosa larga, como un mix
 // de una hora) se retoman donde se dejaron. Se sabe que algo es largo por su duración,
 // porque los episodios llegan por muchos lados (la búsqueda, el inicio, una playlist)
-// y no siempre vienen marcados. Igual que ytm-rs.
+// y no siempre vienen marcados.
 //
 // Se guarda en ~/.config/yourust/reanudar.json: el video y el segundo, los más viejos
 // primero. No es grave perderlo, así que si no se entiende se parte de cero.

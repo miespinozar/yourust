@@ -1,14 +1,14 @@
 // "Entrar con Google": la ventanita del inicio de sesión.
 //
 // La app no usa webview, pero entrar a una cuenta de Google sin uno no se puede:
-// Google pide su propia página (contraseña, segundo factor, captcha…). Así que,
-// igual que ytm-rs, se abre la página normal de Google en una ventanita con el
-// navegador del sistema (WebKitGTK) y, cuando el flujo llega a music.youtube.com,
+// Google pide su propia página (contraseña, segundo factor, captcha…). Así que se abre
+// la página normal de Google en una ventanita con el navegador del sistema (WebKitGTK)
+// y, cuando el flujo llega a music.youtube.com,
 // se toman las cookies de la sesión y la ventanita se cierra.
 //
-// La ventanita corre en un PROCESO APARTE (`yourust --entrar <carpeta>`), como en
-// ytm-rs: dos sistemas de ventanas (GPUI y tao/GTK) en un mismo proceso se pelean,
-// y al cerrarse el proceso se devuelve toda la memoria del navegador.
+// La ventanita corre en un PROCESO APARTE (`yourust --entrar <carpeta>`): dos sistemas
+// de ventanas (GPUI y tao/GTK) en un mismo proceso se pelean, y al cerrarse el proceso
+// se devuelve toda la memoria del navegador.
 // El proceso hijo avisa por su salida estándar con una sola línea:
 //   "cookie <cabecera Cookie>"   entró
 //   "cancelado"                  cerraron la ventana
@@ -73,7 +73,6 @@ pub fn abrir(carpeta_perfil: &Path) -> Resultado {
         // Lo que imprime WebKitGTK puede traer cookies: no va al registro
         .stderr(Stdio::null());
     // Con NVIDIA, WebKitGTK queda en blanco o se cae con su dibujo por DMA-BUF
-    // (ytm-rs hace lo mismo)
     if Path::new("/proc/driver/nvidia/version").exists()
         && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
     {

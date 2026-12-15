@@ -1,13 +1,13 @@
 // Controles del sistema: las teclas multimedia del teclado y el reproductor del panel
 // de KDE (el widget de Plasma, la pantalla de bloqueo, KDE Connect en el celular…).
 //
-// En Linux eso es MPRIS, por D-Bus. Igual que ytm-rs, se hace con `souvlaki`, que en
+// En Linux eso es MPRIS, por D-Bus. Se hace con `souvlaki`, que en
 // Windows usa SMTC y en macOS "Now Playing" con el mismo código. Usamos su versión
 // con zbus (D-Bus en Rust puro), así no hace falta instalar dbus-devel.
 //
 // Por dónde va cada cosa:
 // - Play, pausa y adelantar van DIRECTO al motor de audio desde el hilo de D-Bus,
-//   sin pasar por la ventana (ytm-rs hace lo mismo: una ventana tapada puede tardar
+//   sin pasar por la ventana (una ventana tapada puede tardar
 //   en dibujar y la tecla se sentiría lenta).
 // - Siguiente, anterior, mostrar la ventana y salir necesitan la cola o la ventana:
 //   se le piden a la app por un canal, y la app los atiende en su vigilante (200 ms).
@@ -15,8 +15,7 @@
 //   al sistema desde la app (`actualizar`).
 //
 // Detalle de souvlaki 0.8: cuando KDE pregunta la posición, responde el último valor
-// que le dimos; por eso se actualiza cada segundo mientras suena. ytm-rs usa una copia
-// modificada de souvlaki que avisa los cambios al momento (y dice el ícono de la app).
+// que le dimos; por eso se actualiza cada segundo mientras suena.
 
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -29,7 +28,7 @@ use souvlaki::{
 use crate::audio::{Audio, Fase};
 use crate::cancion::Cancion;
 
-/// Cuánto salta "adelantar" o "retroceder" del sistema si no dice cuánto (como ytm-rs)
+/// Cuánto salta "adelantar" o "retroceder" del sistema si no dice cuánto
 const SALTO: Duration = Duration::from_secs(10);
 
 /// Cada cuánto se le cuenta al sistema por dónde va la canción mientras suena

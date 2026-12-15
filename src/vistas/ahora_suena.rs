@@ -1,7 +1,7 @@
 // La pantalla "Ahora suena": la portada grande y la letra de la canción.
 // Con letra sincronizada, la línea que se está cantando queda en rojo y centrada,
-// las demás apagadas, y un clic en una línea salta a ese punto (como el karaoke de
-// ytm-rs, sin la animación palabra por palabra: LRCLib trae tiempos por línea).
+// las demás apagadas, y un clic en una línea salta a ese punto, como un karaoke
+// (sin la animación palabra por palabra: LRCLib trae tiempos por línea).
 // Se abre con un clic en la portada o el título del reproductor de abajo.
 // Detrás va el fondo animado con los colores de la portada (ver fondo.rs).
 

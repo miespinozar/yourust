@@ -3,14 +3,14 @@
 // playlists y artistas parecidos.
 //
 // Se pide con `browse` y el ID del canal ("UC…") como el cliente web de YouTube Music,
-// sin sesión (como ytm-rs). Sirve tanto el ID del artista de YouTube Music como el de
+// sin sesión. Sirve tanto el ID del artista de YouTube Music como el de
 // su canal oficial de YouTube: YouTube Music abre los dos como la misma página.
 //
 // Los carruseles se leen con las mismas tarjetas de la biblioteca (biblioteca.rs):
 // un álbum suena, una playlist suena, un artista abre su página.
 //
-// Diferencia con ytm-rs: ellos también muestran la descripción y abren "Ver todo"
-// (todas las canciones, todos los álbumes); aquí va lo que trae la primera página.
+// Lo que falta: la descripción y "Ver todo" (todas las canciones, todos los álbumes);
+// aquí va lo que trae la primera página.
 
 use anyhow::Context as _;
 use serde_json::{Value, json};

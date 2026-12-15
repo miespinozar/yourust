@@ -447,7 +447,7 @@ impl Yourust {
             app.revisar_cuenta(cx);
         }
 
-        // Dejar listo lo de YouTube mientras se mira la app (como ytm-rs):
+        // Dejar listo lo de YouTube mientras se mira la app:
         // así la primera canción no espera la página de music.youtube.com
         cx.background_spawn(async { innertube::precalentar() })
             .detach();
