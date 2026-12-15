@@ -1,4 +1,5 @@
 // La ventana grande y la bandeja: abrirla, traerla, esconderla y cerrar a la bandeja.
+// Y el mini reproductor, que es otra ventana.
 //
 // En Linux GPUI no sabe esconder una ventana (en Wayland una ventana no puede quedar
 // "escondida": o está o no está). Así que esconder es **cerrarla de verdad**: la app
@@ -16,17 +17,22 @@
 use std::time::Duration;
 
 use gpui::{
-    App, Bounds, Context, Entity, TitlebarOptions, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowDecorations, WindowId, WindowOptions, px, size,
+    App, AppContext, Bounds, Context, Entity, TitlebarOptions, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowDecorations, WindowId, WindowOptions, point, px, size,
 };
 
 use crate::inicio_sesion;
+use crate::vistas::mini::MiniReproductor;
 
 use super::Yourust;
 
 /// Cuánto se espera al ícono de la bandeja al partir escondida (un poco más de lo que
 /// la bandeja lo sigue intentando: ver bandeja.rs)
 const ESPERA_A_LA_BANDEJA: Duration = Duration::from_secs(65);
+
+/// Tamaño del mini reproductor
+const MINI_ANCHO: f32 = 380.0;
+const MINI_ALTO: f32 = 132.0;
 
 impl Yourust {
     /// Abre la ventana grande con la app adentro (al partir, o al volver de la bandeja)
@@ -205,5 +211,47 @@ impl Yourust {
             }
         }
         cx.notify();
+    }
+
+    /// Abre la ventanita del mini reproductor, o la trae al frente si ya está abierta
+    pub fn abrir_mini(&mut self, cx: &mut Context<Self>) {
+        if let Some(mini) = &self.mini
+            && mini
+                .update(cx, |_, window, _| window.activate_window())
+                .is_ok()
+        {
+            return;
+        }
+
+        let app = cx.entity();
+        // Abajo a la derecha de la pantalla (KDE la acomoda si no cabe)
+        let tamano = size(px(MINI_ANCHO), px(MINI_ALTO));
+        let opciones = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                point(px(80.0), px(80.0)),
+                tamano,
+            ))),
+            titlebar: Some(TitlebarOptions {
+                title: Some("yourust · mini".into()),
+                ..Default::default()
+            }),
+            app_id: Some("yourust".into()),
+            window_min_size: Some(tamano),
+            is_resizable: false,
+            // Sin el marco de KDE, igual que la ventana principal
+            window_decorations: Some(WindowDecorations::Client),
+            window_background: WindowBackgroundAppearance::Transparent,
+            ..Default::default()
+        };
+        let abrir = cx.open_window(opciones, move |_, cx| {
+            cx.new(|cx| MiniReproductor::new(app, cx))
+        });
+        cx.spawn(async move |vista, cx| match abrir.await {
+            Ok(ventana) => {
+                let _ = vista.update(cx, |app, _| app.mini = Some(ventana));
+            }
+            Err(error) => log::error!("no se pudo abrir el mini reproductor: {error:#}"),
+        })
+        .detach();
     }
 }
