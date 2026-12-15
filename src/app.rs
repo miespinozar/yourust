@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyWindowHandle, Bounds, Context, Entity, Focusable, Image, IntoElement, Pixels, Point, Render,
-    ScrollHandle, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
+    ScrollHandle, Task, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
     WindowDecorations, WindowHandle, WindowOptions, div, point, prelude::*, px, size,
 };
 
@@ -317,6 +317,22 @@ pub struct Yourust {
     me_gusta_enviando: HashSet<String>,
 }
 
+/// Hace `trabajo` en segundo plano (pedirle algo a YouTube, leer un archivo) y, cuando
+/// termina, le pasa el resultado a `al_llegar` con la app en la mano. Si la ventana ya
+/// no existe, el resultado se bota. Devuelve la tarea: se suelta con `.detach()` o se
+/// guarda para poder cancelarla (al botarla se cancela).
+pub(crate) fn en_segundo_plano<T: Send + 'static>(
+    cx: &mut Context<Yourust>,
+    trabajo: impl Future<Output = T> + Send + 'static,
+    al_llegar: impl FnOnce(&mut Yourust, T, &mut Context<Yourust>) + 'static,
+) -> Task<()> {
+    let tarea = cx.background_spawn(trabajo);
+    cx.spawn(async move |vista, cx| {
+        let resultado = tarea.await;
+        let _ = vista.update(cx, |app, cx| al_llegar(app, resultado, cx));
+    })
+}
+
 impl Yourust {
     /// La app, sin ventana todavía: la ventana se abre aparte (ver app/ventana.rs), así
     /// la app sigue viva y sonando aunque la ventana se cierre a la bandeja
@@ -470,12 +486,10 @@ impl Yourust {
     fn cargar_enlace(&mut self, enlace: Enlace, tocar: bool, cx: &mut Context<Self>) {
         self.aviso = Some("Cargando el link…".into());
 
-        let tarea = cx.background_spawn(async move {
-            Cola::desde_enlace(&enlace).map_err(|error| format!("{error:#}"))
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            async move { Cola::desde_enlace(&enlace).map_err(|error| format!("{error:#}")) },
+            move |app, resultado, cx| {
                 match resultado {
                     Ok(cola) => {
                         log::info!(
@@ -504,8 +518,8 @@ impl Yourust {
                     }
                 }
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -583,12 +597,10 @@ impl Yourust {
         self.letras
             .insert(video_id.clone(), EstadoLetra::Buscando);
 
-        let tarea = cx.background_spawn(async move {
-            letras::buscar(&cancion).map_err(|error| format!("{error:#}"))
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            async move { letras::buscar(&cancion).map_err(|error| format!("{error:#}")) },
+            move |app, resultado, cx| {
                 let estado = match resultado {
                     Ok(letra) => EstadoLetra::Lista(letra.map(Arc::new)),
                     Err(error) => {
@@ -600,8 +612,8 @@ impl Yourust {
                     .insert(video_id, estado);
                 app.linea_centrada = None;
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -650,14 +662,11 @@ impl Yourust {
                 .and_then(|linea| linea.inicio),
             _ => None,
         };
-        let hay_cancion = matches!(
-            self.audio
-                .estado
-                .fase(),
-            Fase::Sonando | Fase::Pausado
-        );
         if let Some(inicio) = inicio
-            && hay_cancion
+            && self
+                .audio
+                .estado
+                .hay_cancion()
         {
             self.audio
                 .adelantar(inicio);
@@ -678,23 +687,23 @@ impl Yourust {
         self.cuenta = EstadoCuenta::Entrando;
         cx.notify();
 
-        let tarea = cx.background_spawn(async move {
-            let carpeta =
-                entrar::carpeta_perfil().ok_or_else(|| "no hay carpeta de datos".to_owned())?;
-            let resultado = entrar::abrir(&carpeta);
-            // La copia del navegador no se guarda: la sesión queda solo en el llavero
-            entrar::olvidar(&carpeta);
-            match resultado {
-                entrar::Resultado::Cookies(cookies) => sesion::iniciar(&cookies)
-                    .map(|_| true)
-                    .map_err(|error| format!("{error:#}")),
-                entrar::Resultado::Cancelado => Ok(false),
-                entrar::Resultado::Fallo(motivo) => Err(motivo),
-            }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            async move {
+                let carpeta =
+                    entrar::carpeta_perfil().ok_or_else(|| "no hay carpeta de datos".to_owned())?;
+                let resultado = entrar::abrir(&carpeta);
+                // La copia del navegador no se guarda: la sesión queda solo en el llavero
+                entrar::olvidar(&carpeta);
+                match resultado {
+                    entrar::Resultado::Cookies(cookies) => sesion::iniciar(&cookies)
+                        .map(|_| true)
+                        .map_err(|error| format!("{error:#}")),
+                    entrar::Resultado::Cancelado => Ok(false),
+                    entrar::Resultado::Fallo(motivo) => Err(motivo),
+                }
+            },
+            move |app, resultado, cx| {
                 match resultado {
                     Ok(true) => app.revisar_cuenta(cx),
                     Ok(false) => app.cuenta = EstadoCuenta::SinSesion,
@@ -704,8 +713,8 @@ impl Yourust {
                     }
                 }
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -716,12 +725,10 @@ impl Yourust {
             return;
         };
         self.cuenta = EstadoCuenta::Revisando;
-        let tarea = cx.background_spawn(async move {
-            sesion::cuenta(&actual).map_err(|error| format!("{error:#}"))
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            async move { sesion::cuenta(&actual).map_err(|error| format!("{error:#}")) },
+            move |app, resultado, cx| {
                 app.cuenta = match resultado {
                     Ok(cuenta) => {
                         log::info!("cuenta lista (Premium: {})", cuenta.premium);
@@ -745,8 +752,8 @@ impl Yourust {
                     }
                 };
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -808,10 +815,7 @@ impl Yourust {
             return;
         };
         self.biblioteca = EstadoBiblioteca::Cargando;
-        let tarea = cx.background_spawn(async move { biblioteca::cargar(&actual) });
-        cx.spawn(async move |vista, cx| {
-            let cargada = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(cx, async move { biblioteca::cargar(&actual) }, move |app, cargada, cx| {
                 // Si mientras tanto salió de la cuenta, esta llegó tarde
                 if sesion::actual().is_none() {
                     return;
@@ -841,8 +845,7 @@ impl Yourust {
                     app.completar_biblioteca(siguientes, cx);
                 }
                 cx.notify();
-            });
-        })
+            })
         .detach();
     }
 
@@ -851,10 +854,7 @@ impl Yourust {
         let Some(actual) = sesion::actual() else {
             return;
         };
-        let tarea = cx.background_spawn(async move { biblioteca::completar(&actual, &siguientes) });
-        cx.spawn(async move |vista, cx| {
-            let resto = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(cx, async move { biblioteca::completar(&actual, &siguientes) }, move |app, resto, cx| {
                 // Si mientras tanto salió de la cuenta, esto llegó tarde
                 let EstadoBiblioteca::Lista(cargada) = &mut app.biblioteca else {
                     return;
@@ -889,8 +889,7 @@ impl Yourust {
                 cargada.siguientes = biblioteca::Siguientes::default();
                 app.pedir_portadas(cx);
                 cx.notify();
-            });
-        })
+            })
         .detach();
     }
 
@@ -947,13 +946,13 @@ impl Yourust {
         cx.notify();
 
         let id = id.to_owned();
-        let tarea = cx.background_spawn({
-            let id = id.clone();
-            async move { artista::pedir(&id).map_err(|error| format!("{error:#}")) }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let id = id.clone();
+                async move { artista::pedir(&id).map_err(|error| format!("{error:#}")) }
+            },
+            move |app, resultado, cx| {
                 let sigue_siendo_este =
                     matches!(&app.artista, EstadoArtista::Cargando(esperado) if *esperado == id);
                 match resultado {
@@ -974,8 +973,8 @@ impl Yourust {
                     }
                 }
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -992,7 +991,7 @@ impl Yourust {
         {
             return;
         }
-        self.cambiar_cola(
+        self.tocar_cola(
             Cola {
                 tipo: Some("Artista".into()),
                 titulo: Some(format!("Lo más escuchado de {}", artista.nombre)),
@@ -1004,10 +1003,6 @@ impl Yourust {
             },
             cx,
         );
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
-        cx.notify();
     }
 
     /// Clic en una tarjeta de la biblioteca, del inicio o de un artista
@@ -1019,10 +1014,7 @@ impl Yourust {
                 return;
             }
             Destino::Cancion(cancion) => {
-                self.cambiar_cola(Cola::de_una(cancion.clone()), cx);
-                self.aviso = None;
-                self.tocar_actual();
-                self.pedir_portadas(cx);
+                self.tocar_cola(Cola::de_una(cancion.clone()), cx);
                 // Una canción suelta sigue con su radio
                 self.pedir_radio(cx);
             }
@@ -1064,19 +1056,19 @@ impl Yourust {
         self.aviso = Some("Cargando la playlist…".into());
         self.pagina = Pagina::Inicio;
         let id = id.to_owned();
-        let tarea = cx.background_spawn(async move {
-            biblioteca::playlist(actual.as_ref(), &id).map_err(|error| format!("{error:#}"))
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            async move {
+                biblioteca::playlist(actual.as_ref(), &id).map_err(|error| format!("{error:#}"))
+            },
+            move |app, resultado, cx| {
                 match resultado {
                     Ok(pagina)
                         if !pagina
                             .canciones
                             .is_empty() =>
                     {
-                        app.cambiar_cola(
+                        app.tocar_cola(
                             Cola {
                                 tipo: Some("Playlist".into()),
                                 titulo: Some(pagina.titulo),
@@ -1086,9 +1078,6 @@ impl Yourust {
                             },
                             cx,
                         );
-                        app.aviso = None;
-                        app.tocar_actual();
-                        app.pedir_portadas(cx);
                         // La primera página ya suena; el resto llega después
                         if let Some(ficha) = pagina.siguiente {
                             app.completar_playlist(ficha, cx);
@@ -1101,8 +1090,8 @@ impl Yourust {
                     }
                 }
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -1122,20 +1111,17 @@ impl Yourust {
             .first()
             .cloned();
 
-        let tarea =
-            cx.background_spawn(
-                async move { biblioteca::resto_de_playlist(actual.as_ref(), &ficha) },
-            );
-        cx.spawn(async move |vista, cx| {
-            let resto = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            async move { biblioteca::resto_de_playlist(actual.as_ref(), &ficha) },
+            move |app, resto, cx| {
                 if app.sumar_a_la_cola(titulo.as_deref(), primera.as_ref(), resto) {
                     log::info!("playlist: llegó el resto a la cola");
                     app.pedir_portadas(cx);
                     cx.notify();
                 }
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -1180,7 +1166,7 @@ impl Yourust {
         {
             return;
         }
-        self.cambiar_cola(
+        self.tocar_cola(
             Cola {
                 tipo: Some("Playlist".into()),
                 titulo: Some("Canciones que te gustan".into()),
@@ -1192,10 +1178,6 @@ impl Yourust {
             },
             cx,
         );
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
-        cx.notify();
     }
 
     // ---- Me gusta ----
@@ -1249,13 +1231,13 @@ impl Yourust {
         cx.notify();
 
         let id = video_id.clone();
-        let tarea = cx.background_spawn(async move {
-            biblioteca::me_gusta(&actual, &id, gusta).map_err(|error| format!("{error:#}"))
-        });
         let cancion = cancion.clone();
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            async move {
+                biblioteca::me_gusta(&actual, &id, gusta).map_err(|error| format!("{error:#}"))
+            },
+            move |app, resultado, cx| {
                 app.me_gusta_enviando
                     .remove(&video_id);
                 if let Err(error) = resultado {
@@ -1264,8 +1246,8 @@ impl Yourust {
                     app.aviso = Some(format!("No se pudo cambiar el me gusta: {error}"));
                 }
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -1325,13 +1307,13 @@ impl Yourust {
         self.busqueda = Busqueda::Buscando(texto.clone());
         cx.notify();
 
-        let tarea = cx.background_spawn({
-            let texto = texto.clone();
-            async move { innertube::buscar(&texto).map_err(|error| format!("{error:#}")) }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let texto = texto.clone();
+                async move { innertube::buscar(&texto).map_err(|error| format!("{error:#}")) }
+            },
+            move |app, resultado, cx| {
                 // Si mientras tanto se buscó otra cosa, esta llegó tarde
                 let sigue_siendo_esta =
                     matches!(&app.busqueda, Busqueda::Buscando(buscando) if *buscando == texto);
@@ -1358,8 +1340,8 @@ impl Yourust {
                 };
                 app.pedir_portadas(cx);
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -1375,13 +1357,9 @@ impl Yourust {
         else {
             return;
         };
-        self.cambiar_cola(Cola::de_una(cancion), cx);
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
+        self.tocar_cola(Cola::de_una(cancion), cx);
         // Después de ella, canciones parecidas (llegan en segundo plano)
         self.pedir_radio(cx);
-        cx.notify();
     }
 
     /// Si la cola es una canción suelta de YouTube, le pide su radio a YouTube Music y,
@@ -1397,13 +1375,13 @@ impl Yourust {
             return;
         };
 
-        let tarea = cx.background_spawn({
-            let video_id = video_id.clone();
-            async move { innertube::radio(&video_id).map_err(|error| format!("{error:#}")) }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let video_id = video_id.clone();
+                async move { innertube::radio(&video_id).map_err(|error| format!("{error:#}")) }
+            },
+            move |app, resultado, cx| {
                 let sigue_siendo_esa = app
                     .cola
                     .cancion_suelta()
@@ -1431,8 +1409,8 @@ impl Yourust {
                     }
                     Err(error) => log::warn!("no se pudo traer la radio de {video_id}: {error}"),
                 }
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -1656,13 +1634,13 @@ impl Yourust {
             {
                 continue;
             }
-            let tarea = cx.background_spawn({
-                let clave = clave.clone();
-                async move { portadas::bajar(&clave, &url) }
-            });
-            cx.spawn(async move |vista, cx| {
-                let resultado = tarea.await;
-                let _ = vista.update(cx, |app, cx| {
+            en_segundo_plano(
+                cx,
+                {
+                    let clave = clave.clone();
+                    async move { portadas::bajar(&clave, &url) }
+                },
+                move |app, resultado, cx| {
                     // Con la portada, sus colores para el fondo animado
                     if let Ok(imagen) = &resultado {
                         app.calcular_paleta(clave.clone(), imagen.clone(), cx);
@@ -1670,8 +1648,8 @@ impl Yourust {
                     app.portadas
                         .terminar(&clave, resultado);
                     cx.notify();
-                });
-            })
+                },
+            )
             .detach();
         }
     }
@@ -1686,17 +1664,18 @@ impl Yourust {
         {
             return;
         }
-        let tarea = cx.background_spawn(async move { Paleta::de_imagen(&imagen.bytes) });
-        cx.spawn(async move |vista, cx| {
-            let Some(paleta) = tarea.await else {
-                return;
-            };
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            async move { Paleta::de_imagen(&imagen.bytes) },
+            move |app, paleta, cx| {
+                let Some(paleta) = paleta else {
+                    return;
+                };
                 app.paletas
                     .insert(clave, paleta);
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -1871,7 +1850,7 @@ impl Yourust {
         let estado = &self
             .audio
             .estado;
-        let hay_cancion = matches!(estado.fase(), Fase::Sonando | Fase::Pausado);
+        let hay_cancion = estado.hay_cancion();
         let va_avanzada = estado.posicion() > REINICIAR_DESDE;
 
         if hay_cancion
@@ -1914,8 +1893,7 @@ impl Yourust {
                     .estado;
                 let duracion = estado.duracion();
                 // Solo con una canción sonando o en pausa (y con duración conocida)
-                let hay_cancion = matches!(estado.fase(), Fase::Sonando | Fase::Pausado);
-                if hay_cancion && !duracion.is_zero() {
+                if estado.se_puede_adelantar() {
                     self.audio
                         .adelantar(duracion.mul_f32(fraccion));
                 }
@@ -1930,8 +1908,7 @@ impl Yourust {
             .audio
             .estado;
         let duracion = estado.duracion();
-        let hay_cancion = matches!(estado.fase(), Fase::Sonando | Fase::Pausado);
-        if !hay_cancion || duracion.is_zero() {
+        if !estado.se_puede_adelantar() {
             return;
         }
 

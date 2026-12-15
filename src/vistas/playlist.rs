@@ -14,6 +14,7 @@ use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
+use crate::vistas::comun::{mensaje, volver};
 use crate::vistas::{agregar, me_gusta, portada};
 
 /// Tamaño de la portada de la cabecera
@@ -34,39 +35,23 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .flex_col()
         .gap_6()
         .pb_8()
-        .child(volver(cx));
+        .child(volver(
+            "volver-de-la-playlist",
+            Yourust::volver_de_la_playlist,
+            cx,
+        ));
 
     match &app.playlist {
         EstadoPlaylist::Lista(abierta) => pagina
             .child(cabecera(app, abierta, cx))
             .child(canciones(app, abierta, cx)),
         EstadoPlaylist::Cargando(_) | EstadoPlaylist::Nada => {
-            pagina.child(mensaje("Cargando la playlist…"))
+            pagina.child(mensaje("Cargando la playlist…").px_8())
         }
         EstadoPlaylist::Error(error) => {
-            pagina.child(mensaje(&format!("No se pudo abrir la playlist: {error}")))
+            pagina.child(mensaje(&format!("No se pudo abrir la playlist: {error}")).px_8())
         }
     }
-}
-
-fn volver(cx: &Context<Yourust>) -> impl IntoElement {
-    div()
-        .id("volver-de-la-playlist")
-        .px_8()
-        .pt_6()
-        .text_sm()
-        .text_color(tema::texto_suave())
-        .hover(|estilo| estilo.text_color(tema::texto()))
-        .cursor_pointer()
-        .on_click(cx.listener(|app, _, _, cx| app.volver_de_la_playlist(cx)))
-        .child("← Volver")
-}
-
-fn mensaje(texto: &str) -> impl IntoElement {
-    div()
-        .px_8()
-        .text_color(tema::texto_suave())
-        .child(texto.to_owned())
 }
 
 // ---- Cabecera ----
@@ -227,7 +212,7 @@ fn canciones(app: &Yourust, abierta: &PlaylistAbierta, cx: &Context<Yourust>) ->
             abierta
                 .canciones
                 .is_empty(),
-            |lista| lista.child(mensaje("Esta playlist no tiene canciones todavía.")),
+            |lista| lista.child(mensaje("Esta playlist no tiene canciones todavía.").px_8()),
         )
         .when(se_puede_mover, |lista| {
             lista.child(

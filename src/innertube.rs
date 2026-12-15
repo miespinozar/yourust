@@ -521,29 +521,32 @@ fn filas(respuesta: &Value) -> impl Iterator<Item = &Value> {
 
 /// Las columnas de texto de una fila. La segunda viene como "artista • álbum • 3:26"
 /// y se devuelve separada en sus partes.
-fn columnas(fila: &Value) -> (Option<String>, Vec<String>) {
+pub(crate) fn columnas(fila: &Value) -> (Option<String>, Vec<String>) {
     let columna = |numero: usize| {
         &fila["flexColumns"][numero]["musicResponsiveListItemFlexColumnRenderer"]["text"]
     };
     let titulo = texto(columna(0));
     let partes = texto(columna(1))
-        .map(|detalle| {
-            detalle
-                .split(" • ")
-                .map(|parte| {
-                    parte
-                        .trim()
-                        .to_owned()
-                })
-                .filter(|parte| !parte.is_empty())
-                .collect()
-        })
+        .map(|detalle| partes(&detalle))
         .unwrap_or_default();
     (titulo, partes)
 }
 
+/// Las partes de un detalle como "artista • álbum • 3:26", sin espacios ni partes vacías
+pub(crate) fn partes(detalle: &str) -> Vec<String> {
+    detalle
+        .split(" • ")
+        .map(|parte| {
+            parte
+                .trim()
+                .to_owned()
+        })
+        .filter(|parte| !parte.is_empty())
+        .collect()
+}
+
 /// La portada más grande que trae una fila
-fn portada_de_fila(fila: &Value) -> Option<String> {
+pub(crate) fn portada_de_fila(fila: &Value) -> Option<String> {
     fila["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"]
         .as_array()?
         .last()?["url"]
@@ -719,18 +722,8 @@ fn leer_radio(respuesta: &Value) -> Vec<Cancion> {
 /// Una entrada del panel de la radio: título, "artista • álbum • 2024" y duración
 fn cancion_de_panel(video: &Value) -> Option<Cancion> {
     let video_id = video["videoId"].as_str()?;
-    let partes: Vec<String> = texto(&video["longBylineText"])
-        .map(|detalle| {
-            detalle
-                .split(" • ")
-                .map(|parte| {
-                    parte
-                        .trim()
-                        .to_owned()
-                })
-                .filter(|parte| !parte.is_empty())
-                .collect()
-        })
+    let partes = texto(&video["longBylineText"])
+        .map(|detalle| partes(&detalle))
         .unwrap_or_default();
     // Solo la carátula cuadrada sirve de portada; la miniatura de un video no
     // (para esa, portadas.rs recorta la del video)

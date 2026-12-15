@@ -14,6 +14,7 @@ use crate::artista::Artista;
 use crate::cancion::Cancion;
 use crate::tema;
 use crate::vistas::biblioteca::seccion_de_tarjetas;
+use crate::vistas::comun::{mensaje, volver};
 use crate::vistas::{agregar, me_gusta, portada};
 
 /// Alto del banner de arriba
@@ -34,7 +35,11 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .flex_col()
         .gap_8()
         .pb_8()
-        .child(volver(cx));
+        .child(volver(
+            "volver-del-artista",
+            Yourust::volver_del_artista,
+            cx,
+        ));
 
     match &app.artista {
         EstadoArtista::Listo(artista) => pagina
@@ -69,10 +74,10 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                     ),
             ),
         EstadoArtista::Cargando(_) | EstadoArtista::Nada => {
-            pagina.child(mensaje("Cargando el artista…"))
+            pagina.child(mensaje("Cargando el artista…").px_8())
         }
         EstadoArtista::Error(error) => {
-            pagina.child(mensaje(&format!("No se pudo abrir el artista: {error}")))
+            pagina.child(mensaje(&format!("No se pudo abrir el artista: {error}")).px_8())
         }
     }
 }
@@ -100,26 +105,6 @@ pub fn nombre_de_artista(
                 }))
         })
         .child(nombre)
-}
-
-fn volver(cx: &Context<Yourust>) -> impl IntoElement {
-    div()
-        .id("volver-del-artista")
-        .px_8()
-        .pt_6()
-        .text_sm()
-        .text_color(tema::texto_suave())
-        .hover(|estilo| estilo.text_color(tema::texto()))
-        .cursor_pointer()
-        .on_click(cx.listener(|app, _, _, cx| app.volver_del_artista(cx)))
-        .child("← Volver")
-}
-
-fn mensaje(texto: &str) -> impl IntoElement {
-    div()
-        .px_8()
-        .text_color(tema::texto_suave())
-        .child(texto.to_owned())
 }
 
 /// El banner con el nombre encima y, abajo, suscriptores y oyentes

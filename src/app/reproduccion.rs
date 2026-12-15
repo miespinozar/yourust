@@ -16,7 +16,7 @@
 
 use std::time::Duration;
 
-use gpui::{AppContext, Context, Pixels, Point};
+use gpui::{Context, Pixels, Point};
 
 use crate::ajustes::Ajustes;
 use crate::audio::Fase;
@@ -28,7 +28,7 @@ use crate::innertube;
 use crate::tema;
 use crate::tramo::{self, Tramo};
 
-use super::{Dialogo, Yourust};
+use super::{Dialogo, Yourust, en_segundo_plano};
 
 impl Yourust {
     /// Pone una cola nueva. Con el aleatorio prendido, se mezcla (la elegida primera) y,
@@ -43,6 +43,16 @@ impl Yourust {
             );
             self.pedir_parecidas(cx);
         }
+    }
+
+    /// Pone una cola nueva y hace sonar la elegida: lo que pasa con cada clic en una
+    /// canción de una lista (una playlist, un álbum, el historial, un episodio…)
+    pub(super) fn tocar_cola(&mut self, cola: Cola, cx: &mut Context<Self>) {
+        self.cambiar_cola(cola, cx);
+        self.aviso = None;
+        self.tocar_actual();
+        self.pedir_portadas(cx);
+        cx.notify();
     }
 
     /// Agrega canciones al final de la cola (el resto de una playlist, la radio). Con el
@@ -130,13 +140,13 @@ impl Yourust {
         };
         self.parecidas_pedidas = Some(video_id.clone());
 
-        let tarea = cx.background_spawn({
-            let video_id = video_id.clone();
-            async move { innertube::radio(&video_id).map_err(|error| format!("{error:#}")) }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let video_id = video_id.clone();
+                async move { innertube::radio(&video_id).map_err(|error| format!("{error:#}")) }
+            },
+            move |app, resultado, cx| {
                 if app
                     .parecidas_pedidas
                     .as_deref()
@@ -171,8 +181,8 @@ impl Yourust {
                         log::warn!("no se pudieron traer las parecidas a {video_id}: {error}")
                     }
                 }
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -262,8 +272,7 @@ impl Yourust {
             .audio
             .estado;
         let duracion = estado.duracion();
-        let hay_cancion = matches!(estado.fase(), Fase::Sonando | Fase::Pausado);
-        if !hay_cancion || duracion.is_zero() {
+        if !estado.se_puede_adelantar() {
             return;
         }
         self.menu_tramo = Some((donde, duracion.mul_f32(fraccion)));

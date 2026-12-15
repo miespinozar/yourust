@@ -14,6 +14,7 @@ use crate::iconos::Icono;
 use crate::podcast::Podcast;
 use crate::tema;
 use crate::vistas::barra_reproductor::formatear_tiempo;
+use crate::vistas::comun::{mensaje, volver};
 use crate::vistas::portada;
 
 /// Tamaño de la portada de la cabecera
@@ -34,39 +35,23 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .flex_col()
         .gap_6()
         .pb_8()
-        .child(volver(cx));
+        .child(volver(
+            "volver-del-podcast",
+            Yourust::volver_del_podcast,
+            cx,
+        ));
 
     match &app.podcast {
         EstadoPodcast::Listo(abierto) => pagina
             .child(cabecera(app, abierto, cx))
             .child(episodios(app, abierto, cx)),
         EstadoPodcast::Cargando(_) | EstadoPodcast::Nada => {
-            pagina.child(mensaje("Cargando el podcast…"))
+            pagina.child(mensaje("Cargando el podcast…").px_8())
         }
         EstadoPodcast::Error(error) => {
-            pagina.child(mensaje(&format!("No se pudo abrir el podcast: {error}")))
+            pagina.child(mensaje(&format!("No se pudo abrir el podcast: {error}")).px_8())
         }
     }
-}
-
-fn volver(cx: &Context<Yourust>) -> impl IntoElement {
-    div()
-        .id("volver-del-podcast")
-        .px_8()
-        .pt_6()
-        .text_sm()
-        .text_color(tema::texto_suave())
-        .hover(|estilo| estilo.text_color(tema::texto()))
-        .cursor_pointer()
-        .on_click(cx.listener(|app, _, _, cx| app.volver_del_podcast(cx)))
-        .child("← Volver")
-}
-
-fn mensaje(texto: &str) -> impl IntoElement {
-    div()
-        .px_8()
-        .text_color(tema::texto_suave())
-        .child(texto.to_owned())
 }
 
 // ---- Cabecera ----
@@ -183,7 +168,7 @@ fn episodios(app: &Yourust, abierto: &Podcast, cx: &Context<Yourust>) -> impl In
             abierto
                 .episodios
                 .is_empty(),
-            |lista| lista.child(mensaje("Este podcast no tiene episodios todavía.")),
+            |lista| lista.child(mensaje("Este podcast no tiene episodios todavía.").px_8()),
         )
         .children(
             abierto

@@ -11,7 +11,7 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{AppContext, Context};
+use gpui::Context;
 
 use crate::audio::Fase;
 use crate::cancion::Cancion;
@@ -19,7 +19,7 @@ use crate::cola::Cola;
 use crate::podcast::{self, Podcast};
 use crate::reanudar;
 
-use super::{Busqueda, Pagina, Yourust};
+use super::{Busqueda, Pagina, Yourust, en_segundo_plano};
 
 /// Cada cuánto se guarda dónde va un episodio mientras suena
 const GUARDAR_CADA: Duration = Duration::from_secs(15);
@@ -51,13 +51,13 @@ impl Yourust {
         cx.notify();
 
         let id = id.to_owned();
-        let tarea = cx.background_spawn({
-            let id = id.clone();
-            async move { podcast::pedir(&id).map_err(|error| format!("{error:#}")) }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let id = id.clone();
+                async move { podcast::pedir(&id).map_err(|error| format!("{error:#}")) }
+            },
+            move |app, resultado, cx| {
                 // Si mientras tanto se abrió otro, este llegó tarde
                 if !matches!(&app.podcast, EstadoPodcast::Cargando(esperado) if *esperado == id) {
                     return;
@@ -71,8 +71,8 @@ impl Yourust {
                 };
                 app.pedir_portadas(cx);
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 
@@ -105,12 +105,9 @@ impl Yourust {
         let titulo = abierto
             .titulo
             .clone();
-        let tarea = cx.background_spawn(async move {
+        en_segundo_plano(cx, async move {
             podcast::mas_episodios(&ficha, &titulo).map_err(|error| format!("{error:#}"))
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        }, move |app, resultado, cx| {
                 app.trayendo_episodios = false;
                 let EstadoPodcast::Listo(abierto) = &mut app.podcast else {
                     return;
@@ -129,8 +126,7 @@ impl Yourust {
                 }
                 app.pedir_portadas(cx);
                 cx.notify();
-            });
-        })
+            })
         .detach();
     }
 
@@ -159,7 +155,7 @@ impl Yourust {
             actual: indice,
             ..Cola::default()
         };
-        self.tocar_cola_de_episodios(cola, cx);
+        self.tocar_cola(cola, cx);
     }
 
     /// Clic en un episodio de la búsqueda: suena ese solo (sin radio: no es música)
@@ -184,15 +180,7 @@ impl Yourust {
             canciones: vec![episodio],
             ..Cola::default()
         };
-        self.tocar_cola_de_episodios(cola, cx);
-    }
-
-    fn tocar_cola_de_episodios(&mut self, cola: Cola, cx: &mut Context<Self>) {
-        self.cambiar_cola(cola, cx);
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
-        cx.notify();
+        self.tocar_cola(cola, cx);
     }
 
     // ---- Seguir donde quedaste ----

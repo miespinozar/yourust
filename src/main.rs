@@ -11,6 +11,7 @@ mod bandeja;
 mod biblioteca;
 mod cache;
 mod cancion;
+mod carpetas;
 mod cola;
 mod ecualizador;
 mod enlace;

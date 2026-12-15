@@ -31,6 +31,12 @@ use rquickjs::{Context, Runtime};
 use crate::{cache, red};
 
 const LIB: &str = include_str!("../assets/ejs/yt.solver.lib.min.js");
+
+/// Lo más que puede usar QuickJS. Preparar un reproductor (leer los ~2,5 MB de base.js
+/// y armar su árbol) es lo que más usa: entre 128 y 256 MB (medido en diciembre de
+/// 2026). Esto le da el doble y aun así no deja que un base.js raro se coma la RAM (en
+/// un notebook con la RAM compartida, eso congela el escritorio).
+const MEMORIA_JS: usize = 512 << 20;
 const CORE: &str = include_str!("../assets/ejs/yt.solver.core.min.js");
 
 /// Cada cuánto se revisa si YouTube publicó otra versión de su reproductor
@@ -229,10 +235,12 @@ fn atender(pedido: Pedido, cargado: &mut Option<(PathBuf, Runtime, Context)>) {
     }
 }
 
-/// Un QuickJS nuevo, con pila grande (el código de YouTube es profundo)
+/// Un QuickJS nuevo, con pila grande (el código de YouTube es profundo) y un tope de
+/// memoria: el código viene de afuera y no debe poder comerse la RAM (ver `MEMORIA_JS`)
 fn nuevo() -> anyhow::Result<(Runtime, Context)> {
     let js = Runtime::new()?;
     js.set_max_stack_size(64 << 20);
+    js.set_memory_limit(MEMORIA_JS);
     vigilar(&js);
     let contexto = Context::full(&js)?;
     Ok((js, contexto))

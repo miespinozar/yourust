@@ -5,8 +5,8 @@
 use gpui::{Context, FontWeight, IntoElement, div, prelude::*};
 
 use crate::app::{EstadoHistorial, Yourust};
-use crate::tema;
 use crate::vistas::biblioteca::fila_cancion;
+use crate::vistas::comun::mensaje;
 
 pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     let contenido = div()
@@ -76,10 +76,4 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             })
             .collect::<Vec<_>>(),
     )
-}
-
-fn mensaje(texto: &str) -> impl IntoElement {
-    div()
-        .text_color(tema::texto_suave())
-        .child(texto.to_owned())
 }

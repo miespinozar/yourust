@@ -4,13 +4,13 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use gpui::{Context, prelude::*};
+use gpui::Context;
 
 use crate::cola::Cola;
 use crate::explorar::{self, Explorar, PaginaDeAnimo};
 use crate::sesion;
 
-use super::{EstadoBiblioteca, Pagina, Yourust};
+use super::{EstadoBiblioteca, Pagina, Yourust, en_segundo_plano};
 
 /// En qué anda la página Explorar
 pub enum EstadoExplorar {
@@ -42,12 +42,9 @@ impl Yourust {
 
         let actual = sesion::actual();
         let preferidos = self.artistas_que_te_gustan();
-        let tarea = cx.background_spawn(async move {
+        en_segundo_plano(cx, async move {
             explorar::pedir(actual.as_ref(), &preferidos).map_err(|error| format!("{error:#}"))
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        }, move |app, resultado, cx| {
                 match resultado {
                     Ok(listo) => {
                         log::info!(
@@ -77,8 +74,7 @@ impl Yourust {
                     }
                 }
                 cx.notify();
-            });
-        })
+            })
         .detach();
     }
 
@@ -119,7 +115,7 @@ impl Yourust {
         {
             return;
         }
-        self.cambiar_cola(
+        self.tocar_cola(
             Cola {
                 tipo: Some("Lista".into()),
                 titulo: Some("Canciones más escuchadas".into()),
@@ -131,10 +127,6 @@ impl Yourust {
             },
             cx,
         );
-        self.aviso = None;
-        self.tocar_actual();
-        self.pedir_portadas(cx);
-        cx.notify();
     }
 
     // ---- Ánimos y géneros ----
@@ -150,16 +142,16 @@ impl Yourust {
 
         let params = params.to_owned();
         let actual = sesion::actual();
-        let tarea = cx.background_spawn({
-            let params = params.clone();
-            async move {
-                explorar::pedir_animo(actual.as_ref(), &params)
-                    .map_err(|error| format!("{error:#}"))
-            }
-        });
-        cx.spawn(async move |vista, cx| {
-            let resultado = tarea.await;
-            let _ = vista.update(cx, |app, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let params = params.clone();
+                async move {
+                    explorar::pedir_animo(actual.as_ref(), &params)
+                        .map_err(|error| format!("{error:#}"))
+                }
+            },
+            move |app, resultado, cx| {
                 // Si mientras tanto se abrió otro, este llegó tarde
                 if !matches!(&app.animo, EstadoAnimo::Cargando(esperado) if *esperado == params) {
                     return;
@@ -175,8 +167,8 @@ impl Yourust {
                     }
                 }
                 cx.notify();
-            });
-        })
+            },
+        )
         .detach();
     }
 

@@ -198,6 +198,19 @@ impl Estado {
         )
     }
 
+    /// Si hay una canción puesta (sonando o en pausa)
+    pub fn hay_cancion(&self) -> bool {
+        matches!(self.fase(), Fase::Sonando | Fase::Pausado)
+    }
+
+    /// Si se puede saltar a otro punto: hay una canción puesta y ya se sabe cuánto dura
+    pub fn se_puede_adelantar(&self) -> bool {
+        self.hay_cancion()
+            && !self
+                .duracion()
+                .is_zero()
+    }
+
     pub fn posicion(&self) -> Duration {
         Duration::from_millis(
             self.posicion_ms
@@ -807,12 +820,9 @@ impl Motor {
         {
             return;
         }
-        let sonando = matches!(
-            self.estado
-                .fase(),
-            Fase::Sonando | Fase::Pausado
-        );
-        if !sonando
+        if !self
+            .estado
+            .hay_cancion()
             || self
                 .encolada
                 .is_some()

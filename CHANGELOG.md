@@ -156,6 +156,22 @@ Todos los cambios de yourust quedan anotados aquí.
 - **Limitador de picos** (`src/limitador.rs`), como el de Spotify: al subir una canción bajita, sus picos se saturarían, así que el limitador los mantiene en −1 dB. Mira 2 ms hacia adelante (la salida va con ese retraso) para bajar antes de que llegue el pico, y suelta de a poco en unos 100 ms. Bajo el techo no cambia nada. La normalización y el limitador van juntos en `Limitado`, que envuelve lo que suena; el volumen de la barra se aplica después, en el `Player`, y como nunca pasa de 1 no puede saturar.
 - Ya no aparece "audio stream error: Buffer underrun/overrun occurred." en la terminal. En `cargo run`, Symphonia decodificaba sin optimizar y el audio no alcanzaba a llegar a la tarjeta de sonido. Ahora las dependencias se compilan con `opt-level = 2` también en debug. Los errores de la tarjeta de sonido pasan por el registro y los cortes de un instante solo se ven con `RUST_LOG=yourust=debug`.
 
+### Seguridad
+- Los avisos de escuchas (que llevan las cookies de la sesión) solo se mandan a `https` y a `youtube.com` o sus subdominios. La URL viene en la respuesta de `/player`, así que antes se usaba tal cual. Prueba: que la sesión solo vaya a YouTube por https (sin cifrar, otro dominio, un dominio que termina parecido, un usuario falso en la URL).
+- La caché (`src/cache.rs`) solo lee y escribe archivos con nombres de letras, números, `-`, `_` y `.`, sin partir con punto. Los nombres salen de IDs que manda YouTube (`{video_id}.json`, `{clave}.jpg`), y uno con `/` o `..` habría escrito fuera de `~/.cache/yourust`. Prueba: nombres normales, con `..`, con `/`, ocultos, vacíos y con espacios.
+- `Sesion` ya no se puede imprimir con sus cookies: su `Debug` muestra `Sesion(<oculta>)`. Hoy nadie la imprimía, pero un `{:?}` futuro o una prueba que falle habría mostrado la cuenta entera. Prueba: que no muestre las cookies.
+- QuickJS (el solver) tiene un tope de memoria de 512 MB, además del de tiempo que ya tenía. Preparar el `base.js` de hoy usa entre 128 y 256 MB (medido), así que queda el doble de margen, y un reproductor raro ya no puede comerse la RAM.
+
+### Cambiado
+- Por dentro: "hay una canción puesta" (sonando o en pausa) y "se puede saltar a otro punto" (eso, y con duración conocida) se preguntaban a mano en 7 lugares; ahora son `EstadoCompartido::hay_cancion` y `se_puede_adelantar`.
+- Por dentro: tocar una canción de una lista (poner la cola, borrar el aviso, hacerla sonar, pedir las portadas) se escribía igual en 9 lugares; ahora es `tocar_cola`, que reemplaza también al `tocar_cola_de_episodios` de los podcasts.
+- Por dentro: el texto suave de "Cargando…" o de un error estaba copiado en 7 vistas y el "← Volver" en 3. Ahora los dos están en `src/vistas/comun.rs` (`mensaje` y `volver`), y cada página le pone su margen.
+- Por dentro: Buscar dibuja sus playlists y podcasts con `seccion_de_tarjetas`, la misma de la Biblioteca y del inicio, en vez de dos copias de ella.
+- Por dentro: `src/carpetas.rs` dice dónde guarda sus cosas la app. `ProjectDirs::from("cl", "mati", "yourust")` estaba escrito en 5 lugares, y "un archivo de config que se cambia con una variable de entorno" en 3 (ajustes, reanudar, tema).
+- Por dentro: la sesión usa `cache::ahora()` para los segundos desde 1970, en vez de 3 copias de la misma cuenta.
+- Por dentro: partir un detalle como "artista • álbum • 3:26" en sus partes se hacía igual en 3 lugares; ahora es `innertube::partes`. Los episodios de la búsqueda también usan `columnas` y `portada_de_fila` de `innertube` en vez de sus propias copias.
+- Por dentro: `en_segundo_plano` (en `src/app.rs`) hace un trabajo en segundo plano y le pasa el resultado a la app cuando termina. Ese baile (`background_spawn` + `spawn` + `update`) estaba escrito a mano en 28 lugares. Devuelve la tarea, para soltarla o guardarla y poder cancelarla.
+
 ### Notas
 - `gpui_platform` necesita las features `wayland` y `x11`. Sin ellas, la app arranca sin pantalla y nunca abre la ventana.
 - En Fedora hacen falta `libxkbcommon-x11-devel` (para compilar) y `alsa-lib-devel` (para el audio).
