@@ -42,8 +42,11 @@ pub enum Pedido {
     Anterior,
     /// Play cuando no hay nada sonando: tocar la actual de la cola
     Tocar,
-    /// Traer la ventana al frente
+    /// Traer la ventana al frente (o volver a abrirla, si estaba en la bandeja)
     Mostrar,
+    /// El clic en el ícono de la bandeja: si la ventana está al frente, la esconde en
+    /// la bandeja; si no, la trae
+    MostrarOEsconder,
     Salir,
     /// Desde la bandeja o un atajo global (las teclas multimedia van directo al motor)
     PlayPausa,

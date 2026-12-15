@@ -2,7 +2,7 @@
 // D-Bus con zbus, como lo hacen las apps de KDE.
 //
 // - StatusNotifierItem (`/StatusNotifierItem`): el ícono, con la canción en su globito.
-//   Clic: trae la ventana. Clic del medio: play / pausa. Ruedita: sube o baja el volumen.
+//   Clic: trae la ventana (o la esconde, si ya estaba al frente). Clic del medio: play / pausa. Ruedita: sube o baja el volumen.
 // - Su menú (`/MenuBar`, el protocolo dbusmenu): Reproducir o Pausar, Siguiente,
 //   Anterior, Mostrar yourust y Salir.
 //
@@ -11,9 +11,16 @@
 // le cuenta a la bandeja qué suena por `Bandeja::contar`.
 //
 // El ícono se pide por su nombre ("yourust"): lo instala `scripts/instalar-icono.sh`.
+//
+// Al iniciar sesión, yourust puede abrir antes que el panel de KDE: si todavía no hay
+// quien muestre el ícono, se reintenta un rato. Mientras el ícono no esté puesto, la
+// app no se esconde en la bandeja (no habría cómo volver a abrirla).
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::time::Duration;
 
 use async_channel::{Receiver, Sender as SenderAsincrono, unbounded};
 use zbus::object_server::SignalEmitter;
@@ -23,6 +30,11 @@ use crate::mpris::Pedido;
 
 const RUTA_ICONO: &str = "/StatusNotifierItem";
 const RUTA_MENU: &str = "/MenuBar";
+
+/// Cuántas veces se intenta poner el ícono, y cuánto se espera entre una y otra
+/// (en total, un minuto: lo que puede tardar el panel al iniciar sesión)
+const INTENTOS: u32 = 30;
+const ENTRE_INTENTOS: Duration = Duration::from_secs(2);
 
 /// Lo que la app le cuenta a la bandeja
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +46,8 @@ pub enum Cambio {
 /// Para contarle cosas a la bandeja (si se pudo poner)
 pub struct Bandeja {
     cambios: SenderAsincrono<Cambio>,
+    /// Si el ícono ya está en el panel
+    puesta: Arc<AtomicBool>,
 }
 
 impl Bandeja {
@@ -41,17 +55,26 @@ impl Bandeja {
     /// queda en el registro y la app sigue igual.
     pub fn iniciar(pedidos: Sender<Pedido>) -> Self {
         let (cambios, recibidos) = unbounded();
+        let puesta = Arc::new(AtomicBool::new(false));
+        let avisar = puesta.clone();
         let resultado = std::thread::Builder::new()
             .name("bandeja".into())
             .spawn(move || {
-                if let Err(error) = zbus::block_on(correr(pedidos, recibidos)) {
+                if let Err(error) = zbus::block_on(correr(pedidos, recibidos, &avisar)) {
                     log::warn!("sin ícono en la bandeja: {error}");
                 }
+                avisar.store(false, Ordering::Relaxed);
             });
         if let Err(error) = resultado {
             log::warn!("no se pudo crear el hilo de la bandeja: {error}");
         }
-        Self { cambios }
+        Self { cambios, puesta }
+    }
+
+    /// Si el ícono está en el panel (y se puede volver a abrir la ventana desde ahí)
+    pub fn puesta(&self) -> bool {
+        self.puesta
+            .load(Ordering::Relaxed)
     }
 
     pub fn contar(&self, cambio: Cambio) {
@@ -62,7 +85,11 @@ impl Bandeja {
     }
 }
 
-async fn correr(pedidos: Sender<Pedido>, cambios: Receiver<Cambio>) -> zbus::Result<()> {
+async fn correr(
+    pedidos: Sender<Pedido>,
+    cambios: Receiver<Cambio>,
+    puesta: &AtomicBool,
+) -> zbus::Result<()> {
     let nombre = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
     let conexion = zbus::connection::Builder::session()
         .name(nombre.as_str())
@@ -85,16 +112,31 @@ async fn correr(pedidos: Sender<Pedido>, cambios: Receiver<Cambio>) -> zbus::Res
         .build()
         .await?;
 
-    // Que el panel sepa que hay un ícono nuevo
-    conexion
-        .call_method(
-            Some("org.kde.StatusNotifierWatcher"),
-            "/StatusNotifierWatcher",
-            Some("org.kde.StatusNotifierWatcher"),
-            "RegisterStatusNotifierItem",
-            &(nombre.as_str(),),
-        )
-        .await?;
+    // Que el panel sepa que hay un ícono nuevo. Si el panel todavía no abre (recién
+    // se inició sesión), se espera un poco y se vuelve a intentar. El hilo se puede
+    // dormir: los pedidos de D-Bus los atiende zbus en su propio hilo.
+    let mut intento = 1;
+    loop {
+        let registro = conexion
+            .call_method(
+                Some("org.kde.StatusNotifierWatcher"),
+                "/StatusNotifierWatcher",
+                Some("org.kde.StatusNotifierWatcher"),
+                "RegisterStatusNotifierItem",
+                &(nombre.as_str(),),
+            )
+            .await;
+        match registro {
+            Ok(_) => break,
+            Err(error) if intento >= INTENTOS => return Err(error),
+            Err(error) => {
+                log::debug!("la bandeja todavía no está (intento {intento}): {error}");
+                intento += 1;
+                std::thread::sleep(ENTRE_INTENTOS);
+            }
+        }
+    }
+    puesta.store(true, Ordering::Relaxed);
     log::info!("ícono en la bandeja listo");
 
     let icono = conexion
@@ -220,9 +262,9 @@ impl Icono {
         OwnedObjectPath::try_from(RUTA_MENU).expect("la ruta del menú es válida")
     }
 
-    /// Clic: traer la ventana
+    /// Clic: traer la ventana, o esconderla si ya está al frente
     fn activate(&self, _x: i32, _y: i32) {
-        self.pedir(Pedido::Mostrar);
+        self.pedir(Pedido::MostrarOEsconder);
     }
 
     /// Clic del medio: play / pausa

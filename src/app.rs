@@ -10,9 +10,9 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Bounds, Context, Entity, Focusable, Image, IntoElement, Pixels, Render, ScrollHandle,
-    TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowHandle, WindowOptions, div, point, prelude::*, px, size,
+    AnyWindowHandle, Bounds, Context, Entity, Focusable, Image, IntoElement, Pixels, Render,
+    ScrollHandle, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowDecorations, WindowHandle, WindowOptions, div, point, prelude::*, px, size,
 };
 
 use crate::ajustes::Ajustes;
@@ -28,6 +28,7 @@ use crate::enlace::{self, Enlace};
 use crate::entrar;
 use crate::fondo::{self, Paleta};
 use crate::iconos::Icono;
+use crate::inicio_sesion;
 use crate::innertube::{self, Album, Resultados};
 use crate::letras::{self, Letra};
 use crate::mpris::{Mpris, Pedido};
@@ -47,6 +48,7 @@ use crate::vistas::{
 mod explorar;
 mod playlists;
 mod reproduccion;
+mod ventana;
 
 pub use explorar::{EstadoAnimo, EstadoExplorar};
 pub use playlists::{Dialogo, EstadoPlaylist, PlaylistAbierta};
@@ -259,18 +261,26 @@ pub struct Yourust {
     inicio: Instant,
     /// La ventana del mini reproductor, si se abrió
     mini: Option<WindowHandle<MiniReproductor>>,
+    /// La ventana grande, si está abierta (cuando la app está en la bandeja, no hay).
+    /// Ver app/ventana.rs.
+    ventana: Option<AnyWindowHandle>,
+    /// Si la ventana grande se está abriendo (para no abrir dos)
+    abriendo_ventana: bool,
+    /// El tamaño y lugar de la ventana grande, para reabrirla igual desde la bandeja
+    limites_ventana: Option<WindowBounds>,
+    /// Que la X esconda la ventana en la bandeja en vez de cerrar la app
+    cerrar_a_la_bandeja: bool,
+    /// Si yourust se abre al iniciar sesión (ver inicio_sesion.rs)
+    al_iniciar_sesion: bool,
     /// Las canciones cuyo me gusta se le está mandando a YouTube (por video),
     /// para no mandar otro cambio de la misma antes de que responda
     me_gusta_enviando: HashSet<String>,
 }
 
 impl Yourust {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // Redibuja al cambiar el tamaño de la ventana, para que el botón
-        // de maximizar muestre el ícono correcto (maximizar o restaurar)
-        cx.observe_window_bounds(window, |_, _, cx| cx.notify())
-            .detach();
-
+    /// La app, sin ventana todavía: la ventana se abre aparte (ver app/ventana.rs), así
+    /// la app sigue viva y sonando aunque la ventana se cierre a la bandeja
+    pub fn new(cx: &mut Context<Self>) -> Self {
         let audio = Audio::iniciar();
         // Lo que se dejó puesto la vez anterior (repetir, aleatorio, saltar silencios)
         let ajustes = Ajustes::cargar();
@@ -303,11 +313,6 @@ impl Yourust {
         let bandeja = Bandeja::iniciar(pedidos.clone());
         atajos::iniciar(pedidos);
         let pedidos_del_sistema = Some(pedidos_del_sistema);
-        // Si la ventana está al frente (las notificaciones son para cuando no)
-        cx.observe_window_activation(window, |app, window, _| {
-            app.ventana_al_frente = window.is_window_active();
-        })
-        .detach();
 
         // La caja de la búsqueda: al apretar Enter, busca lo que tenga
         let caja =
@@ -337,7 +342,7 @@ impl Yourust {
             mpris,
             pedidos_del_sistema,
             bandeja,
-            ventana_al_frente: true,
+            ventana_al_frente: false,
             contado_a_la_bandeja: (None, None),
             busqueda: Busqueda::Nada,
             cuenta: EstadoCuenta::SinSesion,
@@ -368,6 +373,11 @@ impl Yourust {
             paletas: HashMap::new(),
             inicio: Instant::now(),
             mini: None,
+            ventana: None,
+            abriendo_ventana: false,
+            limites_ventana: None,
+            cerrar_a_la_bandeja: ajustes.cerrar_a_la_bandeja,
+            al_iniciar_sesion: inicio_sesion::prendido(),
             me_gusta_enviando: HashSet::new(),
         };
 
@@ -1843,8 +1853,8 @@ impl Yourust {
                 let redibujar =
                     fase == Fase::Sonando || cambio_de_fase || termino_una || encadeno_una;
 
-                // Corre siempre (por las teclas multimedia); redibuja solo si hace falta.
-                // Si la vista ya no existe (se cerró la ventana), terminar.
+                // Corre siempre (por las teclas multimedia y la bandeja, también sin
+                // ventana); redibuja solo si hace falta. Si la app ya no existe, terminar.
                 let seguir = vista.update(cx, |app, cx| {
                     if termino_una {
                         app.termino_sola(cx);
@@ -1903,7 +1913,8 @@ impl Yourust {
                 Pedido::Siguiente => self.siguiente(cx),
                 Pedido::Anterior => self.anterior(cx),
                 Pedido::Tocar => self.tocar_actual(),
-                Pedido::Mostrar => cx.activate(true),
+                Pedido::Mostrar => self.mostrar_ventana(cx),
+                Pedido::MostrarOEsconder => self.mostrar_o_esconder(cx),
                 Pedido::Salir => cx.quit(),
                 Pedido::PlayPausa => self.play_pausa(cx),
                 Pedido::SubirVolumen => self.girar_volumen(1.0, cx),
