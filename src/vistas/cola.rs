@@ -236,6 +236,12 @@ fn fila(
                     .text_sm(),
                 ),
         )
+        // La marca de las que metió el aleatorio inteligente
+        .when(
+            app.cola
+                .es_parecida(cancion),
+            |fila| fila.child(Icono::Parecida.dibujar(16.0, tema::texto_suave())),
+        )
         // Me gusta
         .children(me_gusta::boton(
             app,
@@ -293,6 +299,7 @@ mod pruebas {
             titulo: None,
             canciones,
             actual: 0,
+            ..Cola::default()
         }
     }
 

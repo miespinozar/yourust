@@ -247,6 +247,10 @@ pub struct Yourust {
     pub aleatorio: bool,
     /// El orden de la cola antes de mezclarla, para volver a él al apagar el aleatorio
     orden_original: Option<Vec<Cancion>>,
+    /// Si el aleatorio mete canciones parecidas a la cola (ver app/reproduccion.rs)
+    pub aleatorio_inteligente: bool,
+    /// La canción (por video) cuyas parecidas se pidieron: solo esas se meten
+    parecidas_pedidas: Option<String>,
     /// El temporizador "al terminar esta canción"
     pub parar_al_terminar: bool,
     /// La caja del nombre en las ventanitas de playlist nueva y renombrar
@@ -369,6 +373,8 @@ impl Yourust {
             repetir: ajustes.repetir,
             aleatorio: ajustes.aleatorio,
             orden_original: None,
+            aleatorio_inteligente: ajustes.aleatorio_inteligente,
+            parecidas_pedidas: None,
             parar_al_terminar: false,
             caja_nombre,
             explorar: EstadoExplorar::Nada,
@@ -447,7 +453,7 @@ impl Yourust {
                                 .as_deref()
                                 .unwrap_or("un video")
                         );
-                        app.cambiar_cola(cola);
+                        app.cambiar_cola(cola, cx);
                         app.aviso = None;
                         app.pedir_portadas(cx);
                         if tocar {
@@ -950,14 +956,18 @@ impl Yourust {
         {
             return;
         }
-        self.cambiar_cola(Cola {
-            tipo: Some("Artista".into()),
-            titulo: Some(format!("Lo más escuchado de {}", artista.nombre)),
-            canciones: artista
-                .canciones
-                .clone(),
-            actual: indice,
-        });
+        self.cambiar_cola(
+            Cola {
+                tipo: Some("Artista".into()),
+                titulo: Some(format!("Lo más escuchado de {}", artista.nombre)),
+                canciones: artista
+                    .canciones
+                    .clone(),
+                actual: indice,
+                ..Cola::default()
+            },
+            cx,
+        );
         self.aviso = None;
         self.tocar_actual();
         self.pedir_portadas(cx);
@@ -973,7 +983,7 @@ impl Yourust {
                 return;
             }
             Destino::Cancion(cancion) => {
-                self.cambiar_cola(Cola::de_una(cancion.clone()));
+                self.cambiar_cola(Cola::de_una(cancion.clone()), cx);
                 self.aviso = None;
                 self.tocar_actual();
                 self.pedir_portadas(cx);
@@ -1025,12 +1035,16 @@ impl Yourust {
                             .canciones
                             .is_empty() =>
                     {
-                        app.cambiar_cola(Cola {
-                            tipo: Some("Playlist".into()),
-                            titulo: Some(pagina.titulo),
-                            canciones: pagina.canciones,
-                            actual: 0,
-                        });
+                        app.cambiar_cola(
+                            Cola {
+                                tipo: Some("Playlist".into()),
+                                titulo: Some(pagina.titulo),
+                                canciones: pagina.canciones,
+                                actual: 0,
+                                ..Cola::default()
+                            },
+                            cx,
+                        );
                         app.aviso = None;
                         app.tocar_actual();
                         app.pedir_portadas(cx);
@@ -1125,14 +1139,18 @@ impl Yourust {
         {
             return;
         }
-        self.cambiar_cola(Cola {
-            tipo: Some("Playlist".into()),
-            titulo: Some("Canciones que te gustan".into()),
-            canciones: cargada
-                .gustadas
-                .clone(),
-            actual: indice,
-        });
+        self.cambiar_cola(
+            Cola {
+                tipo: Some("Playlist".into()),
+                titulo: Some("Canciones que te gustan".into()),
+                canciones: cargada
+                    .gustadas
+                    .clone(),
+                actual: indice,
+                ..Cola::default()
+            },
+            cx,
+        );
         self.aviso = None;
         self.tocar_actual();
         self.pedir_portadas(cx);
@@ -1316,7 +1334,7 @@ impl Yourust {
         else {
             return;
         };
-        self.cambiar_cola(Cola::de_una(cancion));
+        self.cambiar_cola(Cola::de_una(cancion), cx);
         self.aviso = None;
         self.tocar_actual();
         self.pedir_portadas(cx);

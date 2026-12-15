@@ -27,6 +27,8 @@ pub enum Icono {
     MiniReproductor,
     /// Aleatorio (mezclar la cola)
     Aleatorio,
+    /// Una canción que el aleatorio inteligente metió en la cola
+    Parecida,
     /// Repetir todas
     Repetir,
     /// Repetir una
@@ -76,6 +78,7 @@ impl Icono {
             Icono::Volumen => "iconos/volume-2.svg",
             Icono::MiniReproductor => "iconos/picture-in-picture-2.svg",
             Icono::Aleatorio => "iconos/shuffle.svg",
+            Icono::Parecida => "iconos/sparkles.svg",
             Icono::Repetir => "iconos/repeat.svg",
             Icono::RepetirUna => "iconos/repeat-1.svg",
             Icono::Opciones => "iconos/sliders-horizontal.svg",
@@ -128,6 +131,10 @@ const ARCHIVOS: &[(&str, &[u8])] = &[
     (
         "iconos/skip-forward.svg",
         include_bytes!("../assets/iconos/skip-forward.svg"),
+    ),
+    (
+        "iconos/sparkles.svg",
+        include_bytes!("../assets/iconos/sparkles.svg"),
     ),
     (
         "iconos/rotate-ccw.svg",

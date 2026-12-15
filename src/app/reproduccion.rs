@@ -3,6 +3,9 @@
 //
 // - Aleatorio es un modo: mientras está prendido, cada cola nueva se mezcla (la canción
 //   elegida queda primera). Al apagarlo vuelve el orden de antes, desde la que suena.
+// - El aleatorio inteligente (un ajuste, como en YouTube Music): al mezclar se pide la
+//   radio de la que suena, y entre las que vienen se mete una parecida cada tres (ver
+//   `Cola::meter_parecidas`). Al apagar el aleatorio, o el inteligente, se van.
 // - Repetir (no / todas / una) lo pregunta la cola cada vez que hace falta saber qué
 //   viene después (ver cola.rs).
 // - Cada vez que cambia lo que viene después, se le avisa al motor: así la canción que
@@ -11,7 +14,7 @@
 
 use std::time::Duration;
 
-use gpui::Context;
+use gpui::{AppContext, Context};
 
 use crate::ajustes::Ajustes;
 use crate::audio::Fase;
@@ -19,13 +22,15 @@ use crate::azar::Azar;
 use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::ecualizador::MAX_DB;
+use crate::innertube;
 use crate::tema;
 
 use super::{Dialogo, Yourust};
 
 impl Yourust {
-    /// Pone una cola nueva. Con el aleatorio prendido, se mezcla (la elegida primera).
-    pub(super) fn cambiar_cola(&mut self, cola: Cola) {
+    /// Pone una cola nueva. Con el aleatorio prendido, se mezcla (la elegida primera) y,
+    /// si es inteligente, se piden las parecidas.
+    pub(super) fn cambiar_cola(&mut self, cola: Cola, cx: &mut Context<Self>) {
         self.cola = cola;
         self.orden_original = None;
         if self.aleatorio {
@@ -33,12 +38,16 @@ impl Yourust {
                 self.cola
                     .mezclar(&mut Azar::del_reloj()),
             );
+            self.pedir_parecidas(cx);
         }
     }
 
     /// Agrega canciones al final de la cola (el resto de una playlist, la radio). Con el
     /// aleatorio, llegan mezcladas entre ellas y también quedan en el orden de antes.
     pub(super) fn sumar_al_final(&mut self, mut canciones: Vec<Cancion>) {
+        // Si alguna ya estaba metida como parecida, ahora es de la lista
+        self.cola
+            .llegan_de_la_lista(&canciones);
         if let Some(original) = &mut self.orden_original {
             original.extend(
                 canciones
@@ -62,16 +71,106 @@ impl Yourust {
                 self.cola
                     .mezclar(&mut Azar::del_reloj()),
             );
-        } else if let Some(original) = self
-            .orden_original
-            .take()
-        {
+            self.pedir_parecidas(cx);
+        } else {
             self.cola
-                .desmezclar(original);
+                .sacar_parecidas();
+            if let Some(original) = self
+                .orden_original
+                .take()
+            {
+                self.cola
+                    .desmezclar(original);
+            }
         }
         self.preparar_siguiente();
         self.guardar_ajustes();
         cx.notify();
+    }
+
+    /// El interruptor del aleatorio inteligente (en las opciones)
+    pub fn alternar_aleatorio_inteligente(&mut self, cx: &mut Context<Self>) {
+        self.aleatorio_inteligente = !self.aleatorio_inteligente;
+        if self.aleatorio_inteligente {
+            self.pedir_parecidas(cx);
+        } else {
+            self.parecidas_pedidas = None;
+            self.cola
+                .sacar_parecidas();
+            self.preparar_siguiente();
+        }
+        self.guardar_ajustes();
+        cx.notify();
+    }
+
+    /// Con el aleatorio inteligente, pide la radio de la que suena y, cuando llega, mete
+    /// las parecidas entre las que vienen. Si mientras tanto cambió la cola o se apagó
+    /// el aleatorio, la radio que llega tarde se ignora. Una canción suelta no: esa ya
+    /// sigue con su radio entera.
+    fn pedir_parecidas(&mut self, cx: &mut Context<Self>) {
+        if !self.aleatorio
+            || !self.aleatorio_inteligente
+            || self
+                .cola
+                .cancion_suelta()
+                .is_some()
+        {
+            return;
+        }
+        let Some(video_id) = self
+            .cola
+            .actual()
+            .and_then(Cancion::video_id)
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        self.parecidas_pedidas = Some(video_id.clone());
+
+        let tarea = cx.background_spawn({
+            let video_id = video_id.clone();
+            async move { innertube::radio(&video_id).map_err(|error| format!("{error:#}")) }
+        });
+        cx.spawn(async move |vista, cx| {
+            let resultado = tarea.await;
+            let _ = vista.update(cx, |app, cx| {
+                if app
+                    .parecidas_pedidas
+                    .as_deref()
+                    != Some(video_id.as_str())
+                {
+                    return;
+                }
+                app.parecidas_pedidas = None;
+                let sigue_igual = app.aleatorio
+                    && app.aleatorio_inteligente
+                    && app
+                        .cola
+                        .actual()
+                        .and_then(Cancion::video_id)
+                        == Some(video_id.as_str());
+                if !sigue_igual {
+                    return;
+                }
+                match resultado {
+                    Ok(parecidas) => {
+                        log::info!(
+                            "aleatorio inteligente: {} parecidas a {video_id}",
+                            parecidas.len()
+                        );
+                        app.cola
+                            .meter_parecidas(parecidas);
+                        app.preparar_siguiente();
+                        app.pedir_portadas(cx);
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        log::warn!("no se pudieron traer las parecidas a {video_id}: {error}")
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     /// El botón de repetir: no → todas → una → no
@@ -206,6 +305,7 @@ impl Yourust {
         Ajustes {
             repetir: self.repetir,
             aleatorio: self.aleatorio,
+            aleatorio_inteligente: self.aleatorio_inteligente,
             saltar_silencios: self
                 .audio
                 .estado

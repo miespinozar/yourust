@@ -362,6 +362,15 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
         .child(seccion_velocidad(app, cx))
         // Crossfade y el botón del ecualizador
         .child(seccion_crossfade(app, cx))
+        // El aleatorio inteligente (ver app/reproduccion.rs)
+        .child(fila_interruptor(
+            "aleatorio-inteligente",
+            "Aleatorio inteligente",
+            "Con el aleatorio, cada tres canciones se cuela una parecida a la que sonaba. Al apagar el aleatorio, se van.",
+            app.aleatorio_inteligente,
+            cx,
+            |app, cx| app.alternar_aleatorio_inteligente(cx),
+        ))
         // Saltar silencios
         .child(fila_interruptor(
             "saltar-silencios",

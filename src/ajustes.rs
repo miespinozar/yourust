@@ -1,4 +1,5 @@
-// Las preferencias que se recuerdan al volver a abrir la app: repetir, aleatorio,
+// Las preferencias que se recuerdan al volver a abrir la app: repetir, aleatorio (y si
+// es inteligente),
 // saltar el silencio del final, la velocidad y el tono, el crossfade, el ecualizador,
 // el tema y si la X manda la app a la bandeja. Van en ~/.config/yourust/ajustes.json.
 //
@@ -29,6 +30,8 @@ fn archivo() -> Option<PathBuf> {
 pub struct Ajustes {
     pub repetir: Repetir,
     pub aleatorio: bool,
+    /// Con el aleatorio, meter canciones parecidas a la cola (ver app/reproduccion.rs)
+    pub aleatorio_inteligente: bool,
     pub saltar_silencios: bool,
     pub velocidad: f32,
     pub mantener_tono: bool,
@@ -56,6 +59,7 @@ impl Default for Ajustes {
         Self {
             repetir: Repetir::No,
             aleatorio: false,
+            aleatorio_inteligente: false,
             saltar_silencios: false,
             velocidad: 1.0,
             mantener_tono: true,
@@ -113,6 +117,9 @@ impl Ajustes {
             aleatorio: valor["aleatorio"]
                 .as_bool()
                 .unwrap_or(de_fabrica.aleatorio),
+            aleatorio_inteligente: valor["aleatorio_inteligente"]
+                .as_bool()
+                .unwrap_or(de_fabrica.aleatorio_inteligente),
             saltar_silencios: valor["saltar_silencios"]
                 .as_bool()
                 .unwrap_or(de_fabrica.saltar_silencios),
@@ -159,6 +166,7 @@ impl Ajustes {
         json!({
             "repetir": repetir,
             "aleatorio": self.aleatorio,
+            "aleatorio_inteligente": self.aleatorio_inteligente,
             "saltar_silencios": self.saltar_silencios,
             "velocidad": self.velocidad,
             "mantener_tono": self.mantener_tono,
@@ -202,6 +210,7 @@ mod pruebas {
         let ajustes = Ajustes {
             repetir: Repetir::Una,
             aleatorio: true,
+            aleatorio_inteligente: true,
             saltar_silencios: true,
             velocidad: 1.25,
             mantener_tono: false,

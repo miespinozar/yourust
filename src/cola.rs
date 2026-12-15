@@ -4,8 +4,11 @@
 // Qué viene después depende de "repetir" (ver `Repetir`), que guarda la app y se le pasa
 // a cada pregunta. La mezcla (aleatorio) reordena las canciones de la cola; el orden de
 // antes lo guarda la app para volver a él.
+//
+// El aleatorio inteligente mete canciones parecidas entre las que vienen (ver
+// `meter_parecidas`); la cola recuerda cuáles son para sacarlas al apagar el aleatorio.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::azar::Azar;
 use crate::cancion::Cancion;
@@ -53,16 +56,19 @@ pub struct Cola {
     pub canciones: Vec<Cancion>,
     /// La que suena (o la que va a sonar al darle play)
     pub actual: usize,
+    /// Las que metió el aleatorio inteligente (por video)
+    pub parecidas: HashSet<String>,
 }
+
+/// El aleatorio inteligente mete una parecida después de cada tantas canciones
+const PARECIDA_CADA: usize = 3;
 
 impl Cola {
     /// Una cola con una sola canción
     pub fn de_una(cancion: Cancion) -> Self {
         Self {
-            tipo: None,
-            titulo: None,
             canciones: vec![cancion],
-            actual: 0,
+            ..Self::default()
         }
     }
 
@@ -91,6 +97,7 @@ impl Cola {
                     titulo: Some(album.titulo),
                     canciones: album.canciones,
                     actual,
+                    ..Self::default()
                 })
             }
         }
@@ -256,6 +263,101 @@ impl Cola {
     }
 }
 
+// ---- Aleatorio inteligente -------------------------------------------------------
+
+impl Cola {
+    /// Mete `parecidas` (la radio de la que suena) entre las que vienen: una después de
+    /// cada `PARECIDA_CADA`, sin tocar la siguiente (puede estar cargándose ya) y sin
+    /// repetir las que ya están en la cola. Si se acaban las que vienen, no se meten más.
+    pub fn meter_parecidas(&mut self, parecidas: Vec<Cancion>) {
+        let mut ya_estan: HashSet<String> = self
+            .canciones
+            .iter()
+            .filter_map(Cancion::video_id)
+            .map(str::to_owned)
+            .collect();
+        let mut lugar = self.actual + 1;
+        for cancion in parecidas {
+            let Some(video_id) = cancion
+                .video_id()
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if !ya_estan.insert(video_id.clone()) {
+                continue;
+            }
+            lugar += PARECIDA_CADA;
+            if lugar
+                > self
+                    .canciones
+                    .len()
+            {
+                break;
+            }
+            self.canciones
+                .insert(lugar, cancion);
+            self.parecidas
+                .insert(video_id);
+            lugar += 1;
+        }
+    }
+
+    /// Si la metió el aleatorio inteligente
+    pub fn es_parecida(&self, cancion: &Cancion) -> bool {
+        cancion
+            .video_id()
+            .is_some_and(|video_id| {
+                self.parecidas
+                    .contains(video_id)
+            })
+    }
+
+    /// Saca las parecidas que todavía no suenan (se apagó el aleatorio, o el
+    /// inteligente). Las que ya sonaron se quedan donde están, como cualquier otra.
+    pub fn sacar_parecidas(&mut self) {
+        let parecidas = std::mem::take(&mut self.parecidas);
+        let actual = self.actual;
+        let mut indice = 0;
+        self.canciones
+            .retain(|cancion| {
+                let queda = indice <= actual
+                    || !cancion
+                        .video_id()
+                        .is_some_and(|video_id| parecidas.contains(video_id));
+                indice += 1;
+                queda
+            });
+    }
+
+    /// Llegan canciones de la lista misma (el resto de una playlist larga): si alguna
+    /// ya estaba metida como parecida y todavía no suena, esa copia se va (la de la
+    /// lista es la buena) y deja de ser parecida.
+    pub fn llegan_de_la_lista(&mut self, llegan: &[Cancion]) {
+        for video_id in llegan
+            .iter()
+            .filter_map(Cancion::video_id)
+        {
+            if !self
+                .parecidas
+                .remove(video_id)
+            {
+                continue;
+            }
+            let desde = self.actual + 1;
+            if let Some(lugar) = self
+                .canciones
+                .iter()
+                .skip(desde)
+                .position(|cancion| cancion.video_id() == Some(video_id))
+            {
+                self.canciones
+                    .remove(desde + lugar);
+            }
+        }
+    }
+}
+
 /// Mezcla repartida, como el aleatorio de Spotify: a las canciones de cada artista se
 /// les da un lugar parejo a lo largo de la lista (desde un punto al azar y corrido un
 /// poquito cada uno), y después todas se ordenan por su lugar. Así un artista con
@@ -355,6 +457,7 @@ mod pruebas {
                 cancion("tres"),
             ],
             actual: 0,
+            ..Cola::default()
         }
     }
 
@@ -561,6 +664,100 @@ mod pruebas {
         let mut album_de_una = Cola::de_una(cancion("uno"));
         album_de_una.titulo = Some("Sencillo".into());
         assert_eq!(album_de_una.cancion_suelta(), None);
+    }
+
+    fn cola_de(cuantas: usize) -> Cola {
+        Cola {
+            canciones: (0..cuantas)
+                .map(|numero| cancion(&numero.to_string()))
+                .collect(),
+            ..Cola::default()
+        }
+    }
+
+    fn radio(ids: &[&str]) -> Vec<Cancion> {
+        ids.iter()
+            .map(|id| cancion(id))
+            .collect()
+    }
+
+    #[test]
+    fn las_parecidas_entran_cada_tres_sin_tocar_la_siguiente() {
+        let mut cola = cola_de(8);
+        cola.actual = 1;
+        cola.meter_parecidas(radio(&[
+            "a", "b", "c", "d",
+        ]));
+        // Suena la 1; la 2 es la siguiente; después de cada tres viene una parecida.
+        // Para la tercera ya no quedan tres de la lista: no entra.
+        assert_eq!(
+            ids(&cola),
+            [
+                "0", "1", "2", "3", "4", "a", "5", "6", "7", "b"
+            ]
+        );
+        assert!(cola.es_parecida(&cancion("a")));
+        assert!(!cola.es_parecida(&cancion("4")));
+    }
+
+    #[test]
+    fn no_entran_parecidas_que_ya_estan_en_la_cola() {
+        let mut cola = cola_de(8);
+        cola.meter_parecidas(radio(&[
+            "5", "a", "a", "b",
+        ]));
+        assert_eq!(
+            ids(&cola),
+            [
+                "0", "1", "2", "3", "a", "4", "5", "6", "b", "7"
+            ]
+        );
+        // La "5" ya era de la lista: no queda marcada como parecida
+        assert!(!cola.es_parecida(&cancion("5")));
+    }
+
+    #[test]
+    fn sacar_las_parecidas_deja_las_que_ya_sonaron() {
+        let mut cola = cola_de(8);
+        cola.meter_parecidas(radio(&[
+            "a", "b",
+        ]));
+        // Ya sonó la "a" y suena la que le sigue
+        cola.actual = 5;
+        cola.sacar_parecidas();
+        assert_eq!(
+            ids(&cola),
+            [
+                "0", "1", "2", "3", "a", "4", "5", "6", "7"
+            ]
+        );
+        assert_eq!(
+            cola.actual()
+                .map(|c| c
+                    .titulo
+                    .as_str()),
+            Some("4")
+        );
+        assert!(!cola.es_parecida(&cancion("a")));
+    }
+
+    #[test]
+    fn una_parecida_que_llega_con_la_lista_es_de_la_lista() {
+        let mut cola = cola_de(8);
+        cola.meter_parecidas(radio(&[
+            "a", "b",
+        ]));
+        cola.llegan_de_la_lista(&radio(&[
+            "9", "b",
+        ]));
+        assert_eq!(
+            ids(&cola),
+            [
+                "0", "1", "2", "3", "a", "4", "5", "6", "7"
+            ]
+        );
+        assert!(!cola.es_parecida(&cancion("b")));
+        assert!(cola.es_parecida(&cancion("a")));
     }
 
     #[test]
