@@ -119,14 +119,18 @@ impl Yourust {
         {
             return;
         }
-        self.cambiar_cola(Cola {
-            tipo: Some("Lista".into()),
-            titulo: Some("Canciones más escuchadas".into()),
-            canciones: listo
-                .canciones
-                .clone(),
-            actual: indice,
-        });
+        self.cambiar_cola(
+            Cola {
+                tipo: Some("Lista".into()),
+                titulo: Some("Canciones más escuchadas".into()),
+                canciones: listo
+                    .canciones
+                    .clone(),
+                actual: indice,
+                ..Cola::default()
+            },
+            cx,
+        );
         self.aviso = None;
         self.tocar_actual();
         self.pedir_portadas(cx);

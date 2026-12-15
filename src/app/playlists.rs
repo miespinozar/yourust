@@ -193,18 +193,22 @@ impl Yourust {
         {
             return;
         }
-        self.cambiar_cola(Cola {
-            tipo: Some("Playlist".into()),
-            titulo: Some(
-                abierta
-                    .titulo
+        self.cambiar_cola(
+            Cola {
+                tipo: Some("Playlist".into()),
+                titulo: Some(
+                    abierta
+                        .titulo
+                        .clone(),
+                ),
+                canciones: abierta
+                    .canciones
                     .clone(),
-            ),
-            canciones: abierta
-                .canciones
-                .clone(),
-            actual: indice,
-        });
+                actual: indice,
+                ..Cola::default()
+            },
+            cx,
+        );
         self.aviso = None;
         self.tocar_actual();
         self.pedir_portadas(cx);
