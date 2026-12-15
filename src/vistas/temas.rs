@@ -12,8 +12,9 @@ use crate::vistas::dialogo::{boton_listo, chip, tarjeta};
 /// Ancho de la ventanita (más ancha que las otras: es una grilla)
 const ANCHO: f32 = 760.0;
 
-/// Lo más alta que queda la grilla antes de hacer scroll
-const ALTO_GRILLA: f32 = 420.0;
+/// Lo más alta que queda la lista de fuentes antes de hacer scroll (su ventanita es
+/// corta: no hay otro scroll afuera que se mueva junto)
+const ALTO_FUENTES: f32 = 420.0;
 
 /// Ancho de cada vista previa
 const PREVIA: f32 = 128.0;
@@ -34,12 +35,13 @@ pub fn dibujar(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
 
     tarjeta("Temas")
         .w(tema::z(ANCHO))
-        // La grilla de vistas previas
+        // Claro u oscuro, y sólido o vidrio: primero, porque las vistas previas se ven así
+        .child(seccion_modo(cx))
+        .child(seccion_vidrio(cx))
+        // La grilla de vistas previas, entera: la ventanita es la que se recorre. Un
+        // scroll adentro de otro no sirve en GPUI: la ruedita mueve los dos a la vez.
         .child(
             div()
-                .id("grilla-de-temas")
-                .max_h(tema::z(ALTO_GRILLA))
-                .overflow_y_scroll()
                 .flex()
                 .flex_row()
                 .flex_wrap()
@@ -89,10 +91,6 @@ pub fn dibujar(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                         ),
                 ),
         )
-        // Claro u oscuro
-        .child(seccion_modo(cx))
-        // El fondo de la ventana: sólido o vidrio
-        .child(seccion_vidrio(cx))
         // El efecto de la letra
         .child(seccion_efecto(cx))
         // La fuente
@@ -349,7 +347,7 @@ pub fn dibujar_fuentes(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
         .child(
             div()
                 .id("lista-de-fuentes")
-                .max_h(tema::z(ALTO_GRILLA))
+                .max_h(tema::z(ALTO_FUENTES))
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
