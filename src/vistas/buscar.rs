@@ -1,7 +1,7 @@
 // La página Buscar: la caja de texto y, abajo, lo que encontró YouTube Music.
 // Un clic en una canción la hace sonar; en un álbum, lo carga en la cola y suena.
 
-use gpui::{Context, ElementId, FontWeight, IntoElement, MouseButton, div, prelude::*, relative};
+use gpui::{Context, FontWeight, IntoElement, MouseButton, div, prelude::*, relative};
 
 use crate::app::{Busqueda, Yourust};
 use crate::audio::Fase;
@@ -12,7 +12,7 @@ use crate::innertube::Album;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
-use crate::vistas::biblioteca::dibujar_tarjeta;
+use crate::vistas::biblioteca::seccion_de_tarjetas;
 use crate::vistas::comun::mensaje;
 use crate::vistas::podcast::fila_episodio;
 use crate::vistas::portada;
@@ -120,8 +120,16 @@ fn resultados(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                     !resultados
                         .playlists
                         .is_empty(),
+                    // Un clic abre su página (con la sesión) o la hace sonar (sin la
+                    // sesión), como en la Biblioteca
                     |contenido| {
-                        contenido.child(seccion_playlists(app, &resultados.playlists, cx))
+                        contenido.child(seccion_de_tarjetas(
+                            app,
+                            "Playlists",
+                            "resultado-playlist",
+                            &resultados.playlists,
+                            cx,
+                        ))
                     },
                 )
                 // Al final lo que no es música: podcasts y episodios
@@ -129,8 +137,15 @@ fn resultados(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                     !resultados
                         .podcasts
                         .is_empty(),
+                    // Un clic abre su página con los episodios
                     |contenido| {
-                        contenido.child(seccion_podcasts(app, &resultados.podcasts, cx))
+                        contenido.child(seccion_de_tarjetas(
+                            app,
+                            "Podcasts",
+                            "resultado-podcast",
+                            &resultados.podcasts,
+                            cx,
+                        ))
                     },
                 )
                 .when(
@@ -424,76 +439,7 @@ fn seccion_albumes(app: &Yourust, albumes: &[Album], cx: &Context<Yourust>) -> i
         )
 }
 
-// ---- Playlists ----
-
-/// Las playlists: las de YouTube Music primero y después las de la comunidad. Un clic
-/// abre su página (con la sesión) o la hace sonar (sin la sesión), como en la Biblioteca.
-fn seccion_playlists(
-    app: &Yourust,
-    playlists: &[Tarjeta],
-    cx: &Context<Yourust>,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .child(titulo_de_seccion("Playlists"))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap_6()
-                .children(
-                    playlists
-                        .iter()
-                        .enumerate()
-                        .map(|(indice, playlist)| {
-                            dibujar_tarjeta(
-                                app,
-                                ElementId::named_usize("resultado-playlist", indice),
-                                playlist,
-                                cx,
-                            )
-                        }),
-                ),
-        )
-}
-
 // ---- Podcasts ----
-
-/// Los podcasts (programas): un clic abre su página con los episodios
-fn seccion_podcasts(
-    app: &Yourust,
-    podcasts: &[Tarjeta],
-    cx: &Context<Yourust>,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .child(titulo_de_seccion("Podcasts"))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap_6()
-                .children(
-                    podcasts
-                        .iter()
-                        .enumerate()
-                        .map(|(indice, podcast)| {
-                            dibujar_tarjeta(
-                                app,
-                                ElementId::named_usize("resultado-podcast", indice),
-                                podcast,
-                                cx,
-                            )
-                        }),
-                ),
-        )
-}
 
 /// Los episodios sueltos: "programa • fecha"; un clic hace sonar ese
 fn seccion_episodios(
