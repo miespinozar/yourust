@@ -74,7 +74,8 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             | Pagina::Playlist
             | Pagina::Explorar
             | Pagina::Animo
-            | Pagina::Historial => vec![],
+            | Pagina::Historial
+            | Pagina::Podcast => vec![],
             Pagina::Biblioteca => vec![],
         })
 }

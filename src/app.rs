@@ -35,6 +35,7 @@ use crate::letras::{self, Letra};
 use crate::mpris::{Mpris, Pedido};
 use crate::notificaciones;
 use crate::portadas::{self, Portadas};
+use crate::reanudar::Puntos;
 use crate::sesion::{self, Cuenta};
 use crate::solver;
 use crate::tema;
@@ -44,18 +45,20 @@ use crate::vistas::caja_texto::{CajaTexto, Enviado};
 use crate::vistas::mini::MiniReproductor;
 use crate::vistas::{
     ahora_suena, artista as vista_artista, barra_lateral, barra_reproductor, barra_titulo,
-    contenido, dialogo, marco, playlist as vista_playlist,
+    contenido, dialogo, marco, playlist as vista_playlist, podcast as vista_podcast,
 };
 
 mod explorar;
 mod historial;
 mod playlists;
+mod podcasts;
 mod reproduccion;
 mod ventana;
 
 pub use explorar::{EstadoAnimo, EstadoExplorar};
 pub use historial::EstadoHistorial;
 pub use playlists::{Dialogo, EstadoPlaylist, PlaylistAbierta};
+pub use podcasts::EstadoPodcast;
 
 // ---- Páginas -----------------------------------------------------------------
 
@@ -76,6 +79,8 @@ pub enum Pagina {
     Animo,
     /// Lo último que escuchó la cuenta, que se abre desde la Biblioteca
     Historial,
+    /// La página de un podcast (ver app/podcasts.rs)
+    Podcast,
 }
 
 impl Pagina {
@@ -97,6 +102,7 @@ impl Pagina {
             Pagina::Playlist => "Playlist",
             Pagina::Animo => "Explorar",
             Pagina::Historial => "Historial",
+            Pagina::Podcast => "Podcast",
         }
     }
 
@@ -111,6 +117,7 @@ impl Pagina {
             Pagina::Playlist => Icono::Biblioteca,
             Pagina::Animo => Icono::Explorar,
             Pagina::Historial => Icono::Historial,
+            Pagina::Podcast => Icono::Biblioteca,
         }
     }
 }
@@ -174,7 +181,8 @@ pub enum EstadoBiblioteca {
     /// Sin sesión: no hay biblioteca
     Nada,
     Cargando,
-    Lista(Biblioteca),
+    /// En una caja: es grande, y las otras dos no traen nada
+    Lista(Box<Biblioteca>),
 }
 
 /// En qué anda la búsqueda
@@ -282,6 +290,17 @@ pub struct Yourust {
     escucha: Option<Escucha>,
     /// La página Historial (ver app/historial.rs)
     pub historial: EstadoHistorial,
+    /// La página de un podcast (ver app/podcasts.rs)
+    pub podcast: EstadoPodcast,
+    /// Dónde se estaba antes de abrir el podcast (para "← Volver")
+    pagina_antes_del_podcast: Pagina,
+    /// Si se están pidiendo más episodios del podcast (para no pedirlos dos veces)
+    pub trayendo_episodios: bool,
+    /// Dónde quedó cada episodio largo, para retomarlo (ver reanudar.rs)
+    reanudar: Puntos,
+    /// Cuándo se guardó eso por última vez, y si cambió desde entonces
+    reanudar_guardado: Instant,
+    reanudar_sin_guardar: bool,
     /// La ventana grande, si está abierta (cuando la app está en la bandeja, no hay).
     /// Ver app/ventana.rs.
     ventana: Option<AnyWindowHandle>,
@@ -400,6 +419,12 @@ impl Yourust {
             mini: None,
             escucha: None,
             historial: EstadoHistorial::Nada,
+            podcast: EstadoPodcast::Nada,
+            pagina_antes_del_podcast: Pagina::Inicio,
+            trayendo_episodios: false,
+            reanudar: Puntos::cargar(),
+            reanudar_guardado: Instant::now(),
+            reanudar_sin_guardar: false,
             ventana: None,
             abriendo_ventana: false,
             limites_ventana: None,
@@ -809,7 +834,7 @@ impl Yourust {
                 let siguientes = cargada
                     .siguientes
                     .clone();
-                app.biblioteca = EstadoBiblioteca::Lista(cargada);
+                app.biblioteca = EstadoBiblioteca::Lista(Box::new(cargada));
                 app.pedir_portadas(cx);
                 // La primera página de cada cosa ya se ve; el resto llega después
                 if siguientes.falta_algo() {
@@ -858,6 +883,9 @@ impl Yourust {
                 cargada
                     .albumes
                     .extend(resto.albumes);
+                cargada
+                    .podcasts
+                    .extend(resto.podcasts);
                 cargada.siguientes = biblioteca::Siguientes::default();
                 app.pedir_portadas(cx);
                 cx.notify();
@@ -1018,6 +1046,11 @@ impl Yourust {
             Destino::Playlist(id) => {
                 let id = id.clone();
                 self.abrir_pagina_playlist(&id, cx);
+                return;
+            }
+            Destino::Podcast(id) => {
+                let id = id.clone();
+                self.abrir_podcast(&id, cx);
                 return;
             }
         }
@@ -1467,21 +1500,41 @@ impl Yourust {
                     .iter()
                     .filter_map(portadas::de_album),
             );
+            pedidos.extend(
+                resultados
+                    .episodios
+                    .iter()
+                    .filter_map(portadas::de_cancion),
+            );
         }
 
-        // Los artistas y las playlists de la búsqueda
+        // Los artistas, las playlists y los podcasts de la búsqueda
         if let Busqueda::Lista { resultados, .. } = &self.busqueda {
             pedidos.extend(
                 resultados
                     .artistas
                     .iter()
                     .chain(&resultados.playlists)
+                    .chain(&resultados.podcasts)
                     .filter_map(|tarjeta| {
                         let url = tarjeta
                             .portada
                             .as_ref()?;
                         Some(portadas::de_url(&tarjeta.clave(), url))
                     }),
+            );
+        }
+
+        // La página de un podcast: su portada y la de cada episodio
+        if let EstadoPodcast::Listo(abierto) = &self.podcast {
+            if let Some(url) = &abierto.portada {
+                pedidos.push(portadas::de_url(&abierto.id, url));
+            }
+            pedidos.extend(
+                abierto
+                    .episodios
+                    .iter()
+                    .filter_map(portadas::de_cancion),
             );
         }
 
@@ -1531,6 +1584,7 @@ impl Yourust {
                 .playlists
                 .iter()
                 .chain(&cargada.albumes)
+                .chain(&cargada.podcasts)
                 .chain(
                     cargada
                         .inicio
@@ -1748,6 +1802,8 @@ impl Yourust {
             self.audio
                 .reproducir(&cancion.origen);
         }
+        // Un episodio que quedó a medias sigue desde ahí
+        self.retomar_donde_quedo();
         self.contar_escucha();
         self.mandar_siguiente();
     }
@@ -1778,6 +1834,7 @@ impl Yourust {
         {
             return;
         }
+        self.retomar_donde_quedo();
         self.contar_escucha();
         self.preparar_siguiente();
         self.pedir_portadas(cx);
@@ -1944,6 +2001,8 @@ impl Yourust {
                     app.contarle_al_sistema();
                     // Repitiendo de A a B: vuelve al inicio si llegó al fin
                     let hasta_el_fin = app.seguir_tramo();
+                    // Anota dónde va un episodio largo (para retomarlo)
+                    app.anotar_donde_va();
                     if redibujar || hubo_pedidos {
                         cx.notify();
                     }
@@ -2137,10 +2196,15 @@ impl Render for Yourust {
                     .when(self.pagina == Pagina::Playlist, |cuerpo| {
                         cuerpo.child(vista_playlist::dibujar(self, cx))
                     })
+                    // Y la de un podcast
+                    .when(self.pagina == Pagina::Podcast, |cuerpo| {
+                        cuerpo.child(vista_podcast::dibujar(self, cx))
+                    })
                     .when(
                         self.pagina != Pagina::AhoraSuena
                             && self.pagina != Pagina::Artista
-                            && self.pagina != Pagina::Playlist,
+                            && self.pagina != Pagina::Playlist
+                            && self.pagina != Pagina::Podcast,
                         |cuerpo| cuerpo.child(contenido::dibujar(self, cx)),
                     ),
             )

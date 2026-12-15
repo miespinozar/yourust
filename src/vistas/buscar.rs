@@ -13,6 +13,7 @@ use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
 use crate::vistas::biblioteca::dibujar_tarjeta;
+use crate::vistas::podcast::fila_episodio;
 use crate::vistas::portada;
 use crate::vistas::{agregar, me_gusta};
 
@@ -85,6 +86,12 @@ fn resultados(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 && resultados
                     .playlists
                     .is_empty()
+                && resultados
+                    .podcasts
+                    .is_empty()
+                && resultados
+                    .episodios
+                    .is_empty()
             {
                 return contenido.child(mensaje(&format!("No se encontró nada para «{texto}».")));
             }
@@ -114,6 +121,23 @@ fn resultados(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                         .is_empty(),
                     |contenido| {
                         contenido.child(seccion_playlists(app, &resultados.playlists, cx))
+                    },
+                )
+                // Al final lo que no es música: podcasts y episodios
+                .when(
+                    !resultados
+                        .podcasts
+                        .is_empty(),
+                    |contenido| {
+                        contenido.child(seccion_podcasts(app, &resultados.podcasts, cx))
+                    },
+                )
+                .when(
+                    !resultados
+                        .episodios
+                        .is_empty(),
+                    |contenido| {
+                        contenido.child(seccion_episodios(app, &resultados.episodios, cx))
                     },
                 )
         }
@@ -438,6 +462,76 @@ fn seccion_playlists(
                             )
                         }),
                 ),
+        )
+}
+
+// ---- Podcasts ----
+
+/// Los podcasts (programas): un clic abre su página con los episodios
+fn seccion_podcasts(
+    app: &Yourust,
+    podcasts: &[Tarjeta],
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(titulo_de_seccion("Podcasts"))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_6()
+                .children(
+                    podcasts
+                        .iter()
+                        .enumerate()
+                        .map(|(indice, podcast)| {
+                            dibujar_tarjeta(
+                                app,
+                                ElementId::named_usize("resultado-podcast", indice),
+                                podcast,
+                                cx,
+                            )
+                        }),
+                ),
+        )
+}
+
+/// Los episodios sueltos: "programa • fecha"; un clic hace sonar ese
+fn seccion_episodios(
+    app: &Yourust,
+    episodios: &[Cancion],
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(titulo_de_seccion("Episodios"))
+        .children(
+            episodios
+                .iter()
+                .enumerate()
+                .map(|(indice, episodio)| {
+                    let detalle = match &episodio.album {
+                        Some(fecha) => format!("{} • {fecha}", episodio.artista),
+                        None => episodio
+                            .artista
+                            .clone(),
+                    };
+                    fila_episodio(
+                        app,
+                        "buscado",
+                        indice,
+                        episodio,
+                        detalle,
+                        cx,
+                        |app, indice, cx| app.tocar_episodio_buscado(indice, cx),
+                    )
+                }),
         )
 }
 
