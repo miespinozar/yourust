@@ -142,7 +142,11 @@ impl Yourust {
     pub(super) fn mostrar_o_esconder(&mut self, cx: &mut Context<Self>) {
         match self.ventana {
             Some(ventana) if self.ventana_al_frente => {
-                let _ = ventana.update(cx, |_, window, _| window.remove_window());
+                // Se cierra después de esta actualización: al cerrarse, GPUI le avisa a
+                // la app al tiro (ver `ventana_cerrada`), y ahora está ocupada
+                cx.defer(move |cx| {
+                    let _ = ventana.update(cx, |_, window, _| window.remove_window());
+                });
             }
             _ => self.mostrar_ventana(cx),
         }
