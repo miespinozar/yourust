@@ -323,6 +323,10 @@ pub struct Resultados {
     /// Las playlists, como tarjetas: primero las de YouTube Music, después las de la
     /// comunidad (las que arma la gente)
     pub playlists: Vec<Tarjeta>,
+    /// Los podcasts (programas), como tarjetas que abren su página (ver podcast.rs)
+    pub podcasts: Vec<Tarjeta>,
+    /// Los episodios de podcast sueltos
+    pub episodios: Vec<Cancion>,
 }
 
 /// La versión del cliente web de YouTube Music. ytm-rs la saca de la página y usa esta
@@ -339,33 +343,46 @@ const SOLO_PLAYLISTS_DE_YOUTUBE: &str = "EgeKAQQoADgBahIQAxAEEAkQDhAKEAUQERAQEBU
 /// Las playlists de la comunidad (las que arma la gente)
 const SOLO_PLAYLISTS_DE_LA_COMUNIDAD: &str = "EgeKAQQoAEABahIQAxAEEAkQDhAKEAUQERAQEBU%3D";
 
+/// Los podcasts (los programas)
+const SOLO_PODCASTS: &str = "EgWKAQJQAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
+/// Los episodios de podcast
+const SOLO_EPISODIOS: &str = "EgWKAQJIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D";
+
 /// Cuántas playlists de cada tipo se muestran (llegan unas 20 de cada una)
 const PLAYLISTS_POR_TIPO: usize = 10;
+/// Cuántos podcasts y cuántos episodios se muestran
+const PODCASTS: usize = 10;
+const EPISODIOS: usize = 10;
 
-/// Busca en YouTube Music: canciones, álbumes, artistas y playlists, todas las
-/// preguntas a la vez
+/// Busca en YouTube Music: canciones, álbumes, artistas, playlists, podcasts y
+/// episodios, todas las preguntas a la vez
 pub fn buscar(texto: &str) -> anyhow::Result<Resultados> {
     let agente = red::cliente();
     let visitante = visitante(agente)?;
 
-    let (canciones, albumes, artistas, de_youtube, de_la_comunidad) = std::thread::scope(|hilos| {
-        let pedir = |filtro| {
-            let visitante = &visitante;
-            hilos.spawn(move || pedir_busqueda(agente, visitante, texto, filtro))
-        };
-        let canciones = pedir(SOLO_CANCIONES);
-        let albumes = pedir(SOLO_ALBUMES);
-        let artistas = pedir(SOLO_ARTISTAS);
-        let de_youtube = pedir(SOLO_PLAYLISTS_DE_YOUTUBE);
-        let de_la_comunidad = pedir(SOLO_PLAYLISTS_DE_LA_COMUNIDAD);
-        (
-            canciones.join(),
-            albumes.join(),
-            artistas.join(),
-            de_youtube.join(),
-            de_la_comunidad.join(),
-        )
-    });
+    let (canciones, albumes, artistas, de_youtube, de_la_comunidad, podcasts, episodios) =
+        std::thread::scope(|hilos| {
+            let pedir = |filtro| {
+                let visitante = &visitante;
+                hilos.spawn(move || pedir_busqueda(agente, visitante, texto, filtro))
+            };
+            let canciones = pedir(SOLO_CANCIONES);
+            let albumes = pedir(SOLO_ALBUMES);
+            let artistas = pedir(SOLO_ARTISTAS);
+            let de_youtube = pedir(SOLO_PLAYLISTS_DE_YOUTUBE);
+            let de_la_comunidad = pedir(SOLO_PLAYLISTS_DE_LA_COMUNIDAD);
+            let podcasts = pedir(SOLO_PODCASTS);
+            let episodios = pedir(SOLO_EPISODIOS);
+            (
+                canciones.join(),
+                albumes.join(),
+                artistas.join(),
+                de_youtube.join(),
+                de_la_comunidad.join(),
+                podcasts.join(),
+                episodios.join(),
+            )
+        });
     let canciones =
         canciones.map_err(|_| anyhow::anyhow!("se cayó la búsqueda de canciones"))??;
     let albumes = albumes.map_err(|_| anyhow::anyhow!("se cayó la búsqueda de álbumes"))??;
@@ -380,22 +397,18 @@ pub fn buscar(texto: &str) -> anyhow::Result<Resultados> {
         }
     };
     // Las playlists tampoco son imprescindibles: las que fallen quedan vacías
-    let playlists = [
+    let mut playlists = opcionales(
+        "playlists de YouTube Music",
         de_youtube,
+        leer_playlist,
+        PLAYLISTS_POR_TIPO,
+    );
+    playlists.extend(opcionales(
+        "playlists de la comunidad",
         de_la_comunidad,
-    ]
-    .into_iter()
-    .flat_map(|respuesta| match respuesta {
-        Ok(Ok(respuesta)) => filas(&respuesta)
-            .filter_map(leer_playlist)
-            .take(PLAYLISTS_POR_TIPO)
-            .collect(),
-        _ => {
-            log::warn!("no se pudieron buscar playlists");
-            Vec::new()
-        }
-    })
-    .collect();
+        leer_playlist,
+        PLAYLISTS_POR_TIPO,
+    ));
 
     Ok(Resultados {
         canciones: filas(&canciones)
@@ -406,7 +419,35 @@ pub fn buscar(texto: &str) -> anyhow::Result<Resultados> {
             .collect(),
         artistas,
         playlists,
+        // Tampoco los podcasts: si fallan, la búsqueda sirve igual
+        podcasts: opcionales("podcasts", podcasts, leer_podcast, PODCASTS),
+        episodios: opcionales(
+            "episodios",
+            episodios,
+            crate::podcast::episodio_de_busqueda,
+            EPISODIOS,
+        ),
     })
+}
+
+/// Lo que trajo una búsqueda que no es imprescindible: hasta `cuantos`, o nada (con un
+/// aviso en el registro) si falló
+fn opcionales<T>(
+    que: &str,
+    respuesta: std::thread::Result<anyhow::Result<Value>>,
+    leer: impl Fn(&Value) -> Option<T>,
+    cuantos: usize,
+) -> Vec<T> {
+    match respuesta {
+        Ok(Ok(respuesta)) => filas(&respuesta)
+            .filter_map(leer)
+            .take(cuantos)
+            .collect(),
+        _ => {
+            log::warn!("no se pudieron buscar {que}");
+            Vec::new()
+        }
+    }
 }
 
 /// Una búsqueda con un filtro, como el cliente web de YouTube Music
@@ -573,6 +614,21 @@ fn leer_playlist(fila: &Value) -> Option<Tarjeta> {
         subtitulo: partes.join(" • "),
         portada: portada_de_fila(fila),
         destino: Destino::Playlist(id.to_owned()),
+    })
+}
+
+/// Un podcast de la búsqueda: el programa y quién lo hace. Abre su página ("MPSP…").
+fn leer_podcast(fila: &Value) -> Option<Tarjeta> {
+    let id = fila["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str()?;
+    if !id.starts_with("MPSP") {
+        return None;
+    }
+    let (titulo, partes) = columnas(fila);
+    Some(Tarjeta {
+        titulo: titulo?,
+        subtitulo: partes.join(" • "),
+        portada: portada_de_fila(fila),
+        destino: Destino::Podcast(id.to_owned()),
     })
 }
 
@@ -1359,6 +1415,31 @@ mod pruebas {
     }
 
     #[test]
+    fn lee_los_podcasts_de_la_busqueda() {
+        let podcast = fila_de_busqueda(
+            "La Cotorrisa - Episodios",
+            &["Slobotzky"],
+            json!({ "navigationEndpoint": { "browseEndpoint": {
+                "browseId": "MPSPPLIlZe8cHMkHClGxhYOFqA1E38BJe7VHXq"
+            } } }),
+        );
+        let leido = leer_podcast(&podcast).unwrap();
+        assert_eq!(leido.titulo, "La Cotorrisa - Episodios");
+        assert_eq!(leido.subtitulo, "Slobotzky");
+        assert_eq!(
+            leido.destino,
+            Destino::Podcast("MPSPPLIlZe8cHMkHClGxhYOFqA1E38BJe7VHXq".into())
+        );
+        // Otra página (un canal, por ejemplo) no es un podcast
+        let canal = fila_de_busqueda(
+            "Alguien",
+            &[],
+            json!({ "navigationEndpoint": { "browseEndpoint": { "browseId": "UC123" } } }),
+        );
+        assert!(leer_podcast(&canal).is_none());
+    }
+
+    #[test]
     fn el_artista_de_una_cancion_sale_de_sus_runs() {
         let detalle = json!({ "runs": [
             { "text": "KISIDA", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCSDwXTEapUN0qI5mBx9XzTw" } } },
@@ -1466,6 +1547,38 @@ mod pruebas {
                 .iter()
                 .any(|album| album.lista == "OLAK5uy_ndQHwiHLu5jI33BpuUjKD9u7qupslLm6s"),
             "no apareció el álbum"
+        );
+    }
+
+    /// Usa internet. "la cotorrisa" trae su podcast y sus episodios.
+    #[test]
+    #[ignore]
+    fn youtube_music_encuentra_podcasts() {
+        let resultados = buscar("la cotorrisa").expect("no buscó");
+        assert!(
+            resultados
+                .podcasts
+                .iter()
+                .any(|tarjeta| matches!(&tarjeta.destino, Destino::Podcast(id) if id.starts_with("MPSP"))),
+            "sin podcasts"
+        );
+        assert!(
+            resultados
+                .episodios
+                .iter()
+                .all(|episodio| episodio
+                    .video_id()
+                    .is_some()
+                    && !episodio
+                        .artista
+                        .is_empty()),
+            "episodios sin video o sin programa"
+        );
+        assert!(
+            !resultados
+                .episodios
+                .is_empty(),
+            "sin episodios"
         );
     }
 

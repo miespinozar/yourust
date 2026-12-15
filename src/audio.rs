@@ -1167,13 +1167,16 @@ impl Motor {
 
     /// Salta al último punto pedido, si hay uno
     fn aplicar_adelanto(&mut self) {
+        // Sin Player todavía (la canción se está abriendo), el adelanto espera: se
+        // aplica cuando llegue (así una canción puede partir donde quedó, ver
+        // reanudar.rs). Una canción nueva lo borra (ver `empezar`).
+        let Some(player) = &self.player else {
+            return;
+        };
         let Some(posicion) = self
             .adelanto
             .take()
         else {
-            return;
-        };
-        let Some(player) = &self.player else {
             return;
         };
 

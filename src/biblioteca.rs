@@ -32,6 +32,9 @@ use crate::sesion::{self, Sesion};
 const TUS_PLAYLISTS: &str =
     "4qmFsgIrEhdGRW11c2ljX2xpa2VkX3BsYXlsaXN0cxoQZ2dNR0tnUUlBQkFCb0FZQg%3D%3D";
 const TUS_ALBUMES: &str = "4qmFsgIoEhRGRW11c2ljX2xpa2VkX2FsYnVtcxoQZ2dNR0tnUUlBQkFCb0FZQg%3D%3D";
+/// Los podcasts guardados, con las listas de la cuenta primero ("Episodios nuevos",
+/// "Episodios para más tarde"), como en YouTube Music (la misma página que ytm-rs)
+const TUS_PODCASTS: &str = "FEmusic_library_non_music_audio_list";
 
 /// La playlist de "Canciones que te gustan"
 pub const GUSTADAS: &str = "LM";
@@ -53,6 +56,8 @@ pub enum Destino {
     Playlist(String),
     /// Un artista ("UC…"): se abre su página (ver artista.rs)
     Artista(String),
+    /// Un podcast ("MPSP…"): se abre su página con los episodios (ver podcast.rs)
+    Podcast(String),
 }
 
 /// Una tarjeta: álbum, playlist, mix o canción
@@ -74,9 +79,10 @@ impl Tarjeta {
                 .video_id()
                 .unwrap_or_default()
                 .to_owned(),
-            Destino::Album(lista) | Destino::Playlist(lista) | Destino::Artista(lista) => {
-                lista.clone()
-            }
+            Destino::Album(lista)
+            | Destino::Playlist(lista)
+            | Destino::Artista(lista)
+            | Destino::Podcast(lista) => lista.clone(),
         }
     }
 }
@@ -94,6 +100,8 @@ pub struct Biblioteca {
     pub gustadas: Vec<Cancion>,
     pub playlists: Vec<Tarjeta>,
     pub albumes: Vec<Tarjeta>,
+    /// Los podcasts guardados (y las listas de episodios de la cuenta)
+    pub podcasts: Vec<Tarjeta>,
     pub inicio: Vec<Estante>,
     /// Las fichas de las páginas que faltan (ver `completar`)
     pub siguientes: Siguientes,
@@ -105,6 +113,7 @@ pub struct Siguientes {
     pub gustadas: Option<String>,
     pub playlists: Option<String>,
     pub albumes: Option<String>,
+    pub podcasts: Option<String>,
 }
 
 impl Siguientes {
@@ -117,6 +126,9 @@ impl Siguientes {
             || self
                 .albumes
                 .is_some()
+            || self
+                .podcasts
+                .is_some()
     }
 }
 
@@ -126,19 +138,24 @@ pub struct Resto {
     pub gustadas: Vec<Cancion>,
     pub playlists: Vec<Tarjeta>,
     pub albumes: Vec<Tarjeta>,
+    pub podcasts: Vec<Tarjeta>,
 }
 
 // ---- Pedirla -------------------------------------------------------------------
 
-/// Pide todo a la vez (cuatro pedidos en paralelo). Si una parte falla, las demás
+/// Pide todo a la vez (cinco pedidos en paralelo). Si una parte falla, las demás
 /// igual llegan: esa queda vacía y se anota en el registro.
 pub fn cargar(sesion: &Sesion) -> Biblioteca {
-    let (gustadas, playlists, albumes, inicio) = std::thread::scope(|hilos| {
+    let (gustadas, playlists, albumes, podcasts, inicio) = std::thread::scope(|hilos| {
         let gustadas = hilos.spawn(|| {
             playlist(Some(sesion), GUSTADAS).map(|pagina| (pagina.canciones, pagina.siguiente))
         });
         let playlists = hilos.spawn(|| guardadas(sesion, TUS_PLAYLISTS));
         let albumes = hilos.spawn(|| guardadas(sesion, TUS_ALBUMES));
+        let podcasts = hilos.spawn(|| {
+            sesion::browse_music(sesion, json!({ "browseId": TUS_PODCASTS }))
+                .map(|respuesta| leer_guardadas(&respuesta))
+        });
         let inicio = hilos.spawn(|| {
             sesion::browse_music(sesion, json!({ "browseId": "FEmusic_home" }))
                 .map(|respuesta| leer_inicio(&respuesta))
@@ -147,6 +164,7 @@ pub fn cargar(sesion: &Sesion) -> Biblioteca {
             gustadas.join(),
             playlists.join(),
             albumes.join(),
+            podcasts.join(),
             inicio.join(),
         )
     });
@@ -154,15 +172,18 @@ pub fn cargar(sesion: &Sesion) -> Biblioteca {
     let (gustadas, siguiente_gustadas) = o_vacio("canciones que te gustan", gustadas);
     let (playlists, siguiente_playlists) = o_vacio("tus playlists", playlists);
     let (albumes, siguiente_albumes) = o_vacio("tus álbumes", albumes);
+    let (podcasts, siguiente_podcasts) = o_vacio("tus podcasts", podcasts);
     Biblioteca {
         gustadas,
         playlists,
         albumes,
+        podcasts,
         inicio: o_vacio("el inicio", inicio),
         siguientes: Siguientes {
             gustadas: siguiente_gustadas,
             playlists: siguiente_playlists,
             albumes: siguiente_albumes,
+            podcasts: siguiente_podcasts,
         },
     }
 }
@@ -192,6 +213,13 @@ pub fn completar(sesion: &Sesion, siguientes: &Siguientes) -> Resto {
                 .map(|ficha| resto_de_guardadas(sesion, ficha))
                 .unwrap_or_default()
         });
+        let podcasts = hilos.spawn(|| {
+            siguientes
+                .podcasts
+                .as_deref()
+                .map(|ficha| resto_de_guardadas(sesion, ficha))
+                .unwrap_or_default()
+        });
         Resto {
             gustadas: gustadas
                 .join()
@@ -200,6 +228,9 @@ pub fn completar(sesion: &Sesion, siguientes: &Siguientes) -> Resto {
                 .join()
                 .unwrap_or_default(),
             albumes: albumes
+                .join()
+                .unwrap_or_default(),
+            podcasts: podcasts
                 .join()
                 .unwrap_or_default(),
         }
@@ -768,7 +799,8 @@ pub(crate) fn tarjeta(r: &Value) -> Option<Tarjeta> {
             "MUSIC_PAGE_TYPE_ARTIST" | "MUSIC_PAGE_TYPE_USER_CHANNEL" => {
                 Destino::Artista(id.to_owned())
             }
-            // Podcasts y lo demás: todavía no tenemos esas páginas
+            "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE" => Destino::Podcast(id.to_owned()),
+            // Lo demás: todavía no tenemos esas páginas
             _ => return None,
         }
     };

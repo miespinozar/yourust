@@ -72,6 +72,20 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 ))
             },
         )
+        .when(
+            !cargada
+                .podcasts
+                .is_empty(),
+            |contenido| {
+                contenido.child(seccion_de_tarjetas(
+                    app,
+                    "Tus podcasts",
+                    "podcast",
+                    &cargada.podcasts,
+                    cx,
+                ))
+            },
+        )
         .child(seccion_gustadas(app, &cargada.gustadas, cx))
 }
 
