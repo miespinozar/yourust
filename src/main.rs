@@ -15,6 +15,7 @@ mod cola;
 mod ecualizador;
 mod enlace;
 mod entrar;
+mod escuchas;
 mod explorar;
 mod fondo;
 mod iconos;
