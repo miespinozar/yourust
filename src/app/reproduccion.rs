@@ -28,7 +28,7 @@ use crate::innertube;
 use crate::tema;
 use crate::tramo::{self, Tramo};
 
-use super::{Dialogo, Yourust, en_segundo_plano};
+use super::{Dialogo, Yourust, en_segundo_plano, texto_del_error};
 
 impl Yourust {
     /// Pone una cola nueva. Con el aleatorio prendido, se mezcla (la elegida primera) y,
@@ -144,7 +144,7 @@ impl Yourust {
             cx,
             {
                 let video_id = video_id.clone();
-                async move { innertube::radio(&video_id).map_err(|error| format!("{error:#}")) }
+                async move { innertube::radio(&video_id).map_err(texto_del_error) }
             },
             move |app, resultado, cx| {
                 if app

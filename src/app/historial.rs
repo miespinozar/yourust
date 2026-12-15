@@ -9,7 +9,7 @@ use crate::biblioteca::{self, GrupoHistorial};
 use crate::cola::Cola;
 use crate::sesion;
 
-use super::{Pagina, Yourust, en_segundo_plano};
+use super::{Pagina, Yourust, en_segundo_plano, texto_del_error};
 
 /// En qué anda el historial
 pub enum EstadoHistorial {
@@ -36,7 +36,7 @@ impl Yourust {
 
         en_segundo_plano(
             cx,
-            async move { biblioteca::historial(&actual).map_err(|error| format!("{error:#}")) },
+            async move { biblioteca::historial(&actual).map_err(texto_del_error) },
             move |app, resultado, cx| {
                 app.historial = match resultado {
                     Ok(grupos) => EstadoHistorial::Listo(grupos),

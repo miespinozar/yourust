@@ -14,7 +14,7 @@ use crate::cancion::Cancion;
 use crate::cola::Cola;
 use crate::sesion;
 
-use super::{EstadoBiblioteca, Pagina, Yourust, en_segundo_plano};
+use super::{EstadoBiblioteca, Pagina, Yourust, en_segundo_plano, texto_del_error};
 
 /// Cuánto se ve un aviso como "Se agregó a «Rock»" antes de irse solo
 const AVISO_DURA: Duration = Duration::from_secs(4);
@@ -102,9 +102,7 @@ impl Yourust {
             cx,
             {
                 let id = id.clone();
-                async move {
-                    biblioteca::playlist(actual.as_ref(), &id).map_err(|error| format!("{error:#}"))
-                }
+                async move { biblioteca::playlist(actual.as_ref(), &id).map_err(texto_del_error) }
             },
             move |app, resultado, cx| {
                 // Si mientras tanto se abrió otra, esta llegó tarde
@@ -248,7 +246,7 @@ impl Yourust {
                 let id = id.clone();
                 async move {
                     biblioteca::sacar_de_playlist(&actual, &id, &video_id, entrada.as_deref())
-                        .map_err(|error| format!("{error:#}"))
+                        .map_err(texto_del_error)
                 }
             },
             move |app, resultado, cx| match resultado {
@@ -313,7 +311,7 @@ impl Yourust {
                 let id = id.clone();
                 async move {
                     biblioteca::mover_en_playlist(&actual, &id, &entrada, antes_de.as_deref())
-                        .map_err(|error| format!("{error:#}"))
+                        .map_err(texto_del_error)
                 }
             },
             move |app, resultado, cx| {
@@ -358,8 +356,7 @@ impl Yourust {
             {
                 let video_id = video_id.clone();
                 async move {
-                    biblioteca::playlists_para_agregar(&actual, &video_id)
-                        .map_err(|error| format!("{error:#}"))
+                    biblioteca::playlists_para_agregar(&actual, &video_id).map_err(texto_del_error)
                 }
             },
             move |app, resultado, cx| {
@@ -404,8 +401,7 @@ impl Yourust {
             {
                 let id = id.clone();
                 async move {
-                    biblioteca::agregar_a_playlist(&actual, &id, &video_id)
-                        .map_err(|error| format!("{error:#}"))
+                    biblioteca::agregar_a_playlist(&actual, &id, &video_id).map_err(texto_del_error)
                 }
             },
             move |app, resultado, cx| {
@@ -536,7 +532,7 @@ impl Yourust {
                 let nombre = nombre.clone();
                 async move {
                     biblioteca::crear_playlist(&actual, &nombre, video_id.as_deref())
-                        .map_err(|error| format!("{error:#}"))
+                        .map_err(texto_del_error)
                 }
             },
             move |app, resultado, cx| match resultado {
@@ -581,8 +577,7 @@ impl Yourust {
             {
                 let id = id.clone();
                 async move {
-                    biblioteca::renombrar_playlist(&actual, &id, &nombre)
-                        .map_err(|error| format!("{error:#}"))
+                    biblioteca::renombrar_playlist(&actual, &id, &nombre).map_err(texto_del_error)
                 }
             },
             move |app, resultado, cx| {
@@ -616,23 +611,23 @@ impl Yourust {
         let Some(actual) = sesion::actual() else {
             return;
         };
-        en_segundo_plano(cx, {
-            let id = id.clone();
-            async move {
-                biblioteca::borrar_playlist(&actual, &id).map_err(|error| format!("{error:#}"))
-            }
-        }, move |app, resultado, cx| {
+        en_segundo_plano(
+            cx,
+            {
+                let id = id.clone();
+                async move { biblioteca::borrar_playlist(&actual, &id).map_err(texto_del_error) }
+            },
+            move |app, resultado, cx| {
                 match resultado {
                     Ok(()) => {
                         if let EstadoBiblioteca::Lista(cargada) = &mut app.biblioteca {
                             cargada
                                 .playlists
-                                .retain(|tarjeta| {
-                                    tarjeta.destino != Destino::Playlist(id.clone())
-                                });
+                                .retain(|tarjeta| tarjeta.destino != Destino::Playlist(id.clone()));
                         }
                         // Si se estaba viendo, se vuelve a donde se estaba
-                        if matches!(&app.playlist, EstadoPlaylist::Lista(abierta) if abierta.id == id)
+                        if let EstadoPlaylist::Lista(abierta) = &app.playlist
+                            && abierta.id == id
                         {
                             app.playlist = EstadoPlaylist::Nada;
                             if app.pagina == Pagina::Playlist {
@@ -647,7 +642,8 @@ impl Yourust {
                     }
                 }
                 cx.notify();
-            })
+            },
+        )
         .detach();
     }
 

@@ -10,7 +10,7 @@ use crate::cola::Cola;
 use crate::explorar::{self, Explorar, PaginaDeAnimo};
 use crate::sesion;
 
-use super::{EstadoBiblioteca, Pagina, Yourust, en_segundo_plano};
+use super::{EstadoBiblioteca, Pagina, Yourust, en_segundo_plano, texto_del_error};
 
 /// En qué anda la página Explorar
 pub enum EstadoExplorar {
@@ -42,13 +42,15 @@ impl Yourust {
 
         let actual = sesion::actual();
         let preferidos = self.artistas_que_te_gustan();
-        en_segundo_plano(cx, async move {
-            explorar::pedir(actual.as_ref(), &preferidos).map_err(|error| format!("{error:#}"))
-        }, move |app, resultado, cx| {
+        en_segundo_plano(
+            cx,
+            async move { explorar::pedir(actual.as_ref(), &preferidos).map_err(texto_del_error) },
+            move |app, resultado, cx| {
                 match resultado {
                     Ok(listo) => {
                         log::info!(
-                            "explorar: {} estrenos ({} destacados), {} listas, {} artistas, {} grupos de ánimos",
+                            "explorar: {} estrenos ({} destacados), {} listas, {} artistas, \
+                             {} grupos de ánimos",
                             listo
                                 .todos_los_estrenos
                                 .len(),
@@ -74,7 +76,8 @@ impl Yourust {
                     }
                 }
                 cx.notify();
-            })
+            },
+        )
         .detach();
     }
 
@@ -148,7 +151,7 @@ impl Yourust {
                 let params = params.clone();
                 async move {
                     explorar::pedir_animo(actual.as_ref(), &params)
-                        .map_err(|error| format!("{error:#}"))
+                        .map_err(texto_del_error)
                 }
             },
             move |app, resultado, cx| {

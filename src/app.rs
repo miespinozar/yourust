@@ -317,6 +317,13 @@ pub struct Yourust {
     me_gusta_enviando: HashSet<String>,
 }
 
+/// El error de un trabajo en segundo plano como texto, con sus causas ("no se pudo X:
+/// Y"). Los errores viajan como texto porque `anyhow::Error` no se puede clonar y el
+/// texto es lo que se muestra o se anota en el registro.
+pub(crate) fn texto_del_error(error: anyhow::Error) -> String {
+    format!("{error:#}")
+}
+
 /// Hace `trabajo` en segundo plano (pedirle algo a YouTube, leer un archivo) y, cuando
 /// termina, le pasa el resultado a `al_llegar` con la app en la mano. Si la ventana ya
 /// no existe, el resultado se bota. Devuelve la tarea: se suelta con `.detach()` o se
@@ -488,7 +495,7 @@ impl Yourust {
 
         en_segundo_plano(
             cx,
-            async move { Cola::desde_enlace(&enlace).map_err(|error| format!("{error:#}")) },
+            async move { Cola::desde_enlace(&enlace).map_err(texto_del_error) },
             move |app, resultado, cx| {
                 match resultado {
                     Ok(cola) => {
@@ -599,7 +606,7 @@ impl Yourust {
 
         en_segundo_plano(
             cx,
-            async move { letras::buscar(&cancion).map_err(|error| format!("{error:#}")) },
+            async move { letras::buscar(&cancion).map_err(texto_del_error) },
             move |app, resultado, cx| {
                 let estado = match resultado {
                     Ok(letra) => EstadoLetra::Lista(letra.map(Arc::new)),
@@ -698,7 +705,7 @@ impl Yourust {
                 match resultado {
                     entrar::Resultado::Cookies(cookies) => sesion::iniciar(&cookies)
                         .map(|_| true)
-                        .map_err(|error| format!("{error:#}")),
+                        .map_err(texto_del_error),
                     entrar::Resultado::Cancelado => Ok(false),
                     entrar::Resultado::Fallo(motivo) => Err(motivo),
                 }
@@ -727,7 +734,7 @@ impl Yourust {
         self.cuenta = EstadoCuenta::Revisando;
         en_segundo_plano(
             cx,
-            async move { sesion::cuenta(&actual).map_err(|error| format!("{error:#}")) },
+            async move { sesion::cuenta(&actual).map_err(texto_del_error) },
             move |app, resultado, cx| {
                 app.cuenta = match resultado {
                     Ok(cuenta) => {
@@ -815,13 +822,17 @@ impl Yourust {
             return;
         };
         self.biblioteca = EstadoBiblioteca::Cargando;
-        en_segundo_plano(cx, async move { biblioteca::cargar(&actual) }, move |app, cargada, cx| {
+        en_segundo_plano(
+            cx,
+            async move { biblioteca::cargar(&actual) },
+            move |app, cargada, cx| {
                 // Si mientras tanto salió de la cuenta, esta llegó tarde
                 if sesion::actual().is_none() {
                     return;
                 }
                 log::info!(
-                    "biblioteca: {} canciones que te gustan, {} playlists, {} álbumes, {} carruseles en el inicio",
+                    "biblioteca: {} canciones que te gustan, {} playlists, {} álbumes, \
+                     {} carruseles en el inicio",
                     cargada
                         .gustadas
                         .len(),
@@ -845,7 +856,8 @@ impl Yourust {
                     app.completar_biblioteca(siguientes, cx);
                 }
                 cx.notify();
-            })
+            },
+        )
         .detach();
     }
 
@@ -854,7 +866,10 @@ impl Yourust {
         let Some(actual) = sesion::actual() else {
             return;
         };
-        en_segundo_plano(cx, async move { biblioteca::completar(&actual, &siguientes) }, move |app, resto, cx| {
+        en_segundo_plano(
+            cx,
+            async move { biblioteca::completar(&actual, &siguientes) },
+            move |app, resto, cx| {
                 // Si mientras tanto salió de la cuenta, esto llegó tarde
                 let EstadoBiblioteca::Lista(cargada) = &mut app.biblioteca else {
                     return;
@@ -863,7 +878,8 @@ impl Yourust {
                     return;
                 }
                 log::info!(
-                    "biblioteca completa: {} canciones que te gustan, {} playlists y {} álbumes más",
+                    "biblioteca completa: {} canciones que te gustan, {} playlists \
+                     y {} álbumes más",
                     resto
                         .gustadas
                         .len(),
@@ -889,7 +905,8 @@ impl Yourust {
                 cargada.siguientes = biblioteca::Siguientes::default();
                 app.pedir_portadas(cx);
                 cx.notify();
-            })
+            },
+        )
         .detach();
     }
 
@@ -950,7 +967,7 @@ impl Yourust {
             cx,
             {
                 let id = id.clone();
-                async move { artista::pedir(&id).map_err(|error| format!("{error:#}")) }
+                async move { artista::pedir(&id).map_err(texto_del_error) }
             },
             move |app, resultado, cx| {
                 let sigue_siendo_este =
@@ -1058,9 +1075,7 @@ impl Yourust {
         let id = id.to_owned();
         en_segundo_plano(
             cx,
-            async move {
-                biblioteca::playlist(actual.as_ref(), &id).map_err(|error| format!("{error:#}"))
-            },
+            async move { biblioteca::playlist(actual.as_ref(), &id).map_err(texto_del_error) },
             move |app, resultado, cx| {
                 match resultado {
                     Ok(pagina)
@@ -1234,9 +1249,7 @@ impl Yourust {
         let cancion = cancion.clone();
         en_segundo_plano(
             cx,
-            async move {
-                biblioteca::me_gusta(&actual, &id, gusta).map_err(|error| format!("{error:#}"))
-            },
+            async move { biblioteca::me_gusta(&actual, &id, gusta).map_err(texto_del_error) },
             move |app, resultado, cx| {
                 app.me_gusta_enviando
                     .remove(&video_id);
@@ -1311,7 +1324,7 @@ impl Yourust {
             cx,
             {
                 let texto = texto.clone();
-                async move { innertube::buscar(&texto).map_err(|error| format!("{error:#}")) }
+                async move { innertube::buscar(&texto).map_err(texto_del_error) }
             },
             move |app, resultado, cx| {
                 // Si mientras tanto se buscó otra cosa, esta llegó tarde
@@ -1379,7 +1392,7 @@ impl Yourust {
             cx,
             {
                 let video_id = video_id.clone();
-                async move { innertube::radio(&video_id).map_err(|error| format!("{error:#}")) }
+                async move { innertube::radio(&video_id).map_err(texto_del_error) }
             },
             move |app, resultado, cx| {
                 let sigue_siendo_esa = app
