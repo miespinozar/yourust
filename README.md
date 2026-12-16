@@ -116,6 +116,6 @@ cargo test -- --ignored --skip con_la_sesion --skip la_cuenta
 
 ## Licencia
 
-GPL-3.0 o posterior.
+[GPL-3.0 o posterior](LICENSE): puedes usar, cambiar y compartir yourust, siempre que lo que compartas siga siendo libre y con la misma licencia.
 
 yourust no tiene nada que ver con YouTube ni con Google. Es un proyecto personal hecho por gusto.
