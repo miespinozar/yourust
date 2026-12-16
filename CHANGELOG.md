@@ -4,6 +4,9 @@ Todos los cambios de yourust quedan anotados aquí.
 
 ## [Sin publicar]
 
+### Arreglado
+- La app ya no parte con la canción de prueba (la Gymnopédie de Erik Satie) en la cola: parte vacía, con "Ninguna canción" en la barra de abajo, y el Inicio no muestra "En cola" hasta que se elige algo. La canción de prueba queda solo para las pruebas del motor de audio.
+
 ## [0.1.0] - 2026-12-16
 
 La primera versión.

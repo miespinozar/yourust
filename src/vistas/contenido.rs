@@ -30,10 +30,15 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                         .nombre(),
                 ),
         )
-        // En Inicio, primero la cola
-        .when(app.pagina == Pagina::Inicio, |contenido| {
-            contenido.child(cola::dibujar(app, cx))
-        })
+        // En Inicio, primero la cola (si hay algo en ella)
+        .when(
+            app.pagina == Pagina::Inicio
+                && !app
+                    .cola
+                    .canciones
+                    .is_empty(),
+            |contenido| contenido.child(cola::dibujar(app, cx)),
+        )
         // En Buscar, la caja y los resultados
         .when(app.pagina == Pagina::Buscar, |contenido| {
             contenido.child(buscar::dibujar(app, cx))
