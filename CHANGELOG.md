@@ -4,6 +4,8 @@ Todos los cambios de yourust quedan anotados aquí.
 
 ## [Sin publicar]
 
+## [0.1.1] - 2026-12-16
+
 ### Arreglado
 - La app ya no parte con la canción de prueba (la Gymnopédie de Erik Satie) en la cola: parte vacía, con "Ninguna canción" en la barra de abajo, y el Inicio no muestra "En cola" hasta que se elige algo. La canción de prueba queda solo para las pruebas del motor de audio.
 
@@ -193,5 +195,6 @@ La primera versión.
 - En Fedora hacen falta `libxkbcommon-x11-devel` (para compilar) y `alsa-lib-devel` (para el audio).
 - Wikimedia responde 429 si el User-Agent no dice dónde encontrar la app; por eso lleva el enlace al repo.
 
-[Sin publicar]: https://github.com/miespinozar/yourust/compare/v0.1.0...HEAD
+[Sin publicar]: https://github.com/miespinozar/yourust/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/miespinozar/yourust/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/miespinozar/yourust/releases/tag/v0.1.0

@@ -1,6 +1,6 @@
 [package]
 name = "yourust"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Cliente nativo de YouTube Music hecho con GPUI"
 license = "GPL-3.0-or-later"
