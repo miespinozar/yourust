@@ -384,7 +384,8 @@ impl Yourust {
         let mut app = Self {
             pagina: Pagina::Inicio,
             audio,
-            cola: Cola::de_una(Cancion::gymnopedie()),
+            // Parte vacía: hasta que se elige algo, la barra dice "Ninguna canción"
+            cola: Cola::default(),
             aviso: None,
             portadas: Portadas::default(),
             caja,
@@ -460,7 +461,7 @@ impl Yourust {
         })
         .detach();
 
-        // Si vino un link, cargar su álbum o canción (si no, queda la Gymnopédie)
+        // Si vino un link, cargar su álbum o canción (si no, la cola queda vacía)
         if let Ok(texto) = std::env::var(VARIABLE_ENLACE)
             && !texto
                 .trim()

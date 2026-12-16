@@ -5,7 +5,9 @@ use std::time::Duration;
 /// De dónde sale el audio
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origen {
-    /// Un archivo en cualquier servidor (la canción de prueba de Wikimedia)
+    /// Un archivo en cualquier servidor (la canción de prueba de Wikimedia).
+    /// Hoy solo lo usan las pruebas del motor de audio.
+    #[cfg_attr(not(test), allow(dead_code))]
     Url(String),
     /// Un video de YouTube, por su ID (lo que va después de `watch?v=`)
     YouTube(String),
@@ -44,6 +46,8 @@ impl Cancion {
 
     /// Gymnopédie No. 1 de Erik Satie, en OGG con FLAC adentro (6.5 MB).
     /// Está en Wikimedia Commons con licencia CC0 (dominio público).
+    /// Solo para las pruebas del motor de audio: la app parte con la cola vacía.
+    #[cfg(test)]
     pub fn gymnopedie() -> Self {
         Self {
             titulo: "Gymnopédie No. 1".into(),
