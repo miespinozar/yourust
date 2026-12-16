@@ -4,6 +4,10 @@ Todos los cambios de yourust quedan anotados aquí.
 
 ## [Sin publicar]
 
+## [0.1.0] - 2026-12-16
+
+La primera versión.
+
 ### Agregado
 - **README** con lo que trae la app, capturas (en `assets/capturas/`, con el nombre de la cuenta tapado), cómo compilarla en Fedora, dónde guarda sus cosas, las pruebas y los créditos.
 - **Licencia**: el archivo `LICENSE` con el texto de la GPL-3.0 (yourust es GPL-3.0 o posterior, como ya decía `Cargo.toml`), para que GitHub la reconozca.
@@ -185,3 +189,6 @@ Todos los cambios de yourust quedan anotados aquí.
 - `gpui_platform` necesita las features `wayland` y `x11`. Sin ellas, la app arranca sin pantalla y nunca abre la ventana.
 - En Fedora hacen falta `libxkbcommon-x11-devel` (para compilar) y `alsa-lib-devel` (para el audio).
 - Wikimedia responde 429 si el User-Agent no dice dónde encontrar la app; por eso lleva el enlace al repo.
+
+[Sin publicar]: https://github.com/miespinozar/yourust/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/miespinozar/yourust/releases/tag/v0.1.0
