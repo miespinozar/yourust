@@ -2,8 +2,13 @@
 // de KDE (el widget de Plasma, la pantalla de bloqueo, KDE Connect en el celular…).
 //
 // En Linux eso es MPRIS, por D-Bus. Se hace con `souvlaki`, que en
-// Windows usa SMTC y en macOS "Now Playing" con el mismo código. Usamos su versión
-// con zbus (D-Bus en Rust puro), así no hace falta instalar dbus-devel.
+// Windows usa SMTC (el cuadrito de "ahora suena" que sale al subir el volumen, y la
+// pantalla de bloqueo) con el mismo código. En Linux usamos su versión con zbus (D-Bus
+// en Rust puro), así no hace falta instalar dbus-devel.
+//
+// Windows pide SMTC "por ventana". No sirve la de la app, porque se cierra al
+// esconderse en la bandeja: se le da una ventana escondida propia, que vive en su hilo
+// mientras la app esté abierta (`ventana_para_windows`).
 //
 // Por dónde va cada cosa:
 // - Play, pausa y adelantar van DIRECTO al motor de audio desde el hilo de D-Bus,
@@ -49,7 +54,11 @@ pub enum Pedido {
     Salir,
     /// Desde la bandeja o un atajo global (las teclas multimedia van directo al motor)
     PlayPausa,
+    // En Windows todavía no los manda nadie (en Linux: la ruedita sobre el ícono de la
+    // bandeja y los atajos globales)
+    #[cfg_attr(windows, allow(dead_code))]
     SubirVolumen,
+    #[cfg_attr(windows, allow(dead_code))]
     BajarVolumen,
 }
 
@@ -65,11 +74,15 @@ impl Mpris {
     /// Se registra en el sistema. `None` si no se pudo (sin D-Bus, por ejemplo):
     /// la app sigue igual, solo sin teclas multimedia.
     pub fn iniciar(audio: Audio, pedidos: Sender<Pedido>) -> Option<Self> {
+        #[cfg(windows)]
+        let hwnd = Some(ventana_para_windows()?);
+        #[cfg(not(windows))]
+        let hwnd = None;
         let configuracion = PlatformConfig {
             display_name: "yourust",
             // Queda como org.mpris.MediaPlayer2.yourust
             dbus_name: "yourust",
-            hwnd: None,
+            hwnd,
         };
         let mut controles = match MediaControls::new(configuracion) {
             Ok(controles) => controles,
@@ -84,7 +97,7 @@ impl Mpris {
             return None;
         }
 
-        log::info!("teclas multimedia listas (MPRIS)");
+        log::info!("teclas multimedia listas (MPRIS en Linux, SMTC en Windows)");
         let mpris = Self {
             controles,
             ultima_cancion: None,
@@ -163,6 +176,39 @@ impl Mpris {
         }
         self.ultima_fase = Some(fase);
         self.ultima_posicion = Some(Instant::now());
+    }
+}
+
+/// La ventana escondida para SMTC, con su propio hilo que atiende sus mensajes hasta
+/// que la app se cierre. `None` si no se pudo crear.
+#[cfg(windows)]
+fn ventana_para_windows() -> Option<*mut std::ffi::c_void> {
+    use crate::mensajes_windows;
+
+    let (avisar, recibir) = std::sync::mpsc::channel();
+    let resultado = std::thread::Builder::new()
+        .name("ahora-suena".into())
+        .spawn(move || {
+            let ventana = mensajes_windows::ventana_escondida();
+            // Un puntero no se puede mandar entre hilos: va como número
+            let _ = avisar.send(ventana.map(|ventana| ventana as usize));
+            if ventana.is_none() {
+                return;
+            }
+            while mensajes_windows::atender() {
+                mensajes_windows::esperar(u32::MAX);
+            }
+        });
+    if let Err(error) = resultado {
+        log::warn!("no se pudo crear el hilo de las teclas multimedia: {error}");
+        return None;
+    }
+    match recibir.recv() {
+        Ok(Some(ventana)) => Some(ventana as *mut std::ffi::c_void),
+        _ => {
+            log::warn!("sin teclas multimedia: no se pudo crear la ventana escondida");
+            None
+        }
     }
 }
 
