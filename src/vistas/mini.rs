@@ -10,8 +10,8 @@
 // ventanita → "Mantener por encima de otras" (el mismo menú de la ventana grande).
 
 use gpui::{
-    Context, Corners, Entity, FontWeight, IntoElement, MouseButton, Render, Window, div,
-    prelude::*, relative,
+    Context, Corners, Entity, FontWeight, IntoElement, MouseButton, Render, Window,
+    WindowControlArea, div, prelude::*, relative,
 };
 
 use crate::app::Yourust;
@@ -134,7 +134,11 @@ impl Render for MiniReproductor {
                     .items_center()
                     .gap_3()
                     .p_3()
-                    // Arrastrar para mover; clic derecho: el menú de la ventana de KDE
+                    // Arrastrar para mover; clic derecho: el menú de la ventana de KDE.
+                    // En Windows el arrastre lo hace el sistema (ver barra_titulo.rs).
+                    .when(cfg!(windows), |zona| {
+                        zona.window_control_area(WindowControlArea::Drag)
+                    })
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
                     .on_mouse_down(MouseButton::Right, |evento, window, _| {
                         window.show_window_menu(evento.position)
@@ -218,6 +222,7 @@ impl Render for MiniReproductor {
                     })
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .when(cfg!(windows), |boton| boton.occlude())
                     .on_click(|_, window, _| window.remove_window())
                     .child(Icono::Cerrar.dibujar(14.0, tema::texto())),
             );
@@ -244,6 +249,7 @@ fn boton_play(fase: Fase, cx: &mut Context<MiniReproductor>) -> impl IntoElement
         .cursor_pointer()
         // Que el clic no empiece a mover la ventana
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .when(cfg!(windows), |boton| boton.occlude())
         .on_click(cx.listener(|mini, _, _, cx| mini.en_la_app(cx, |app, cx| app.play_pausa(cx))))
         .child(icono.dibujar(14.0, tema::fondo()))
 }
@@ -259,6 +265,7 @@ fn boton(
     div()
         .id(id)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .when(cfg!(windows), |boton| boton.occlude())
         .when(activo, |boton| {
             boton
                 .opacity(0.8)
