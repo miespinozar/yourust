@@ -1,0 +1,70 @@
+# yourust para Windows.
+#
+# GPUI compila sus shaders con fxc.exe, que solo corre en Windows, así que el .exe se
+# arma en un Windows de GitHub:
+# - En cada pull request: clippy y las pruebas, para ver que todo compila en Windows,
+#   y un .exe de prueba para descargar (en Artifacts).
+# - Al publicar una release: el .exe, que se cuelga a esa misma release como
+#   yourust-<versión>-windows-x86_64.zip (con su .sha256).
+
+name: Windows
+
+on:
+  pull_request:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  # ---- Revisar (pull requests) ---------------------------------------------------
+  revisar:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      # Guarda lo ya compilado entre una vez y otra (GPUI desde cero tarda harto)
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Pruebas
+        run: cargo test
+      # El .exe para probarlo a mano antes de mergear: queda en la página de la
+      # ejecución (Actions › la ejecución › Artifacts), una semana
+      - name: Compilar para probar
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yourust-windows-de-prueba
+          path: target/release/yourust.exe
+          retention-days: 7
+
+  # ---- Armar el .exe (releases) --------------------------------------------------
+  release:
+    if: github.event_name == 'release'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Compilar
+        run: cargo build --release
+      - name: Empaquetar
+        shell: pwsh
+        run: |
+          $version = "${{ github.event.release.tag_name }}".TrimStart("v")
+          $nombre = "yourust-$version-windows-x86_64"
+          New-Item -ItemType Directory $nombre | Out-Null
+          Copy-Item target/release/yourust.exe, LICENSE, README.md $nombre
+          Compress-Archive -Path $nombre -DestinationPath "$nombre.zip"
+          $hash = (Get-FileHash "$nombre.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $nombre.zip" | Out-File -Encoding ascii -NoNewline "$nombre.zip.sha256"
+          "NOMBRE=$nombre" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Subir a la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "${{ env.NOMBRE }}.zip" "${{ env.NOMBRE }}.zip.sha256" --clobber
