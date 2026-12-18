@@ -9,8 +9,6 @@ license = "GPL-3.0-or-later"
 # Interfaz. GPUI todavía no llega a 1.0 y cambia seguido,
 # así que las versiones van fijas con "=" para que no se rompa solo.
 gpui = "=0.3.0"
-# Ojo: sin "wayland" y "x11", en Linux arranca sin pantalla y nunca abre la ventana
-gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
 
 # Errores con contexto (GPUI lo usa para cargar íconos y archivos)
 anyhow = "1"
@@ -46,9 +44,24 @@ souvlaki = { version = "0.8", default-features = false, features = ["use_zbus"] 
 wry = "0.57"
 tao = "0.37"
 sha1 = "0.10"
-keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 rquickjs = "0.14"
 url = "2"
+futures-util = "0.3"
+async-channel = "2"
+# Leer las portadas para sacar sus colores (el fondo animado). GPUI ya la usa por dentro.
+image = { version = "0.25", default-features = false, features = [
+    "jpeg",
+    "png",
+    "webp",
+] }
+
+# ---- Solo en Linux -----------------------------------------------------------
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Ojo: sin "wayland" y "x11", en Linux arranca sin pantalla y nunca abre la ventana
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+# La sesión va en el llavero del escritorio (KWallet o GNOME Keyring), por D-Bus
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 # El escritorio, todo por D-Bus (sin GTK): el ícono de la bandeja (StatusNotifierItem
 # propio, con zbus), las notificaciones (notify-rust) y los atajos globales (el portal
 # GlobalShortcuts de ashpd, que funciona en Wayland). Son las mismas versiones que GPUI
@@ -59,14 +72,28 @@ ashpd = { version = "0.14", default-features = false, features = [
     "async-io",
     "global_shortcuts",
 ] }
-futures-util = "0.3"
-async-channel = "2"
-# Leer las portadas para sacar sus colores (el fondo animado). GPUI ya la usa por dentro.
-image = { version = "0.25", default-features = false, features = [
-    "jpeg",
-    "png",
-    "webp",
+
+# ---- Solo en Windows ---------------------------------------------------------
+
+[target.'cfg(windows)'.dependencies]
+gpui_platform = "=0.3.0"
+# La sesión va en el Administrador de credenciales de Windows
+keyring = { version = "3", features = ["windows-native"] }
+# El ícono junto al reloj, con su menú (el mismo que usa Tauri)
+tray-icon = { version = "0.27", default-features = false }
+# Abrir al iniciar sesión y el color de acento: los dos viven en el registro.
+# Ya venía con GPUI, así que no se compila nada nuevo.
+windows-registry = "0.6"
+# La ventana escondida que pide el cuadrito de "ahora suena" (SMTC, ver mpris.rs)
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_LibraryLoader",
 ] }
+
+[target.'cfg(windows)'.build-dependencies]
+# Mete el ícono en el .exe (ver build.rs). También venía con GPUI.
+embed-resource = "3"
 
 # Las dependencias van optimizadas también en `cargo run`.
 # Sin esto, Symphonia decodifica tan lento que la tarjeta de sonido se queda
