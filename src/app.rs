@@ -16,6 +16,7 @@ use gpui::{
 
 use crate::ajustes::Ajustes;
 use crate::artista::Artista;
+#[cfg(target_os = "linux")]
 use crate::atajos;
 use crate::audio::Audio;
 use crate::bandeja::Bandeja;
@@ -358,9 +359,12 @@ impl Yourust {
         let (pedidos, pedidos_del_sistema) = channel();
         // Teclas multimedia y el reproductor del panel (MPRIS)
         let mpris = Mpris::iniciar(audio.clone(), pedidos.clone());
-        // El ícono en la bandeja y los atajos de teclado globales
+        // El ícono en la bandeja y los atajos de teclado globales (estos, solo en Linux)
         let bandeja = Bandeja::iniciar(pedidos.clone());
+        #[cfg(target_os = "linux")]
         atajos::iniciar(pedidos);
+        #[cfg(not(target_os = "linux"))]
+        drop(pedidos);
         let pedidos_del_sistema = Some(pedidos_del_sistema);
 
         // La caja de la búsqueda: al apretar Enter, busca lo que tenga

@@ -4,6 +4,18 @@ Todos los cambios de yourust quedan anotados aquí.
 
 ## [Sin publicar]
 
+### Agregado
+- **yourust para Windows**: la release trae `yourust-<versión>-windows-x86_64.zip` con el `.exe` listo para abrir, sin instalar nada. Lo arma GitHub Actions en un Windows (`.github/workflows/windows.yml`), porque GPUI compila sus shaders con `fxc.exe`, que solo corre en Windows: al publicar una release se cuelga solo, con su `.sha256`, y en cada pull request se corren clippy y las pruebas en Windows.
+- **"Ahora suena" de Windows**: el cuadrito que sale al subir el volumen y la pantalla de bloqueo muestran la canción, el artista y la portada, con play, pausa, siguiente y anterior, y andan las teclas multimedia. Es el mismo código que el MPRIS de Linux (`souvlaki` usa SMTC en Windows); como Windows lo pide por ventana y la de la app se cierra al irse a la bandeja, se le da una ventana escondida propia.
+- **Bandeja en Windows**: el ícono junto al reloj, con la canción en su globito. Clic: trae o esconde la ventana; clic del medio: play / pausa; clic derecho: Reproducir o Pausar, Siguiente, Anterior, Mostrar yourust y Salir. Con `tray-icon`.
+- **Abrir al iniciar sesión en Windows**: se anota en la clave `Run` del registro (la misma que muestra Configuración › Aplicaciones › Inicio), y parte escondido en la bandeja.
+- **Vidrio y acento en Windows**: el vidrio usa el efecto acrílico del sistema, y el acento "como el sistema" sale del color de Configuración › Personalización › Colores.
+- La ventana en Windows: el sistema le pone las esquinas redondeadas, la sombra y los bordes para cambiar el tamaño; la barra de título y el mini reproductor se arrastran como cualquier ventana (doble clic maximiza). La fuente de siempre es Segoe UI, y el `.exe` lleva el ícono de la placa oxidada (`assets/icono/yourust.ico`, metido por `build.rs`), que también usan la barra de tareas y la bandeja.
+
+### Notas
+- En Windows, la sesión va en el Administrador de credenciales partida en trozos (`sesion-youtube-1`, `-2`…), porque guarda como mucho 2.560 bytes por clave y las cookies de YouTube son más largas. En Linux sigue igual.
+- En Windows todavía no hay atajos globales ni notificaciones al cambiar de canción (Windows pide instalar la app con su nombre para eso; la canción igual se ve en "ahora suena").
+
 ## [0.1.1] - 2026-12-16
 
 ### Arreglado

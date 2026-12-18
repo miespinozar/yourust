@@ -789,6 +789,7 @@ fn colores() -> Colores {
 
 /// El acento del escritorio: el que KDE guarda en `~/.config/kdeglobals`
 /// (`AccentColor=r,g,b`). Se lee una vez.
+#[cfg(not(windows))]
 fn acento_del_sistema() -> Option<u32> {
     static DEL_SISTEMA: OnceLock<Option<u32>> = OnceLock::new();
     *DEL_SISTEMA.get_or_init(|| {
@@ -800,7 +801,31 @@ fn acento_del_sistema() -> Option<u32> {
     })
 }
 
+/// El acento de Windows (Configuración › Personalización › Colores): está en el
+/// registro, en `HKEY_CURRENT_USER\Software\Microsoft\Windows\DWM`. Se lee una vez.
+#[cfg(windows)]
+fn acento_del_sistema() -> Option<u32> {
+    static DEL_SISTEMA: OnceLock<Option<u32>> = OnceLock::new();
+    *DEL_SISTEMA.get_or_init(|| {
+        let valor = windows_registry::CURRENT_USER
+            .open(r"Software\Microsoft\Windows\DWM")
+            .and_then(|clave| clave.get_u32("AccentColor"))
+            .ok()?;
+        Some(acento_de_windows(valor))
+    })
+}
+
+/// Windows lo guarda al revés (0xAABBGGRR): 0xffe9ae3d a 0x3daee9
+#[cfg_attr(not(windows), allow(dead_code))]
+fn acento_de_windows(valor: u32) -> u32 {
+    let r = valor & 0xff;
+    let g = (valor >> 8) & 0xff;
+    let b = (valor >> 16) & 0xff;
+    (r << 16) | (g << 8) | b
+}
+
 /// `AccentColor=61,174,233` (de la sección [General]) a 0x3daee9
+#[cfg_attr(windows, allow(dead_code))]
 fn leer_acento_de_kde(texto: &str) -> Option<u32> {
     let valor = texto
         .lines()
@@ -925,8 +950,12 @@ pub fn escribir_hex(color: u32) -> String {
 
 // ---- Fuente ------------------------------------------------------------------
 
-/// La fuente de siempre (viene con KDE), y la de respaldo si la elegida no está
+/// La fuente de siempre (viene con KDE; en Windows, la del sistema), y la de respaldo
+/// si la elegida no está
+#[cfg(not(windows))]
 pub const FUENTE: &str = "Noto Sans";
+#[cfg(windows)]
+pub const FUENTE: &str = "Segoe UI";
 
 /// Las fuentes instaladas (las anota la app al abrir, ver `anotar_fuentes`)
 fn instaladas() -> &'static RwLock<HashSet<String>> {
@@ -1124,7 +1153,8 @@ pub fn rem() -> Pixels {
 /// El fondo de la ventana como vidrio: la app se vuelve translúcida y detrás se ve el
 /// escritorio desenfocado. El desenfoque lo hace KWin (GPUI se lo pide con el protocolo
 /// ext-background-effect, solo en la forma de la ventana: sin la sombra y con las
-/// esquinas redondeadas). Vale para cualquier tema: solo cambia cuánto tapa el fondo.
+/// esquinas redondeadas), y en Windows el efecto acrílico del sistema.
+/// Vale para cualquier tema: solo cambia cuánto tapa el fondo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Vidrio {
     /// Se ve poco del escritorio
@@ -1940,6 +1970,8 @@ mod pruebas {
     fn el_acento_de_kde() {
         let kdeglobals = "[General]\nAccentColor=61,174,233\nColorScheme=Teto\n";
         assert_eq!(leer_acento_de_kde(kdeglobals), Some(0x3daee9));
+        // Windows lo guarda al revés, con la opacidad adelante
+        assert_eq!(acento_de_windows(0xffe9ae3d), 0x3daee9);
         assert_eq!(leer_acento_de_kde("[General]\nColorScheme=Teto\n"), None);
     }
 
