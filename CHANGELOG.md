@@ -4,6 +4,18 @@ Todos los cambios de yourust quedan anotados aquí.
 
 ## [Sin publicar]
 
+### Cambiado
+- **MPRIS propio** (`src/mpris.rs`): el reproductor del panel de KDE, las teclas multimedia y la pantalla de bloqueo ahora hablan con yourust por D-Bus con nuestro propio código en zbus (como la bandeja), en vez de `souvlaki`, que no sabía contar varias cosas. Sale `souvlaki` de las dependencias. La posición se lee directo del motor cada vez que el escritorio la pide (ya no se le manda "Playing" cada segundo), y la fase solo se avisa cuando cambia.
+
+### Agregado
+- **Aleatorio y repetir desde el widget**: el reproductor de Plasma (y widgets como plasmusic-toolbar) puede ver y cambiar el aleatorio (`Shuffle`) y el repetir (`LoopStatus`: no, todas o una), y se entera cuando se cambian desde la app. Antes el widget preguntaba y yourust contestaba "propiedad desconocida".
+- **El ícono de yourust en el widget**: se le dice al escritorio cuál es el `.desktop` de la app (`DesktopEntry`), así muestra nuestro ícono en vez de uno genérico.
+- **La barrita del widget salta al tiro**: cuando se adelanta (desde la app, el widget o las teclas), se avisa con la señal `Seeked`, en vez de que el widget se entere hasta un segundo después.
+
+### Arreglado
+- **Volumen en el reproductor de Plasma**: yourust le cuenta al sistema en qué volumen está, al partir y cada vez que cambia. Antes el widget creía que siempre estaba al 100%: el scroll sobre él saltaba raro (quedaba pegado cerca del 95%) y no se enteraba de lo que se movía desde la app.
+- **Portada para fondos de pantalla y widgets**: cuando la portada de la canción termina de llegar a la caché, se le vuelve a avisar al sistema con el archivo (`file://`) en vez del link de internet. Hay fondos de pantalla, la pantalla de bloqueo y widgets que solo muestran portadas que son archivos, y como la primera vez casi siempre iba el link, se quedaban sin portada.
+
 ## [0.1.1] - 2026-12-16
 
 ### Arreglado
