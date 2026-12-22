@@ -15,7 +15,7 @@ use crate::vistas::biblioteca::seccion_de_tarjetas;
 use crate::vistas::comun::mensaje;
 use crate::vistas::podcast::fila_episodio;
 use crate::vistas::portada;
-use crate::vistas::{agregar, me_gusta};
+use crate::vistas::{agregar, me_gusta, menu_cancion};
 
 /// Tamaño de la portada de cada canción en la lista
 const PORTADA_FILA: f32 = 44.0;
@@ -276,6 +276,13 @@ fn fila_cancion(
         .children(agregar::boton(
             app,
             ("agregar-resultado", indice),
+            cancion,
+            16.0,
+            cx,
+        ))
+        // Más opciones (tocar a continuación, a la cola, radio…)
+        .child(menu_cancion::boton(
+            ("menu-resultado", indice),
             cancion,
             16.0,
             cx,

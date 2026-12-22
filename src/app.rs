@@ -42,7 +42,8 @@ use crate::vistas::caja_texto::{CajaTexto, Enviado};
 use crate::vistas::mini::MiniReproductor;
 use crate::vistas::{
     ahora_suena, artista as vista_artista, barra_lateral, barra_reproductor, barra_titulo,
-    contenido, dialogo, marco, playlist as vista_playlist, podcast as vista_podcast,
+    contenido, dialogo, marco, menu_cancion as vista_menu_cancion, playlist as vista_playlist,
+    podcast as vista_podcast,
 };
 
 mod artistas;
@@ -53,6 +54,7 @@ mod explorar;
 mod historial;
 mod imagenes;
 mod letra;
+mod menu_cancion;
 mod navegacion;
 mod playlists;
 mod podcasts;
@@ -262,6 +264,9 @@ pub struct Yourust {
     /// El menú del clic derecho en la barra de progreso, si está abierto: dónde se
     /// abrió y qué punto de la canción marcó
     pub menu_tramo: Option<(Point<Pixels>, Duration)>,
+    /// El menú ⋮ de una canción, si está abierto: dónde y de cuál (ver
+    /// app/menu_cancion.rs)
+    pub menu_cancion: Option<(Point<Pixels>, Cancion)>,
     /// El temporizador "al terminar esta canción"
     pub parar_al_terminar: bool,
     /// La caja del nombre en las ventanitas de playlist nueva y renombrar
@@ -448,6 +453,7 @@ impl Yourust {
             autoplay_al_llegar: false,
             tramo: None,
             menu_tramo: None,
+            menu_cancion: None,
             parar_al_terminar: false,
             caja_nombre,
             explorar: EstadoExplorar::Nada,
@@ -648,8 +654,10 @@ impl Render for Yourust {
             )
             // Reproductor
             .child(barra_reproductor::dibujar(self, cx))
-            // La ventanita de las playlists, encima de todo (si hay una abierta)
+            // El menú ⋮ de una canción y la ventanita de las playlists, encima de todo
+            // (si hay uno abierto)
             .relative()
+            .children(vista_menu_cancion::dibujar(self, cx))
             .children(dialogo::dibujar(self, cx));
 
         // Esquinas, sombra y bordes para cambiar el tamaño

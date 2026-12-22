@@ -14,7 +14,7 @@ use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
 use crate::vistas::comun::boton_aleatorio;
 use crate::vistas::portada;
-use crate::vistas::{agregar, me_gusta};
+use crate::vistas::{agregar, me_gusta, menu_cancion};
 
 /// Tamaño de la portada grande de la cabecera
 const PORTADA: f32 = 160.0;
@@ -273,6 +273,13 @@ fn fila(
         .children(agregar::boton(
             app,
             ("agregar-de-la-cola", indice),
+            cancion,
+            16.0,
+            cx,
+        ))
+        // Más opciones (tocar a continuación, a la cola, radio…)
+        .child(menu_cancion::boton(
+            ("menu-de-la-cola", indice),
             cancion,
             16.0,
             cx,

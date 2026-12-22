@@ -13,7 +13,7 @@ use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
 use crate::vistas::biblioteca::{dibujar_tarjeta, seccion_de_tarjetas};
 use crate::vistas::comun::mensaje;
-use crate::vistas::{agregar, me_gusta, portada};
+use crate::vistas::{agregar, me_gusta, menu_cancion, portada};
 
 /// Tamaño de la portada de cada canción en la lista
 const PORTADA_FILA: f32 = 44.0;
@@ -269,6 +269,13 @@ fn fila_cancion(
         .children(agregar::boton(
             app,
             ("agregar-de-explorar", indice),
+            cancion,
+            16.0,
+            cx,
+        ))
+        // Más opciones (tocar a continuación, a la cola, radio…)
+        .child(menu_cancion::boton(
+            ("menu-de-explorar", indice),
             cancion,
             16.0,
             cx,
