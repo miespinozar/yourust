@@ -31,6 +31,7 @@ Todos los cambios de yourust quedan anotados aquí.
 - **Recargar**: pide de nuevo lo que muestra la página (el inicio y la biblioteca, Explorar, un artista, una playlist, un podcast, un ánimo, el Historial o la búsqueda).
 - **Chips de ánimos arriba del inicio** ("Relajarse", "Energía"…, los de Explorar, con un puntito de su color): un clic abre su página.
 - **Barra lateral recogida**: el ☰ la deja con solo los íconos (o la abre de nuevo); se recuerda entre una vez y otra.
+- **Menú ⋮ de las canciones**: en cada fila de canción (el inicio, las que te gustan, el Historial, las playlists, la búsqueda, Explorar, el artista y la cola), con "Tocar a continuación", "Agregar a la cola", "Iniciar radio", "Ir al artista" y "Agregar a playlist" (este con la sesión). Con el aleatorio, lo que se agrega también queda en el orden de antes, para que al apagarlo siga en su lugar; con la cola vacía, suena. Íconos `ellipsis-vertical`, `list-start` y `list-end` de Lucide.
 
 ### Arreglado
 - **Volumen en el reproductor de Plasma**: yourust le cuenta al sistema en qué volumen está, al partir y cada vez que cambia. Antes el widget creía que siempre estaba al 100%: el scroll sobre él saltaba raro (quedaba pegado cerca del 95%) y no se enteraba de lo que se movía desde la app.
