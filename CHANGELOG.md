@@ -4,6 +4,8 @@ Todos los cambios de yourust quedan anotados aquí.
 
 ## [Sin publicar]
 
+## [0.2.0] - 2026-12-22
+
 ### Cambiado
 - **MPRIS propio** (`src/mpris.rs`): el reproductor del panel de KDE, las teclas multimedia y la pantalla de bloqueo ahora hablan con yourust por D-Bus con nuestro propio código en zbus (como la bandeja), en vez de `souvlaki`, que no sabía contar varias cosas. En Linux sale `souvlaki` de las dependencias; en Windows lo sigue usando "ahora suena" (`src/mpris_windows.rs`). La posición se lee directo del motor cada vez que el escritorio la pide (ya no se le manda "Playing" cada segundo), y la fase solo se avisa cuando cambia.
 - **CI con Node 24**: el workflow de Windows usa `actions/checkout@v7` y `actions/upload-artifact@v7` (antes v4, que corrían en Node 20 y GitHub avisaba que está obsoleto). `Swatinem/rust-cache@v2` ya corre en Node 24. No cambia nada de lo que hace el CI.
@@ -242,6 +244,7 @@ La primera versión.
 - En Fedora hacen falta `libxkbcommon-x11-devel` (para compilar) y `alsa-lib-devel` (para el audio).
 - Wikimedia responde 429 si el User-Agent no dice dónde encontrar la app; por eso lleva el enlace al repo.
 
-[Sin publicar]: https://github.com/miespinozar/yourust/compare/v0.1.1...HEAD
+[Sin publicar]: https://github.com/miespinozar/yourust/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/miespinozar/yourust/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/miespinozar/yourust/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/miespinozar/yourust/releases/tag/v0.1.0
