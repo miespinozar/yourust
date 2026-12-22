@@ -1,6 +1,6 @@
 // La página de un artista, como en YouTube Music: su foto, cuánta gente lo escucha,
-// sus canciones más escuchadas y los carruseles de álbumes, singles, videos,
-// playlists y artistas parecidos.
+// sus canciones más escuchadas, su radio (el "Mix" de la cabecera) y los carruseles de
+// álbumes, singles, videos, playlists y artistas parecidos.
 //
 // Se pide con `browse` y el ID del canal ("UC…") como el cliente web de YouTube Music,
 // sin sesión. Sirve tanto el ID del artista de YouTube Music como el de
@@ -28,10 +28,20 @@ pub struct Artista {
     pub banner: Option<String>,
     /// "137 K suscriptores · 1,11 M usuarios mensuales" (lo que venga)
     pub detalle: String,
+    /// Su radio, si la página la trae (ver `innertube::radio_de_artista`)
+    pub radio: Option<RadioDelArtista>,
     /// Las canciones más escuchadas
     pub canciones: Vec<Cancion>,
     /// Álbumes, singles, videos, playlists, artistas parecidos…
     pub estantes: Vec<Estante>,
+}
+
+/// La radio de un artista: el botón "Mix" de su página en YouTube Music. Es una lista
+/// `RDEM…` con sus parámetros, que se le pide a /next como cualquier radio.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RadioDelArtista {
+    pub lista: String,
+    pub params: String,
 }
 
 /// Pide la página de un artista. Usa internet: en segundo plano.
@@ -59,6 +69,7 @@ fn leer(id: &str, respuesta: &Value) -> Option<Artista> {
         texto(&cabecera["subscriptionButton"]["subscribeButtonRenderer"]["subscriberCountText"])
             .map(|cuantos| format!("{cuantos} suscriptores"));
     let oyentes = texto(&cabecera["monthlyListenerCount"]);
+    let radio = radio_de_la_cabecera(cabecera);
     let detalle = [
         suscriptores,
         oyentes,
@@ -105,8 +116,23 @@ fn leer(id: &str, respuesta: &Value) -> Option<Artista> {
         nombre,
         banner,
         detalle,
+        radio,
         canciones,
         estantes,
+    })
+}
+
+/// El "Mix" de la cabecera: su lista y sus parámetros (si no trae parámetros, los que
+/// usa la web)
+fn radio_de_la_cabecera(cabecera: &Value) -> Option<RadioDelArtista> {
+    let destino = &cabecera["startRadioButton"]["buttonRenderer"]["navigationEndpoint"]["watchPlaylistEndpoint"];
+    let lista = destino["playlistId"].as_str()?;
+    let params = destino["params"]
+        .as_str()
+        .unwrap_or("wAEB");
+    Some(RadioDelArtista {
+        lista: lista.to_owned(),
+        params: params.to_owned(),
     })
 }
 
@@ -275,6 +301,23 @@ mod pruebas {
         assert!(leer("UCx", &json!({})).is_none());
     }
 
+    #[test]
+    fn lee_la_radio_de_la_cabecera() {
+        let cabecera = json!({
+            "startRadioButton": { "buttonRenderer": { "navigationEndpoint": {
+                "watchPlaylistEndpoint": { "playlistId": "RDEMabc", "params": "wAEB" }
+            } } }
+        });
+        assert_eq!(
+            radio_de_la_cabecera(&cabecera),
+            Some(RadioDelArtista {
+                lista: "RDEMabc".into(),
+                params: "wAEB".into(),
+            })
+        );
+        assert_eq!(radio_de_la_cabecera(&json!({})), None);
+    }
+
     /// Usa internet (sin sesión): `cargo test -- --ignored`.
     /// El artista del álbum BERSERKERS, con el ID de su canal oficial de YouTube.
     #[test]
@@ -297,5 +340,16 @@ mod pruebas {
                     .is_empty()),
             "sin carruseles"
         );
+        let radio = artista
+            .radio
+            .expect("sin radio");
+        assert!(
+            radio
+                .lista
+                .starts_with("RDEM"),
+            "radio rara: {radio:?}"
+        );
+        let canciones = innertube::radio_de_artista(&radio).expect("no llegó la radio");
+        assert!(canciones.len() >= 10, "llegaron {}", canciones.len());
     }
 }

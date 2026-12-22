@@ -1,5 +1,5 @@
-// La página de un artista: abrirla, volver y hacer sonar sus canciones más
-// escuchadas.
+// La página de un artista: abrirla, volver, hacer sonar sus canciones más
+// escuchadas y su radio.
 
 use std::sync::Arc;
 
@@ -7,6 +7,7 @@ use gpui::Context;
 
 use crate::artista::{self};
 use crate::cola::Cola;
+use crate::innertube;
 
 use super::{EstadoArtista, Pagina, Yourust, en_segundo_plano, texto_del_error};
 
@@ -119,5 +120,62 @@ impl Yourust {
             },
             cx,
         );
+    }
+
+    /// "Radio": pide la radio del artista abierto y, cuando llega, suena desde la
+    /// primera (si mientras tanto no se pidió otra)
+    pub fn tocar_radio_del_artista(&mut self, cx: &mut Context<Self>) {
+        let EstadoArtista::Listo(artista) = &self.artista else {
+            return;
+        };
+        let Some(radio) = artista
+            .radio
+            .clone()
+        else {
+            return;
+        };
+        let id = artista
+            .id
+            .clone();
+        let nombre = artista
+            .nombre
+            .clone();
+        self.radio_del_artista_pedida = Some(id.clone());
+        cx.notify();
+
+        en_segundo_plano(
+            cx,
+            async move { innertube::radio_de_artista(&radio).map_err(texto_del_error) },
+            move |app, resultado, cx| {
+                if app
+                    .radio_del_artista_pedida
+                    .as_deref()
+                    != Some(id.as_str())
+                {
+                    return;
+                }
+                app.radio_del_artista_pedida = None;
+                match resultado {
+                    Ok(canciones) => {
+                        log::info!("radio de {nombre}: {} canciones", canciones.len());
+                        app.tocar_cola(
+                            Cola {
+                                tipo: Some("Radio".into()),
+                                titulo: Some(format!("Radio de {nombre}")),
+                                canciones,
+                                ..Cola::default()
+                            },
+                            cx,
+                        );
+                    }
+                    Err(error) => {
+                        log::warn!("no se pudo traer la radio de {nombre}: {error}");
+                        app.aviso = Some(format!("No se pudo traer la radio: {error}"));
+                    }
+                }
+                cx.notify();
+            },
+        )
+        .detach();
     }
 }
