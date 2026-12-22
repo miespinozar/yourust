@@ -178,32 +178,43 @@ impl Yourust {
     /// Clic en una canción de la página, o en "Reproducir" (`indice` 0): suenan todas
     /// desde esa
     pub fn tocar_de_la_playlist(&mut self, indice: usize, cx: &mut Context<Self>) {
+        if let Some(cola) = self.cola_de_la_playlist(indice) {
+            self.tocar_cola(cola, cx);
+        }
+    }
+
+    /// "Aleatorio": suenan todas revueltas, desde una al azar
+    pub fn tocar_playlist_en_aleatorio(&mut self, cx: &mut Context<Self>) {
+        if let Some(cola) = self.cola_de_la_playlist(0) {
+            self.tocar_en_aleatorio(cola, cx);
+        }
+    }
+
+    /// La playlist abierta como cola, desde la canción número `indice`
+    fn cola_de_la_playlist(&self, indice: usize) -> Option<Cola> {
         let EstadoPlaylist::Lista(abierta) = &self.playlist else {
-            return;
+            return None;
         };
         if indice
             >= abierta
                 .canciones
                 .len()
         {
-            return;
+            return None;
         }
-        self.tocar_cola(
-            Cola {
-                tipo: Some("Playlist".into()),
-                titulo: Some(
-                    abierta
-                        .titulo
-                        .clone(),
-                ),
-                canciones: abierta
-                    .canciones
+        Some(Cola {
+            tipo: Some("Playlist".into()),
+            titulo: Some(
+                abierta
+                    .titulo
                     .clone(),
-                actual: indice,
-                ..Cola::default()
-            },
-            cx,
-        );
+            ),
+            canciones: abierta
+                .canciones
+                .clone(),
+            actual: indice,
+            ..Cola::default()
+        })
     }
 
     // ---- Sacar y mover canciones de una playlist tuya ----

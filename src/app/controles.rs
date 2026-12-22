@@ -312,6 +312,10 @@ impl Yourust {
                     if app.anotar_duracion() {
                         cx.notify();
                     }
+                    // Aleatorio con repetir todas: cada vuelta, otro orden
+                    if app.revolver_al_dar_la_vuelta(cx) {
+                        cx.notify();
+                    }
                     // Reintenta las portadas que fallaron (cada una espera 30 s)
                     if cambio_de_fase {
                         app.pedir_portadas(cx);

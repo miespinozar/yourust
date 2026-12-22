@@ -1,5 +1,5 @@
 // La cola en la página de Inicio: arriba la portada y el nombre del álbum
-// (como la página de álbum de YouTube Music), abajo sus canciones.
+// (como la página de álbum de YouTube Music) con "Aleatorio", abajo sus canciones.
 // La que suena queda en rojo; un clic en cualquiera la hace sonar.
 
 use gpui::{Context, FontWeight, IntoElement, div, prelude::*};
@@ -12,6 +12,7 @@ use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
+use crate::vistas::comun::boton_aleatorio;
 use crate::vistas::portada;
 use crate::vistas::{agregar, me_gusta};
 
@@ -36,7 +37,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .flex_col()
         .gap_4()
         // Cabecera: portada, nombre y resumen
-        .child(cabecera(app, titulo))
+        .child(cabecera(app, titulo, cx))
         // Una fila por canción
         .child(
             div()
@@ -66,8 +67,9 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
 }
 
 /// La portada grande (la de la primera canción, que en un álbum es la del álbum),
-/// el tipo chiquito ("Álbum"), el nombre en grande y "artista · 10 canciones · 38 min"
-fn cabecera(app: &Yourust, titulo: String) -> impl IntoElement {
+/// el tipo chiquito ("Álbum"), el nombre en grande, "artista · 10 canciones · 38 min"
+/// y "Aleatorio" (si hay más de una)
+fn cabecera(app: &Yourust, titulo: String, cx: &Context<Yourust>) -> impl IntoElement {
     let primera = app
         .cola
         .canciones
@@ -118,6 +120,24 @@ fn cabecera(app: &Yourust, titulo: String) -> impl IntoElement {
                     div()
                         .text_color(tema::texto_suave())
                         .child(resumen(&artista, &app.cola)),
+                )
+                .when(
+                    app.cola
+                        .canciones
+                        .len()
+                        > 1,
+                    |textos| {
+                        textos.child(
+                            div()
+                                .pt_2()
+                                .flex()
+                                .child(boton_aleatorio(
+                                    "aleatorio-cola",
+                                    Yourust::revolver_la_cola,
+                                    cx,
+                                )),
+                        )
+                    },
                 ),
         )
 }
