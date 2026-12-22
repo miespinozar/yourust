@@ -36,6 +36,10 @@ pub enum Icono {
     Menu,
     Ajustes,
     Cuenta,
+    // El menú ⋮ de las canciones
+    MasOpciones,
+    AContinuacion,
+    Cola,
     /// Una canción que el aleatorio inteligente metió en la cola
     Parecida,
     /// Repetir todas
@@ -94,6 +98,9 @@ impl Icono {
             Icono::Menu => "iconos/menu.svg",
             Icono::Ajustes => "iconos/settings.svg",
             Icono::Cuenta => "iconos/circle-user-round.svg",
+            Icono::MasOpciones => "iconos/ellipsis-vertical.svg",
+            Icono::AContinuacion => "iconos/list-start.svg",
+            Icono::Cola => "iconos/list-end.svg",
             Icono::Parecida => "iconos/sparkles.svg",
             Icono::Repetir => "iconos/repeat.svg",
             Icono::RepetirUna => "iconos/repeat-1.svg",
@@ -223,6 +230,18 @@ const ARCHIVOS: &[(&str, &[u8])] = &[
     (
         "iconos/circle-user-round.svg",
         include_bytes!("../assets/iconos/circle-user-round.svg"),
+    ),
+    (
+        "iconos/ellipsis-vertical.svg",
+        include_bytes!("../assets/iconos/ellipsis-vertical.svg"),
+    ),
+    (
+        "iconos/list-start.svg",
+        include_bytes!("../assets/iconos/list-start.svg"),
+    ),
+    (
+        "iconos/list-end.svg",
+        include_bytes!("../assets/iconos/list-end.svg"),
     ),
     (
         "iconos/repeat.svg",

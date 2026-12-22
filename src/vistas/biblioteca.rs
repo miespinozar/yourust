@@ -21,7 +21,7 @@ use crate::tema;
 use crate::vistas::barra_reproductor::formatear_tiempo;
 use crate::vistas::comun::mensaje;
 use crate::vistas::portada;
-use crate::vistas::{agregar, me_gusta};
+use crate::vistas::{agregar, me_gusta, menu_cancion};
 
 /// Tamaño de las tarjetas (como las de la búsqueda)
 const TARJETA: f32 = 160.0;
@@ -256,6 +256,13 @@ pub fn fila_cancion(
         .children(agregar::boton(
             app,
             ElementId::named_usize(format!("{clave}-agregar"), indice),
+            cancion,
+            16.0,
+            cx,
+        ))
+        // Más opciones (tocar a continuación, a la cola, radio…)
+        .child(menu_cancion::boton(
+            ElementId::named_usize(format!("{clave}-menu"), indice),
             cancion,
             16.0,
             cx,
@@ -630,6 +637,15 @@ fn fila_de_estante(
             agregar::boton(
                 app,
                 ElementId::named_usize("estante-agregar", indice),
+                cancion,
+                16.0,
+                cx,
+            )
+        }))
+        // Más opciones (tocar a continuación, a la cola, radio…)
+        .children(cancion.map(|cancion| {
+            menu_cancion::boton(
+                ElementId::named_usize("estante-menu", indice),
                 cancion,
                 16.0,
                 cx,

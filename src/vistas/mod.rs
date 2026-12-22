@@ -18,6 +18,7 @@ pub mod explorar;
 pub mod historial;
 pub mod marco;
 pub mod me_gusta;
+pub mod menu_cancion;
 pub mod mini;
 pub mod playlist;
 pub mod podcast;

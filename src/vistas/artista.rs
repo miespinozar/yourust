@@ -16,7 +16,7 @@ use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::biblioteca::seccion_de_tarjetas;
 use crate::vistas::comun::{boton_suave, mensaje, volver};
-use crate::vistas::{agregar, me_gusta, portada};
+use crate::vistas::{agregar, me_gusta, menu_cancion, portada};
 
 /// Alto del banner de arriba
 const BANNER: f32 = 260.0;
@@ -307,6 +307,13 @@ fn fila(
         .children(agregar::boton(
             app,
             ("agregar-del-artista", indice),
+            cancion,
+            16.0,
+            cx,
+        ))
+        // Más opciones (tocar a continuación, a la cola, radio…)
+        .child(menu_cancion::boton(
+            ("menu-del-artista", indice),
             cancion,
             16.0,
             cx,
