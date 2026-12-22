@@ -92,6 +92,15 @@ impl Tarjeta {
 pub struct Estante {
     pub titulo: String,
     pub tarjetas: Vec<Tarjeta>,
+    pub forma: Forma,
+}
+
+/// Cómo viene un carrusel: tarjetas cuadradas (álbumes, playlists, mixes) o filas de
+/// canciones ("Selección rápida"), que en el inicio se muestran en columnas de cuatro
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Forma {
+    Tarjetas,
+    Filas,
 }
 
 /// Todo lo de la cuenta
@@ -629,15 +638,27 @@ pub(crate) fn leer_inicio(respuesta: &Value) -> Vec<Estante> {
             let carrusel = &seccion["musicCarouselShelfRenderer"];
             let titulo =
                 texto(&carrusel["header"]["musicCarouselShelfBasicHeaderRenderer"]["title"])?;
-            let tarjetas: Vec<Tarjeta> = carrusel["contents"]
-                .as_array()?
+            let elementos = carrusel["contents"].as_array()?;
+            let tarjetas: Vec<Tarjeta> = elementos
                 .iter()
                 .filter_map(|elemento| {
                     tarjeta(&elemento["musicTwoRowItemRenderer"])
                         .or_else(|| tarjeta_de_fila(&elemento["musicResponsiveListItemRenderer"]))
                 })
                 .collect();
-            (!tarjetas.is_empty()).then_some(Estante { titulo, tarjetas })
+            let de_filas = elementos
+                .iter()
+                .any(|elemento| !elemento["musicResponsiveListItemRenderer"].is_null());
+            let forma = if de_filas {
+                Forma::Filas
+            } else {
+                Forma::Tarjetas
+            };
+            (!tarjetas.is_empty()).then_some(Estante {
+                titulo,
+                tarjetas,
+                forma,
+            })
         })
         .collect()
 }
@@ -830,16 +851,22 @@ fn lista_del_album(r: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Una fila de canción del inicio ("Selección rápida"), como tarjeta
+/// Una fila de canción del inicio ("Selección rápida"), como tarjeta. Su segunda
+/// columna es "Artista • 2638 M reproducciones": eso queda de subtítulo, y de artista
+/// solo el nombre (si no, el reproductor mostraba también las reproducciones).
 fn tarjeta_de_fila(r: &Value) -> Option<Tarjeta> {
-    let cancion = cancion_de_fila(r)?;
+    let mut cancion = cancion_de_fila(r)?;
+    let subtitulo = cancion
+        .artista
+        .clone();
+    if let Some((artista, _)) = subtitulo.split_once(" • ") {
+        cancion.artista = artista.to_owned();
+    }
     Some(Tarjeta {
         titulo: cancion
             .titulo
             .clone(),
-        subtitulo: cancion
-            .artista
-            .clone(),
+        subtitulo,
         portada: cancion
             .portada
             .clone(),
@@ -1125,9 +1152,24 @@ mod pruebas {
                 .len(),
             2
         );
+        assert_eq!(estantes[0].forma, Forma::Tarjetas);
         assert_eq!(estantes[1].titulo, "Selección rápida");
+        assert_eq!(estantes[1].forma, Forma::Filas);
         assert!(
             matches!(&estantes[1].tarjetas[0].destino, Destino::Cancion(cancion) if cancion.titulo == "Eight Beat Berserker")
+        );
+    }
+
+    #[test]
+    fn una_fila_del_inicio_separa_el_artista_de_las_reproducciones() {
+        let mut fila = fila_de_cancion("N_o44QYm2wE", "Eight Beat Berserker");
+        fila["musicResponsiveListItemRenderer"]["flexColumns"][1]["musicResponsiveListItemFlexColumnRenderer"]
+            ["text"]["runs"] = json!([{ "text": "KISIDA KYODAN" }, { "text": " • " }, { "text": "1,2 M reproducciones" }]);
+        let tarjeta =
+            tarjeta_de_fila(&fila["musicResponsiveListItemRenderer"]).expect("no se leyó");
+        assert_eq!(tarjeta.subtitulo, "KISIDA KYODAN • 1,2 M reproducciones");
+        assert!(
+            matches!(&tarjeta.destino, Destino::Cancion(cancion) if cancion.artista == "KISIDA KYODAN")
         );
     }
 

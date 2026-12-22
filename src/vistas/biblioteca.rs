@@ -1,11 +1,20 @@
 // La biblioteca de la cuenta (página Biblioteca) y los carruseles del inicio de la
 // cuenta (página Inicio). Sin sesión, la Biblioteca invita a entrar.
 // Un clic en una canción la hace sonar; en un álbum o playlist, la carga y suena.
+//
+// Los estantes del inicio van en una sola fila, por páginas, con flechas ‹ › arriba a
+// la derecha (no con scroll de lado: un scroll dentro del de la página movería los
+// dos). Los de canciones ("Selección rápida") van en columnas de cuatro filas, con
+// "Tocar todo". Cuántas caben sale del ancho de los estantes, que se anota al dibujarlos
+// (`Yourust::ancho_estantes`).
 
-use gpui::{Context, ElementId, FontWeight, IntoElement, SharedString, div, prelude::*};
+use gpui::{
+    AnyElement, Context, ElementId, FontWeight, IntoElement, Pixels, SharedString, canvas, div,
+    prelude::*,
+};
 
 use crate::app::{EstadoBiblioteca, EstadoCuenta, Yourust};
-use crate::biblioteca::{Estante, Tarjeta};
+use crate::biblioteca::{Destino, Estante, Forma, Tarjeta};
 use crate::cancion::Cancion;
 use crate::iconos::Icono;
 use crate::tema;
@@ -19,6 +28,20 @@ const TARJETA: f32 = 160.0;
 
 /// Tamaño de la portada de cada canción en la lista
 const PORTADA_FILA: f32 = 44.0;
+
+/// Separación entre las tarjetas de un estante (`gap_6`: 1,5 rem)
+const SEPARACION_TARJETAS: f32 = 24.0;
+
+/// En un estante de canciones: el ancho mínimo de una columna, la separación entre
+/// columnas (`gap_4`: 1 rem), cuántas filas lleva cada una y cuántas columnas como
+/// mucho (como YouTube Music)
+const COLUMNA_FILAS: f32 = 300.0;
+const SEPARACION_COLUMNAS: f32 = 16.0;
+const FILAS_POR_COLUMNA: usize = 4;
+const COLUMNAS_MAXIMAS: usize = 3;
+
+/// Cuántos caben por página si no se sabe el ancho (el primer cuadro)
+const TARJETAS_SIN_ANCHO: usize = 5;
 
 // ---- Página Biblioteca ---------------------------------------------------------
 
@@ -264,11 +287,33 @@ pub fn estantes_del_inicio(app: &Yourust, cx: &Context<Yourust>) -> Option<impl 
     {
         return None;
     }
+    let ancho = app
+        .ancho_estantes
+        .clone();
     Some(
         div()
+            .relative()
             .flex()
             .flex_col()
             .gap_8()
+            // Anota cuánto miden de ancho (no pinta nada). Si cambió (se movió el tamaño
+            // de la ventana), se dibuja de nuevo con lo que cabe ahora.
+            .child(
+                canvas(
+                    move |limites, window, _| {
+                        let medido: Pixels = limites
+                            .size
+                            .width;
+                        if medido != ancho.get() {
+                            ancho.set(medido);
+                            window.refresh();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
             .children(
                 cargada
                     .inicio
@@ -279,6 +324,7 @@ pub fn estantes_del_inicio(app: &Yourust, cx: &Context<Yourust>) -> Option<impl 
     )
 }
 
+/// Un estante del inicio: su cabecera y la página que se está viendo
 fn dibujar_estante(
     app: &Yourust,
     numero: usize,
@@ -286,7 +332,338 @@ fn dibujar_estante(
     cx: &Context<Yourust>,
 ) -> impl IntoElement + use<> {
     let nombre = format!("estante-{numero}");
-    seccion_de_tarjetas(app, &estante.titulo, &nombre, &estante.tarjetas, cx)
+    let ancho = ancho_de_los_estantes(app);
+    let columnas = columnas_de_filas(ancho);
+    let por_pagina = match estante.forma {
+        Forma::Tarjetas => ancho.map_or(TARJETAS_SIN_ANCHO, |ancho| {
+            cuantos_caben(
+                ancho,
+                f32::from(tema::z(TARJETA)),
+                f32::from(tema::z(SEPARACION_TARJETAS)),
+            )
+        }),
+        Forma::Filas => columnas * FILAS_POR_COLUMNA,
+    };
+    let total = estante
+        .tarjetas
+        .len();
+    let paginas = total
+        .div_ceil(por_pagina)
+        .max(1);
+    let pagina = app
+        .paginas_de_estantes
+        .get(&estante.titulo)
+        .copied()
+        .unwrap_or(0)
+        .min(paginas - 1);
+    let desde = pagina * por_pagina;
+    let a_la_vista = &estante.tarjetas[desde..(desde + por_pagina).min(total)];
+
+    let cuerpo: AnyElement = match estante.forma {
+        Forma::Tarjetas => fila_de_tarjetas(app, &nombre, desde, a_la_vista, cx).into_any_element(),
+        Forma::Filas => {
+            columnas_de_canciones(app, &nombre, desde, a_la_vista, columnas, cx).into_any_element()
+        }
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(cabecera_de_estante(estante, &nombre, pagina, paginas, cx))
+        .child(cuerpo)
+}
+
+/// El título y, a la derecha, "Tocar todo" (en los de canciones) y las flechas ‹ ›
+/// (si hay más de una página)
+fn cabecera_de_estante(
+    estante: &Estante,
+    nombre: &str,
+    pagina: usize,
+    paginas: usize,
+    cx: &Context<Yourust>,
+) -> impl IntoElement + use<> {
+    let titulo = estante
+        .titulo
+        .clone();
+    let para_tocar = titulo.clone();
+    let para_atras = titulo.clone();
+    let para_adelante = titulo.clone();
+
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xl()
+                .font_weight(FontWeight::BOLD)
+                .child(titulo),
+        )
+        // "Tocar todo"
+        .when(estante.forma == Forma::Filas, |cabecera| {
+            cabecera.child(
+                div()
+                    .id(SharedString::from(format!("{nombre}-tocar-todo")))
+                    .flex_none()
+                    .px_3()
+                    .py_1()
+                    .rounded(tema::radio_boton())
+                    .border_1()
+                    .border_color(tema::borde())
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .hover(|estilo| estilo.bg(tema::superficie_hover()))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |app, _, _, cx| app.tocar_estante(&para_tocar, cx)))
+                    .child("Tocar todo"),
+            )
+        })
+        // Las flechas
+        .when(paginas > 1, |cabecera| {
+            cabecera
+                .child(flecha(
+                    format!("{nombre}-atras"),
+                    Icono::Izquierda,
+                    pagina > 0,
+                    cx,
+                    move |app, cx| app.mover_estante(&para_atras, -1, cx),
+                ))
+                .child(flecha(
+                    format!("{nombre}-adelante"),
+                    Icono::Derecha,
+                    pagina + 1 < paginas,
+                    cx,
+                    move |app, cx| app.mover_estante(&para_adelante, 1, cx),
+                ))
+        })
+}
+
+/// Una flecha redonda de un estante. Apagada (sin clic) si ya está en la punta.
+fn flecha(
+    id: String,
+    icono: Icono,
+    se_puede: bool,
+    cx: &Context<Yourust>,
+    al_clic: impl Fn(&mut Yourust, &mut Context<Yourust>) + 'static,
+) -> impl IntoElement {
+    let boton = div()
+        .id(SharedString::from(id))
+        .flex_none()
+        .size(tema::z(32.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(tema::borde())
+        .child(icono.dibujar(18.0, tema::texto()));
+    if se_puede {
+        boton
+            .hover(|estilo| estilo.bg(tema::superficie_hover()))
+            .cursor_pointer()
+            .on_click(cx.listener(move |app, _, _, cx| al_clic(app, cx)))
+    } else {
+        boton.opacity(0.35)
+    }
+}
+
+/// Las tarjetas de la página, en una sola fila
+fn fila_de_tarjetas(
+    app: &Yourust,
+    nombre: &str,
+    desde: usize,
+    tarjetas: &[Tarjeta],
+    cx: &Context<Yourust>,
+) -> impl IntoElement + use<> {
+    div()
+        .flex()
+        .flex_row()
+        .gap_6()
+        .overflow_hidden()
+        .children(
+            tarjetas
+                .iter()
+                .enumerate()
+                .map(|(indice, tarjeta)| {
+                    dibujar_tarjeta(
+                        app,
+                        ElementId::named_usize(nombre.to_owned(), desde + indice),
+                        tarjeta,
+                        cx,
+                    )
+                }),
+        )
+}
+
+/// Las canciones de la página, en `columnas` columnas de cuatro filas (de arriba
+/// abajo y después a la siguiente columna, como YouTube Music)
+fn columnas_de_canciones(
+    app: &Yourust,
+    nombre: &str,
+    desde: usize,
+    tarjetas: &[Tarjeta],
+    columnas: usize,
+    cx: &Context<Yourust>,
+) -> impl IntoElement + use<> {
+    let mut hechas: Vec<AnyElement> = tarjetas
+        .chunks(FILAS_POR_COLUMNA)
+        .enumerate()
+        .map(|(columna, filas)| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(
+                    filas
+                        .iter()
+                        .enumerate()
+                        .map(|(fila, tarjeta)| {
+                            let indice = desde + columna * FILAS_POR_COLUMNA + fila;
+                            fila_de_estante(
+                                app,
+                                ElementId::named_usize(format!("{nombre}-fila"), indice),
+                                indice,
+                                tarjeta,
+                                cx,
+                            )
+                        }),
+                )
+                .into_any_element()
+        })
+        .collect();
+    // En la última página, columnas vacías para que las otras no se estiren
+    while hechas.len() < columnas {
+        hechas.push(
+            div()
+                .flex_1()
+                .min_w_0()
+                .into_any_element(),
+        );
+    }
+
+    div()
+        .flex()
+        .flex_row()
+        .gap_4()
+        .children(hechas)
+}
+
+/// Una canción de un estante: portada chica, título, "artista • reproducciones", me
+/// gusta y agregar a playlist. Un clic la hace sonar (y sigue con su radio).
+fn fila_de_estante(
+    app: &Yourust,
+    id: ElementId,
+    indice: usize,
+    tarjeta: &Tarjeta,
+    cx: &Context<Yourust>,
+) -> impl IntoElement + use<> {
+    let imagen = app.portada_de_tarjeta(tarjeta);
+    let para_el_clic = tarjeta.clone();
+    let cancion = match &tarjeta.destino {
+        Destino::Cancion(cancion) => Some(cancion),
+        _ => None,
+    };
+
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .px_2()
+        .py_1()
+        .rounded_lg()
+        .hover(|estilo| estilo.bg(tema::superficie_hover()))
+        .cursor_pointer()
+        .on_click(cx.listener(move |app, _, _, cx| app.tocar_tarjeta(&para_el_clic, cx)))
+        .child(portada::dibujar(
+            imagen,
+            PORTADA_FILA,
+            tema::radio_miniatura(),
+        ))
+        // Título y "artista • reproducciones"
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(
+                            tarjeta
+                                .titulo
+                                .clone(),
+                        ),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_sm()
+                        .text_color(tema::texto_suave())
+                        .child(
+                            tarjeta
+                                .subtitulo
+                                .clone(),
+                        ),
+                ),
+        )
+        .children(cancion.and_then(|cancion| {
+            me_gusta::boton(
+                app,
+                ElementId::named_usize("estante-me-gusta", indice),
+                cancion,
+                16.0,
+                cx,
+            )
+        }))
+        .children(cancion.and_then(|cancion| {
+            agregar::boton(
+                app,
+                ElementId::named_usize("estante-agregar", indice),
+                cancion,
+                16.0,
+                cx,
+            )
+        }))
+}
+
+/// Cuánto miden de ancho los estantes (lo anotado al dibujarlos la vez anterior).
+/// `None` mientras no se hayan dibujado.
+fn ancho_de_los_estantes(app: &Yourust) -> Option<f32> {
+    let ancho = f32::from(
+        app.ancho_estantes
+            .get(),
+    );
+    (ancho > 0.0).then_some(ancho)
+}
+
+/// Cuántas columnas de canciones caben (de una a tres)
+fn columnas_de_filas(ancho: Option<f32>) -> usize {
+    ancho
+        .map_or(COLUMNAS_MAXIMAS, |ancho| {
+            cuantos_caben(
+                ancho,
+                f32::from(tema::z(COLUMNA_FILAS)),
+                f32::from(tema::z(SEPARACION_COLUMNAS)),
+            )
+        })
+        .min(COLUMNAS_MAXIMAS)
+}
+
+/// Cuántos elementos de `elemento` de ancho, separados por `separacion`, caben en
+/// `ancho` (al menos uno)
+fn cuantos_caben(ancho: f32, elemento: f32, separacion: f32) -> usize {
+    (((ancho + separacion) / (elemento + separacion)).floor() as usize).max(1)
 }
 
 // ---- Piezas --------------------------------------------------------------------
@@ -380,4 +757,20 @@ fn titulo_de_seccion(texto: &'static str) -> impl IntoElement {
         .text_xl()
         .font_weight(FontWeight::BOLD)
         .child(texto)
+}
+
+// ---- Pruebas -------------------------------------------------------------------
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn cuantos_caben_cuenta_las_separaciones() {
+        // 160 + 24 + 160 + 24 + 160 = 528
+        assert_eq!(cuantos_caben(528.0, 160.0, 24.0), 3);
+        assert_eq!(cuantos_caben(527.0, 160.0, 24.0), 2);
+        // Aunque no quepa ni uno, va uno
+        assert_eq!(cuantos_caben(50.0, 160.0, 24.0), 1);
+    }
 }
