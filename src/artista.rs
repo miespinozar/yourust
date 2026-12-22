@@ -15,7 +15,7 @@
 use anyhow::Context as _;
 use serde_json::{Value, json};
 
-use crate::biblioteca::{self, Estante};
+use crate::biblioteca::{self, Estante, Forma};
 use crate::cancion::{Cancion, Origen};
 use crate::innertube::{self, id_de_artista, texto};
 
@@ -107,7 +107,11 @@ fn leer(id: &str, respuesta: &Value) -> Option<Artista> {
                 .iter()
                 .filter_map(|elemento| biblioteca::tarjeta(&elemento["musicTwoRowItemRenderer"]))
                 .collect();
-            (!tarjetas.is_empty()).then_some(Estante { titulo, tarjetas })
+            (!tarjetas.is_empty()).then_some(Estante {
+                titulo,
+                tarjetas,
+                forma: Forma::Tarjetas,
+            })
         })
         .collect();
 
