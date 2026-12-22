@@ -40,6 +40,9 @@ pub enum Icono {
     MasOpciones,
     AContinuacion,
     Cola,
+    // Las secciones del panel de ajustes
+    Paleta,
+    Pincel,
     /// Una canción que el aleatorio inteligente metió en la cola
     Parecida,
     /// Repetir todas
@@ -101,6 +104,8 @@ impl Icono {
             Icono::MasOpciones => "iconos/ellipsis-vertical.svg",
             Icono::AContinuacion => "iconos/list-start.svg",
             Icono::Cola => "iconos/list-end.svg",
+            Icono::Paleta => "iconos/palette.svg",
+            Icono::Pincel => "iconos/paintbrush.svg",
             Icono::Parecida => "iconos/sparkles.svg",
             Icono::Repetir => "iconos/repeat.svg",
             Icono::RepetirUna => "iconos/repeat-1.svg",
@@ -242,6 +247,14 @@ const ARCHIVOS: &[(&str, &[u8])] = &[
     (
         "iconos/list-end.svg",
         include_bytes!("../assets/iconos/list-end.svg"),
+    ),
+    (
+        "iconos/palette.svg",
+        include_bytes!("../assets/iconos/palette.svg"),
+    ),
+    (
+        "iconos/paintbrush.svg",
+        include_bytes!("../assets/iconos/paintbrush.svg"),
     ),
     (
         "iconos/repeat.svg",
