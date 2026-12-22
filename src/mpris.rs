@@ -177,15 +177,19 @@ impl Mpris {
 
         // La canción. La portada va en la clave porque primero llega el link de internet
         // y, cuando ya quedó en la caché, el archivo: hay fondos de pantalla y widgets
-        // que solo muestran portadas que son archivos.
+        // que solo muestran portadas que son archivos. La duración también: hay canciones
+        // que llegan sin ella y la cola la anota cuando el motor la sabe (sin eso, el
+        // widget se quedaba en -:-- y sin poder adelantar).
+        let duracion = cancion.and_then(|cancion| cancion.duracion);
         let clave = cancion.map(|cancion| {
             format!(
-                "{}\u{0}{}\u{0}{}",
+                "{}\u{0}{}\u{0}{}\u{0}{:?}",
                 cancion.titulo,
                 cancion.artista,
                 portada
                     .as_deref()
-                    .unwrap_or_default()
+                    .unwrap_or_default(),
+                duracion
             )
         });
         if clave != self.ultima_cancion {
@@ -204,9 +208,6 @@ impl Mpris {
                 self.ultima_posicion = None;
                 self.ultimo_titulo_y_artista = titulo_y_artista;
             }
-            let duracion = Some(estado.duracion())
-                .filter(|duracion| !duracion.is_zero())
-                .or_else(|| cancion.and_then(|cancion| cancion.duracion));
             let metadatos = cancion.map(|cancion| Metadatos {
                 numero: self.numero,
                 titulo: cancion
