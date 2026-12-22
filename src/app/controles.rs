@@ -308,6 +308,10 @@ impl Yourust {
                     if encadeno_una {
                         app.avanzo_sin_pausa(cx);
                     }
+                    // La cola (y el sistema) se quedan con lo que dura de verdad
+                    if app.anotar_duracion() {
+                        cx.notify();
+                    }
                     // Reintenta las portadas que fallaron (cada una espera 30 s)
                     if cambio_de_fase {
                         app.pedir_portadas(cx);
@@ -379,6 +383,47 @@ impl Yourust {
             }
         }
         hubo
+    }
+
+    /// Cuando el motor ya sabe lo que dura la que suena, la cola se queda con eso:
+    /// las tarjetas del inicio, por ejemplo, traen canciones sin duración.
+    /// `true` si cambió algo.
+    pub(super) fn anotar_duracion(&mut self) -> bool {
+        let indice = self
+            .cola
+            .actual;
+        let Some(cancion) = self
+            .cola
+            .canciones
+            .get_mut(indice)
+        else {
+            return false;
+        };
+        let Some(duracion) = self
+            .audio
+            .estado
+            .duracion_de(&cancion.origen)
+        else {
+            return false;
+        };
+        if cancion.duracion == Some(duracion) {
+            return false;
+        }
+        cancion.duracion = Some(duracion);
+
+        // Y el orden de antes del aleatorio, para que no se pierda al apagarlo
+        let origen = cancion
+            .origen
+            .clone();
+        if let Some(original) = &mut self.orden_original {
+            for otra in original
+                .iter_mut()
+                .filter(|otra| otra.origen == origen)
+            {
+                otra.duracion = Some(duracion);
+            }
+        }
+        true
     }
 
     /// Le cuenta al sistema qué suena (solo manda lo que cambió)

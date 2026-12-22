@@ -116,6 +116,8 @@ pub struct Estado {
     posicion_ms: AtomicU64,
     /// 0 si todavía no se sabe
     duracion_ms: AtomicU64,
+    /// De qué canción es esa duración (ver `Estado::duracion_de`)
+    duracion_de: Mutex<Option<Origen>>,
     /// El volumen es un f32 guardado como bits, porque no existe AtomicF32
     volumen: AtomicU32,
     /// Por qué falló lo último, para mostrarlo
@@ -147,6 +149,7 @@ impl Estado {
             fase: AtomicU8::new(Fase::Detenido as u8),
             posicion_ms: AtomicU64::new(0),
             duracion_ms: AtomicU64::new(0),
+            duracion_de: Mutex::new(None),
             volumen: AtomicU32::new(volumen.to_bits()),
             error: Mutex::new(None),
             terminadas: AtomicU64::new(0),
@@ -225,6 +228,17 @@ impl Estado {
         )
     }
 
+    /// Lo que dura la canción de `origen`, si es la que tiene el motor y ya se sabe.
+    /// Justo después de pedir otra, `duracion` todavía puede ser la de la anterior:
+    /// esta no se confunde.
+    pub fn duracion_de(&self, origen: &Origen) -> Option<Duration> {
+        let es_esa = self
+            .duracion_de
+            .lock()
+            .is_ok_and(|de| de.as_ref() == Some(origen));
+        Some(self.duracion()).filter(|duracion| es_esa && !duracion.is_zero())
+    }
+
     pub fn volumen(&self) -> f32 {
         f32::from_bits(
             self.volumen
@@ -252,6 +266,19 @@ impl Estado {
     fn poner_fase(&self, fase: Fase) {
         self.fase
             .store(fase as u8, Ordering::Relaxed);
+    }
+
+    /// Anota lo que dura la canción que tiene el motor y de cuál es
+    /// (`None` y cero: todavía no hay ninguna)
+    fn anotar_duracion(&self, origen: Option<Origen>, duracion: Duration) {
+        if let Ok(mut de) = self
+            .duracion_de
+            .lock()
+        {
+            *de = origen;
+        }
+        self.duracion_ms
+            .store(duracion.as_millis() as u64, Ordering::Relaxed);
     }
 }
 
@@ -844,6 +871,7 @@ impl Motor {
         }
 
         let Abierta {
+            origen: _,
             decodificador,
             compartido,
             duracion: duracion_de_respaldo,
@@ -932,13 +960,7 @@ impl Motor {
         self.buscable = encolada.buscable;
         self.normalizacion = encolada.normalizacion;
         self.estado
-            .duracion_ms
-            .store(
-                encolada
-                    .duracion
-                    .as_millis() as u64,
-                Ordering::Relaxed,
-            );
+            .anotar_duracion(Some(encolada.origen), encolada.duracion);
         self.estado
             .posicion_ms
             .store(0, Ordering::Relaxed);
@@ -1002,8 +1024,7 @@ impl Motor {
             .posicion_ms
             .store(0, Ordering::Relaxed);
         self.estado
-            .duracion_ms
-            .store(0, Ordering::Relaxed);
+            .anotar_duracion(None, Duration::ZERO);
         self.estado
             .poner_fase(Fase::Cargando);
 
@@ -1067,6 +1088,7 @@ impl Motor {
     /// Como `tocar`, entrando con un fundido de `entrada_ms` (en un crossfade)
     fn tocar_con(&mut self, abierta: Abierta, entrada_ms: u32) {
         let Abierta {
+            origen,
             decodificador,
             compartido,
             duracion: duracion_de_respaldo,
@@ -1104,8 +1126,7 @@ impl Motor {
             .or(duracion_de_respaldo)
             .unwrap_or_default();
         self.estado
-            .duracion_ms
-            .store(duracion.as_millis() as u64, Ordering::Relaxed);
+            .anotar_duracion(Some(origen), duracion);
 
         let Some(player) = self.nuevo_player_con(decodificador, false, entrada_ms) else {
             return;
@@ -1938,6 +1959,8 @@ const INICIO_WEBM: [u8; 4] = [
 
 /// Una canción lista para sonar
 struct Abierta {
+    /// De qué canción es
+    origen: Origen,
     decodificador: Pista,
     compartido: Arc<Compartido>,
     /// Lo que dice YouTube que dura, por si el archivo no lo trae
@@ -1972,6 +1995,7 @@ fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
         // Está entera, así que hasta el MP4 parte pudiendo adelantar
         let decodificador = abrir_pista(lector, opus, true, datos.duracion)?;
         return Ok(Abierta {
+            origen: origen.clone(),
             decodificador,
             compartido,
             duracion: datos.duracion,
@@ -2017,6 +2041,7 @@ fn abrir_cancion(origen: &Origen, preparar: bool) -> anyhow::Result<Abierta> {
         Origen::Url(_) => None,
     };
     Ok(Abierta {
+        origen: origen.clone(),
         decodificador,
         compartido,
         duracion,
@@ -2078,6 +2103,23 @@ fn decodificar(
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn la_duracion_es_de_su_cancion() {
+        let estado = Estado::nuevo(1.0);
+        let una = Origen::YouTube("una".into());
+        let otra = Origen::YouTube("otra".into());
+        assert_eq!(estado.duracion_de(&una), None);
+
+        estado.anotar_duracion(Some(una.clone()), Duration::from_secs(200));
+        assert_eq!(estado.duracion_de(&una), Some(Duration::from_secs(200)));
+        // Recién pedida otra, la duración de la anterior no es de ella
+        assert_eq!(estado.duracion_de(&otra), None);
+
+        // Todavía cargando: nadie sabe cuánto dura
+        estado.anotar_duracion(None, Duration::ZERO);
+        assert_eq!(estado.duracion_de(&una), None);
+    }
 
     #[test]
     fn la_fase_vuelve_igual_desde_u8() {

@@ -125,12 +125,16 @@ impl Mpris {
     ) {
         let estado = &audio.estado;
 
-        // La canción: solo cuando cambia
-        let clave = cancion.map(|cancion| format!("{}\u{0}{}", cancion.titulo, cancion.artista));
+        // La canción: solo cuando cambia. La duración va en la clave: hay canciones que
+        // llegan sin ella y la cola la anota cuando el motor la sabe.
+        let duracion = cancion.and_then(|cancion| cancion.duracion);
+        let clave = cancion.map(|cancion| {
+            format!(
+                "{}\u{0}{}\u{0}{:?}",
+                cancion.titulo, cancion.artista, duracion
+            )
+        });
         if clave != self.ultima_cancion {
-            let duracion = Some(estado.duracion())
-                .filter(|duracion| !duracion.is_zero())
-                .or_else(|| cancion.and_then(|cancion| cancion.duracion));
             let metadatos = MediaMetadata {
                 title: cancion.map(|cancion| {
                     cancion
