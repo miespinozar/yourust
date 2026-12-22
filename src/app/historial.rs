@@ -55,8 +55,23 @@ impl Yourust {
     /// Hace sonar el historial desde la canción número `indice` (contando todos los
     /// grupos seguidos)
     pub fn tocar_del_historial(&mut self, indice: usize, cx: &mut Context<Self>) {
+        if let Some(cola) = self.cola_del_historial(indice) {
+            self.tocar_cola(cola, cx);
+        }
+    }
+
+    /// "Aleatorio": suena el historial entero revuelto, desde una al azar
+    pub fn tocar_historial_en_aleatorio(&mut self, cx: &mut Context<Self>) {
+        if let Some(cola) = self.cola_del_historial(0) {
+            self.tocar_en_aleatorio(cola, cx);
+        }
+    }
+
+    /// El historial como cola (todos los grupos seguidos), desde la canción número
+    /// `indice`
+    fn cola_del_historial(&self, indice: usize) -> Option<Cola> {
         let EstadoHistorial::Listo(grupos) = &self.historial else {
-            return;
+            return None;
         };
         let canciones: Vec<_> = grupos
             .iter()
@@ -68,17 +83,14 @@ impl Yourust {
             })
             .collect();
         if indice >= canciones.len() {
-            return;
+            return None;
         }
-        self.tocar_cola(
-            Cola {
-                tipo: Some("Playlist".into()),
-                titulo: Some("Historial".into()),
-                canciones,
-                actual: indice,
-                ..Cola::default()
-            },
-            cx,
-        );
+        Some(Cola {
+            tipo: Some("Playlist".into()),
+            titulo: Some("Historial".into()),
+            canciones,
+            actual: indice,
+            ..Cola::default()
+        })
     }
 }

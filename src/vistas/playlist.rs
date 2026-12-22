@@ -1,5 +1,5 @@
 // La página de una playlist: la cabecera con su portada, nombre y cuántas canciones
-// tiene, "Reproducir", y sus canciones (un clic suenan todas desde esa).
+// tiene, "Reproducir", "Aleatorio", y sus canciones (un clic suenan todas desde esa).
 // Si es tuya, además: cambiarle el nombre, borrarla, sacar canciones (la ✕ de cada
 // fila) y moverlas arrastrándolas a otro lugar.
 // "← Volver" lleva a donde se estaba.
@@ -14,7 +14,7 @@ use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::barra_reproductor::formatear_tiempo;
-use crate::vistas::comun::{mensaje, volver};
+use crate::vistas::comun::{boton_aleatorio, boton_reproducir, mensaje, volver};
 use crate::vistas::{agregar, me_gusta, portada};
 
 /// Tamaño de la portada de la cabecera
@@ -127,7 +127,20 @@ fn cabecera(app: &Yourust, abierta: &PlaylistAbierta, cx: &Context<Yourust>) -> 
                         .flex_row()
                         .items_center()
                         .gap_3()
-                        .when(cuantas > 0, |botones| botones.child(boton_reproducir(cx)))
+                        .when(cuantas > 0, |botones| {
+                            botones.child(boton_reproducir(
+                                "reproducir-playlist",
+                                |app, cx| app.tocar_de_la_playlist(0, cx),
+                                cx,
+                            ))
+                        })
+                        .when(cuantas > 1, |botones| {
+                            botones.child(boton_aleatorio(
+                                "aleatorio-playlist",
+                                Yourust::tocar_playlist_en_aleatorio,
+                                cx,
+                            ))
+                        })
                         .when(abierta.propia, |botones| {
                             botones
                                 .child(boton_icono(
@@ -147,28 +160,6 @@ fn cabecera(app: &Yourust, abierta: &PlaylistAbierta, cx: &Context<Yourust>) -> 
                         }),
                 ),
         )
-}
-
-/// "Reproducir": el botón rojo, suenan todas desde la primera
-fn boton_reproducir(cx: &Context<Yourust>) -> impl IntoElement {
-    div()
-        .id("reproducir-playlist")
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .px_4()
-        .py_2()
-        .rounded(tema::radio_boton())
-        .bg(tema::acento())
-        .text_color(tema::sobre_acento())
-        .text_sm()
-        .font_weight(FontWeight::SEMIBOLD)
-        .hover(|estilo| estilo.opacity(0.85))
-        .cursor_pointer()
-        .on_click(cx.listener(|app, _, _, cx| app.tocar_de_la_playlist(0, cx)))
-        .child(Icono::Play.dibujar(16.0, tema::sobre_acento()))
-        .child("Reproducir")
 }
 
 /// Un botón con ícono y texto, de borde suave (cambiar nombre, borrar)

@@ -6,6 +6,10 @@
 // - El aleatorio inteligente (un ajuste, como en YouTube Music): al mezclar se pide la
 //   radio de la que suena, y entre las que vienen se mete una parecida cada tres (ver
 //   `Cola::meter_parecidas`). Al apagar el aleatorio, o el inteligente, se van.
+// - El botón "Aleatorio" de una playlist, del historial o de la cola: prende el
+//   aleatorio y toca la lista revuelta desde una al azar. Queda prendido hasta apagarlo.
+// - Aleatorio con repetir todas: al llegar a la última, la cola se revuelve de nuevo
+//   (la que suena queda primera), así cada vuelta sale en otro orden.
 // - Repetir (no / todas / una) lo pregunta la cola cada vez que hace falta saber qué
 //   viene después (ver cola.rs).
 // - Cada vez que cambia lo que viene después, se le avisa al motor: así la canción que
@@ -72,6 +76,74 @@ impl Yourust {
         self.cola
             .canciones
             .extend(canciones);
+    }
+
+    /// El botón "Aleatorio" de una cabecera: prende el aleatorio (si estaba apagado) y
+    /// toca `cola` revuelta, empezando por una al azar
+    pub(super) fn tocar_en_aleatorio(&mut self, mut cola: Cola, cx: &mut Context<Self>) {
+        let total = cola
+            .canciones
+            .len();
+        if total == 0 {
+            return;
+        }
+        cola.actual = Azar::del_reloj().menor_que(total);
+        if !self.aleatorio {
+            self.aleatorio = true;
+            self.guardar_ajustes();
+        }
+        // Con el aleatorio prendido, `cambiar_cola` la revuelve (la elegida primera)
+        self.tocar_cola(cola, cx);
+    }
+
+    /// El botón "Aleatorio" de la cola (un álbum, una lista): la misma cola, en el
+    /// orden de la lista y sin las parecidas, tocada revuelta desde una al azar
+    pub fn revolver_la_cola(&mut self, cx: &mut Context<Self>) {
+        // Las parecidas solo existen con el aleatorio prendido, y entonces está el orden
+        // de antes, que no las tiene
+        let canciones = match &self.orden_original {
+            Some(original) => original.clone(),
+            None => self
+                .cola
+                .canciones
+                .clone(),
+        };
+        let cola = Cola {
+            tipo: self
+                .cola
+                .tipo
+                .clone(),
+            titulo: self
+                .cola
+                .titulo
+                .clone(),
+            canciones,
+            ..Cola::default()
+        };
+        self.tocar_en_aleatorio(cola, cx);
+    }
+
+    /// Con aleatorio y repetir todas, cuando suena la última de la cola: se revuelve de
+    /// nuevo (la que suena queda primera), para que la vuelta siguiente salga en otro
+    /// orden. Las parecidas se van y se piden otras. `true` si la revolvió.
+    pub(super) fn revolver_al_dar_la_vuelta(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.aleatorio
+            || self.repetir != Repetir::Todas
+            || !self
+                .cola
+                .va_en_la_ultima()
+        {
+            return false;
+        }
+        self.cola
+            .sacar_parecidas();
+        // El orden de antes (`orden_original`) se queda: es el de la lista
+        let _ = self
+            .cola
+            .mezclar(&mut Azar::del_reloj());
+        self.pedir_parecidas(cx);
+        self.preparar_siguiente();
+        true
     }
 
     // ---- Los botones ----

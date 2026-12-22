@@ -186,6 +186,14 @@ impl Cola {
         }
     }
 
+    /// Si suena la última y hay más de una (con una sola no hay vuelta que dar)
+    pub fn va_en_la_ultima(&self) -> bool {
+        let total = self
+            .canciones
+            .len();
+        total > 1 && self.actual + 1 == total
+    }
+
     /// Vuelve a la anterior. `false` si ya estaba en la primera.
     pub fn retroceder(&mut self) -> bool {
         if self.hay_anterior() {
@@ -526,6 +534,18 @@ mod pruebas {
                     .as_str()
             })
             .collect()
+    }
+
+    #[test]
+    fn va_en_la_ultima_solo_con_mas_de_una() {
+        let mut cola = cola_de_tres();
+        assert!(!cola.va_en_la_ultima());
+        cola.actual = 2;
+        assert!(cola.va_en_la_ultima());
+
+        let sola = Cola::de_una(cancion("uno"));
+        assert!(!sola.va_en_la_ultima());
+        assert!(!Cola::default().va_en_la_ultima());
     }
 
     #[test]
