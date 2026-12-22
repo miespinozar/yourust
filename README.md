@@ -49,11 +49,13 @@
 
 | | |
 |:-:|:-:|
+| ![El inicio de la cuenta](assets/capturas/inicio.png) | ![El panel de ajustes](assets/capturas/ajustes.png) |
+| Inicio | Ajustes |
 | ![Búsqueda](assets/capturas/busqueda.png) | ![Explorar](assets/capturas/explorar.png) |
 | Búsqueda | Explorar |
 | ![Ahora suena en modo claro](assets/capturas/ahora-claro.png) | ![Explorar en modo claro](assets/capturas/explorar-claro.png) |
 | Modo claro | |
-| ![La grilla de temas](assets/capturas/temas.png) | ![El mini reproductor](assets/capturas/mini.png) |
+| ![Los temas, en los ajustes](assets/capturas/temas.png) | ![El mini reproductor](assets/capturas/mini.png) |
 | Temas | Mini reproductor |
 
 ## Instalar
