@@ -245,16 +245,21 @@ impl Yourust {
         primera: Option<&Cancion>,
         resto: Vec<Cancion>,
     ) -> bool {
+        // Con el aleatorio, la cola está revuelta: la primera de la lista es la del
+        // orden de antes
+        let primera_de_la_cola = match &self.orden_original {
+            Some(original) => original.first(),
+            None => self
+                .cola
+                .canciones
+                .first(),
+        };
         let sigue_siendo_esa = self
             .cola
             .titulo
             .as_deref()
             == titulo
-            && self
-                .cola
-                .canciones
-                .first()
-                == primera;
+            && primera_de_la_cola == primera;
         if !sigue_siendo_esa || resto.is_empty() {
             return false;
         }
