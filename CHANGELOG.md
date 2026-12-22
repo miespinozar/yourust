@@ -21,6 +21,7 @@ Todos los cambios de yourust quedan anotados aquí.
 ### Arreglado
 - **Volumen en el reproductor de Plasma**: yourust le cuenta al sistema en qué volumen está, al partir y cada vez que cambia. Antes el widget creía que siempre estaba al 100%: el scroll sobre él saltaba raro (quedaba pegado cerca del 95%) y no se enteraba de lo que se movía desde la app.
 - **Portada para fondos de pantalla y widgets**: cuando la portada de la canción termina de llegar a la caché, se le vuelve a avisar al sistema con el archivo (`file://`) en vez del link de internet. Hay fondos de pantalla, la pantalla de bloqueo y widgets que solo muestran portadas que son archivos, y como la primera vez casi siempre iba el link, se quedaban sin portada.
+- **Canciones sin duración**: las que se tocan desde una tarjeta del inicio llegan sin duración, y quedaban así: la fila de la cola sin el tiempo, y el widget de Plasma (y "ahora suena" en Windows) en -:-- y sin poder adelantar, porque al sistema se le avisaba una sola vez, antes de que el motor supiera cuánto duraba. Ahora, apenas el motor lo sabe, la cola se queda con esa duración y se le vuelve a avisar al sistema. El motor anota de qué canción es la duración que tiene (`Estado::duracion_de`), para no pegarle a la nueva la de la anterior justo al cambiar.
 
 ### Notas
 - En Windows, la sesión va en el Administrador de credenciales partida en trozos (`sesion-youtube-1`, `-2`…), porque guarda como mucho 2.560 bytes por clave y las cookies de YouTube son más largas. En Linux sigue igual.
