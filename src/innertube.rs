@@ -17,6 +17,7 @@ use std::time::Duration;
 use anyhow::{Context as _, bail};
 use serde_json::{Value, json};
 
+use crate::artista::RadioDelArtista;
 use crate::biblioteca::{Destino, Tarjeta};
 use crate::cancion::{Cancion, Origen};
 use crate::stream::{Fuente, Rango, Renovar};
@@ -683,6 +684,24 @@ pub fn radio(video_id: &str) -> anyhow::Result<Vec<Cancion>> {
         .filter(|cancion| cancion.video_id() != Some(video_id))
         .collect();
     anyhow::ensure!(!canciones.is_empty(), "la radio llegó vacía");
+    Ok(canciones)
+}
+
+/// La radio de un artista (el "Mix" de su página): sus canciones mezcladas con otras
+/// parecidas. Llegan unas 50.
+pub fn radio_de_artista(radio: &RadioDelArtista) -> anyhow::Result<Vec<Cancion>> {
+    let agente = red::cliente();
+    let visitante = visitante(agente)?;
+    let cuerpo = json!({
+        "playlistId": radio.lista,
+        "params": radio.params,
+        "enablePersistentPlaylistPanel": true,
+        "isAudioOnly": true,
+    });
+    let respuesta = llamar_web(agente, visitante.as_str(), "next", cuerpo)
+        .context("YouTube Music no respondió la radio del artista")?;
+    let canciones = leer_radio(&respuesta);
+    anyhow::ensure!(!canciones.is_empty(), "la radio del artista llegó vacía");
     Ok(canciones)
 }
 

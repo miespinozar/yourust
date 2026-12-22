@@ -12,9 +12,10 @@ use gpui::{
 use crate::app::{EstadoArtista, Yourust};
 use crate::artista::Artista;
 use crate::cancion::Cancion;
+use crate::iconos::Icono;
 use crate::tema;
 use crate::vistas::biblioteca::seccion_de_tarjetas;
-use crate::vistas::comun::{mensaje, volver};
+use crate::vistas::comun::{boton_suave, mensaje, volver};
 use crate::vistas::{agregar, me_gusta, portada};
 
 /// Alto del banner de arriba
@@ -44,6 +45,12 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     match &app.artista {
         EstadoArtista::Listo(artista) => pagina
             .child(cabecera(app, artista))
+            .when(
+                artista
+                    .radio
+                    .is_some(),
+                |pagina| pagina.child(botones(app, artista, cx)),
+            )
             .child(
                 div()
                     .px_8()
@@ -175,6 +182,34 @@ fn cabecera(app: &Yourust, artista: &Artista) -> impl IntoElement {
                     },
                 ),
         )
+}
+
+/// Debajo del banner: "Radio" (o "Cargando la radio…" mientras llega)
+fn botones(app: &Yourust, artista: &Artista, cx: &Context<Yourust>) -> impl IntoElement {
+    let pidiendo = app
+        .radio_del_artista_pedida
+        .as_deref()
+        == Some(
+            artista
+                .id
+                .as_str(),
+        );
+    let texto = if pidiendo {
+        "Cargando la radio…"
+    } else {
+        "Radio"
+    };
+    div()
+        .px_8()
+        .flex()
+        .flex_row()
+        .child(boton_suave(
+            "radio-del-artista",
+            Icono::Radio,
+            texto,
+            Yourust::tocar_radio_del_artista,
+            cx,
+        ))
 }
 
 /// "Canciones más escuchadas"

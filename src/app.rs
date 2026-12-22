@@ -245,6 +245,8 @@ pub struct Yourust {
     pub aleatorio_inteligente: bool,
     /// La canción (por video) cuyas parecidas se pidieron: solo esas se meten
     parecidas_pedidas: Option<String>,
+    /// El artista cuya radio se está pidiendo (su botón dice "Cargando…")
+    pub radio_del_artista_pedida: Option<String>,
     /// Si al acabarse la cola sigue con la radio de la última (ver app/reproduccion.rs)
     pub autoplay: bool,
     /// La última canción (por video) cuya radio pidió el autoplay: se pide una vez
@@ -421,6 +423,7 @@ impl Yourust {
             orden_original: None,
             aleatorio_inteligente: ajustes.aleatorio_inteligente,
             parecidas_pedidas: None,
+            radio_del_artista_pedida: None,
             autoplay: ajustes.autoplay,
             autoplay_pedido: None,
             autoplay_al_llegar: false,

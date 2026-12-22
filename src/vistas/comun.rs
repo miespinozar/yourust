@@ -68,6 +68,17 @@ pub fn boton_aleatorio(
     al_clic: fn(&mut Yourust, &mut Context<Yourust>),
     cx: &Context<Yourust>,
 ) -> impl IntoElement {
+    boton_suave(id, Icono::Aleatorio, "Aleatorio", al_clic, cx)
+}
+
+/// Un botón de borde suave con ícono y texto, como "Aleatorio" o "Radio"
+pub fn boton_suave(
+    id: &'static str,
+    icono: Icono,
+    texto: &'static str,
+    al_clic: fn(&mut Yourust, &mut Context<Yourust>),
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
     div()
         .id(id)
         .flex()
@@ -84,6 +95,6 @@ pub fn boton_aleatorio(
         .hover(|estilo| estilo.bg(tema::superficie_hover()))
         .cursor_pointer()
         .on_click(cx.listener(move |app, _, _, cx| al_clic(app, cx)))
-        .child(Icono::Aleatorio.dibujar(16.0, tema::texto()))
-        .child("Aleatorio")
+        .child(icono.dibujar(16.0, tema::texto()))
+        .child(texto)
 }
