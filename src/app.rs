@@ -41,9 +41,9 @@ use crate::tramo::Tramo;
 use crate::vistas::caja_texto::{CajaTexto, Enviado};
 use crate::vistas::mini::MiniReproductor;
 use crate::vistas::{
-    ahora_suena, artista as vista_artista, barra_lateral, barra_reproductor, barra_titulo,
-    contenido, dialogo, marco, menu_cancion as vista_menu_cancion, playlist as vista_playlist,
-    podcast as vista_podcast,
+    ahora_suena, ajustes as vista_ajustes, artista as vista_artista, barra_lateral,
+    barra_reproductor, barra_titulo, contenido, dialogo, marco, menu_cancion as vista_menu_cancion,
+    playlist as vista_playlist, podcast as vista_podcast,
 };
 
 mod artistas;
@@ -56,6 +56,7 @@ mod imagenes;
 mod letra;
 mod menu_cancion;
 mod navegacion;
+mod panel_ajustes;
 mod playlists;
 mod podcasts;
 mod reproduccion;
@@ -65,6 +66,7 @@ mod ventana;
 pub use explorar::{EstadoAnimo, EstadoExplorar};
 pub use historial::EstadoHistorial;
 use navegacion::Navegacion;
+pub use panel_ajustes::SeccionAjustes;
 pub use playlists::{Dialogo, EstadoPlaylist, PlaylistAbierta};
 pub use podcasts::EstadoPodcast;
 
@@ -328,6 +330,10 @@ pub struct Yourust {
     navegacion: Navegacion,
     /// Si está abierto el menú de la cuenta (arriba a la derecha)
     pub menu_cuenta: bool,
+    /// El panel de ajustes, si está abierto: en qué sección (ver app/panel_ajustes.rs)
+    pub ajustes: Option<SeccionAjustes>,
+    /// La caja para buscar entre los ajustes
+    pub caja_ajustes: Entity<CajaTexto>,
     /// Si yourust se abre al iniciar sesión (ver inicio_sesion.rs)
     al_iniciar_sesion: bool,
     /// Las canciones cuyo me gusta se le está mandando a YouTube (por video),
@@ -411,6 +417,11 @@ impl Yourust {
         })
         .detach();
 
+        // La caja para buscar entre los ajustes: cada letra cambia lo que se muestra
+        let caja_ajustes = cx.new(|cx| CajaTexto::new("Buscar ajustes", cx));
+        cx.observe(&caja_ajustes, |_, _, cx| cx.notify())
+            .detach();
+
         // La caja del nombre de una playlist: Enter es como apretar "Crear" o "Guardar"
         let caja_nombre = cx.new(|cx| CajaTexto::new("Nombre de la playlist", cx));
         cx.subscribe(&caja_nombre, |app, _, _: &Enviado, cx| {
@@ -488,6 +499,8 @@ impl Yourust {
             params_del_animo: None,
             navegacion: Navegacion::default(),
             menu_cuenta: false,
+            ajustes: None,
+            caja_ajustes,
             al_iniciar_sesion: inicio_sesion::prendido(),
             me_gusta_enviando: HashSet::new(),
         };
@@ -657,6 +670,7 @@ impl Render for Yourust {
             // El menú ⋮ de una canción y la ventanita de las playlists, encima de todo
             // (si hay uno abierto)
             .relative()
+            .children(vista_ajustes::dibujar(self, cx))
             .children(vista_menu_cancion::dibujar(self, cx))
             .children(dialogo::dibujar(self, cx));
 

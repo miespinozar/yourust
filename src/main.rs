@@ -76,6 +76,7 @@ use crate::app::Yourust;
 use crate::iconos::Recursos;
 
 // El zoom con el teclado: Ctrl+= (o Ctrl++) más grande, Ctrl+- más chico, Ctrl+0 normal.
+// Y Esc, que cierra lo que esté abierto encima (un menú, una ventanita, los ajustes).
 // Son acciones globales: funcionan esté donde esté el foco.
 actions!(
     yourust,
@@ -83,6 +84,7 @@ actions!(
         AcercarZoom,
         AlejarZoom,
         ZoomNormal,
+        CerrarLoDeEncima,
     ]
 );
 
@@ -164,6 +166,13 @@ fn main() {
                 vigilada.update(cx, |app, cx| app.ventana_cerrada(id, cx));
             })
             .detach();
+
+            // Esc
+            cx.bind_keys([KeyBinding::new("escape", CerrarLoDeEncima, None)]);
+            let para_esc = app.clone();
+            cx.on_action(move |_: &CerrarLoDeEncima, cx| {
+                para_esc.update(cx, |app, cx| app.cerrar_lo_de_encima(cx));
+            });
 
             if escondida {
                 app.update(cx, |app, cx| app.esperar_la_bandeja(cx));

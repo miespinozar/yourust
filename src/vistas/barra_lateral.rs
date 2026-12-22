@@ -143,7 +143,7 @@ fn boton_pagina(
         .when(!chica, |boton| boton.child(pagina.nombre()))
 }
 
-/// "Ajustes": abre las opciones (las mismas del botón del reproductor)
+/// "Ajustes": abre el panel de ajustes (el mismo del botón del reproductor)
 fn boton_ajustes(chica: bool, cx: &Context<Yourust>) -> impl IntoElement {
     fila(chica)
         .id("ajustes")

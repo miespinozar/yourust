@@ -56,15 +56,6 @@ pub enum Dialogo {
     Renombrar { id: String },
     /// "¿Borrar la playlist?"
     Borrar { id: String, titulo: String },
-    /// Las opciones de reproducción: el temporizador para dormir y saltar silencios
-    /// (ver app/reproduccion.rs)
-    Opciones,
-    /// El ecualizador (se abre desde las opciones)
-    Ecualizador,
-    /// Los temas y el acento (se abre desde las opciones)
-    Temas,
-    /// Las fuentes instaladas para elegir (se abre desde los temas)
-    Fuentes,
 }
 
 impl Yourust {
