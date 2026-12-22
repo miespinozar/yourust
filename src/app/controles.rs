@@ -370,6 +370,12 @@ impl Yourust {
                 Pedido::PlayPausa => self.play_pausa(cx),
                 Pedido::SubirVolumen => self.girar_volumen(1.0, cx),
                 Pedido::BajarVolumen => self.girar_volumen(-1.0, cx),
+                Pedido::Aleatorio(prender) => {
+                    if prender != self.aleatorio {
+                        self.alternar_aleatorio(cx);
+                    }
+                }
+                Pedido::Repetir(repetir) => self.poner_repetir(repetir, cx),
             }
         }
         hubo
@@ -385,7 +391,13 @@ impl Yourust {
             .mpris
             .as_mut()
         {
-            mpris.actualizar(cancion, portada.clone(), &self.audio);
+            mpris.actualizar(
+                cancion,
+                portada.clone(),
+                &self.audio,
+                self.aleatorio,
+                self.repetir,
+            );
         }
 
         // La bandeja y, si la ventana no está al frente, una notificación

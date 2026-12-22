@@ -44,6 +44,12 @@ mod limitador;
 // Lo poco de Win32 que usan la bandeja y "ahora suena" en Windows
 #[cfg(windows)]
 mod mensajes_windows;
+// Las teclas multimedia y "ahora suena": MPRIS en Linux, SMTC en Windows (por fuera se
+// usan igual)
+#[cfg(target_os = "linux")]
+mod mpris;
+#[cfg(windows)]
+#[path = "mpris_windows.rs"]
 mod mpris;
 mod notificaciones;
 mod opus;

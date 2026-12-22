@@ -40,7 +40,6 @@ directories = "6"
 symphonia = { version = "0.5.5", default-features = false, features = ["mkv"] }
 rusty-opus = "1"
 unicode-segmentation = "1"
-souvlaki = { version = "0.8", default-features = false, features = ["use_zbus"] }
 wry = "0.57"
 tao = "0.37"
 sha1 = "0.10"
@@ -84,7 +83,10 @@ tray-icon = { version = "0.27", default-features = false }
 # Abrir al iniciar sesión y el color de acento: los dos viven en el registro.
 # Ya venía con GPUI, así que no se compila nada nuevo.
 windows-registry = "0.6"
-# La ventana escondida que pide el cuadrito de "ahora suena" (SMTC, ver mpris.rs)
+# El cuadrito de "ahora suena" y las teclas multimedia (SMTC, ver mpris_windows.rs).
+# En Linux el MPRIS es nuestro, con zbus.
+souvlaki = { version = "0.8", default-features = false }
+# La ventana escondida que pide el cuadrito de "ahora suena" (SMTC, ver mpris_windows.rs)
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",

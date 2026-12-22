@@ -5,7 +5,7 @@
 //
 // Solo en Linux. En Windows un aviso así necesita que la app esté instalada con su
 // propio nombre (si no, sale como "Windows PowerShell"), y la canción ya se ve en el
-// cuadrito de "ahora suena" de Windows (ver mpris.rs): ahí `sonando` no hace nada.
+// cuadrito de "ahora suena" de Windows (ver mpris_windows.rs): ahí `sonando` no hace nada.
 
 #[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicU32, Ordering};

@@ -22,7 +22,7 @@ use crate::ajustes::Ajustes;
 use crate::audio::Fase;
 use crate::azar::Azar;
 use crate::cancion::Cancion;
-use crate::cola::Cola;
+use crate::cola::{Cola, Repetir};
 use crate::ecualizador::MAX_DB;
 use crate::innertube;
 use crate::tema;
@@ -188,9 +188,18 @@ impl Yourust {
 
     /// El botón de repetir: no → todas → una → no
     pub fn alternar_repetir(&mut self, cx: &mut Context<Self>) {
-        self.repetir = self
+        let repetir = self
             .repetir
             .que_sigue();
+        self.poner_repetir(repetir, cx);
+    }
+
+    /// Repetir de una forma en particular (desde el widget del panel)
+    pub fn poner_repetir(&mut self, repetir: Repetir, cx: &mut Context<Self>) {
+        if repetir == self.repetir {
+            return;
+        }
+        self.repetir = repetir;
         self.preparar_siguiente();
         self.guardar_ajustes();
         cx.notify();
