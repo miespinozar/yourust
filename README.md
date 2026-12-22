@@ -120,7 +120,7 @@ cargo test -- --ignored --skip con_la_sesion --skip la_cuenta
 - Ferris, del ícono, es de dominio público ([rustacean.net](https://rustacean.net)).
 - El solver [EJS de yt-dlp](https://github.com/yt-dlp/ejs) (Unlicense, con meriyah ISC y astring MIT adentro), corriendo en QuickJS.
 - Fuentes Inter, Figtree y DM Sans (SIL Open Font License).
-- Los temas de la comunidad, cada uno con el nombre de su autor en Opciones › Temas.
+- Los temas de la comunidad, cada uno con el nombre de su autor en Ajustes › Temas.
 - Las letras, de [LRCLib](https://lrclib.net).
 
 ## Licencia

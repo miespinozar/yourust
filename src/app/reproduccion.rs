@@ -37,7 +37,7 @@ use crate::innertube;
 use crate::tema;
 use crate::tramo::{self, Tramo};
 
-use super::{Dialogo, Yourust, en_segundo_plano, texto_del_error};
+use super::{SeccionAjustes, Yourust, en_segundo_plano, texto_del_error};
 
 impl Yourust {
     /// Pone una cola nueva. Con el aleatorio prendido, se mezcla (la elegida primera) y,
@@ -273,7 +273,7 @@ impl Yourust {
         cx.notify();
     }
 
-    /// El interruptor del autoplay (en las opciones)
+    /// El interruptor del autoplay (en Ajustes › Reproducción)
     pub fn alternar_autoplay(&mut self, cx: &mut Context<Self>) {
         self.autoplay = !self.autoplay;
         self.autoplay_al_llegar = false;
@@ -312,7 +312,7 @@ impl Yourust {
         cx.notify();
     }
 
-    /// El interruptor del aleatorio inteligente (en las opciones)
+    /// El interruptor del aleatorio inteligente (en Ajustes › Reproducción)
     pub fn alternar_aleatorio_inteligente(&mut self, cx: &mut Context<Self>) {
         self.aleatorio_inteligente = !self.aleatorio_inteligente;
         if self.aleatorio_inteligente {
@@ -428,10 +428,10 @@ impl Yourust {
         cx.notify();
     }
 
-    /// Abre la ventanita de opciones (temporizador, silencios)
+    /// Abre el panel de ajustes en Reproducción (el botón del reproductor y "Ajustes"
+    /// de la barra lateral)
     pub fn abrir_opciones(&mut self, cx: &mut Context<Self>) {
-        self.dialogo = Some(Dialogo::Opciones);
-        cx.notify();
+        self.abrir_ajustes(SeccionAjustes::Reproduccion, cx);
     }
 
     // ---- Repetir de A a B ----
@@ -813,14 +813,7 @@ impl Yourust {
 
     /// Abre la lista de fuentes
     pub fn abrir_fuentes(&mut self, cx: &mut Context<Self>) {
-        self.dialogo = Some(Dialogo::Fuentes);
-        cx.notify();
-    }
-
-    /// Abre la ventanita de los temas
-    pub fn abrir_temas(&mut self, cx: &mut Context<Self>) {
-        self.dialogo = Some(Dialogo::Temas);
-        cx.notify();
+        self.abrir_ajustes(SeccionAjustes::Fuentes, cx);
     }
 
     // ---- Crossfade y ecualizador ----
@@ -835,10 +828,9 @@ impl Yourust {
         cx.notify();
     }
 
-    /// Abre la ventanita del ecualizador
+    /// Abre el panel de ajustes en el ecualizador
     pub fn abrir_ecualizador(&mut self, cx: &mut Context<Self>) {
-        self.dialogo = Some(Dialogo::Ecualizador);
-        cx.notify();
+        self.abrir_ajustes(SeccionAjustes::Ecualizador, cx);
     }
 
     /// Pone un preset del ecualizador

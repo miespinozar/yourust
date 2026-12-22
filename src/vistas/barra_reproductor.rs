@@ -1,5 +1,8 @@
 // Barra del reproductor, abajo de todo: canción actual, controles y volumen, y en el
 // borde de abajo, de lado a lado, la línea de progreso con los tiempos.
+// El tema elige cómo se reparte (ver `tema::Distribucion`): la canción a la izquierda y
+// los botones al centro, o los botones a la izquierda y la canción al centro (con una
+// cajita detrás, si el tema la pide).
 // Lee el estado del motor de audio (audio.rs) cada vez que se dibuja.
 //
 // El clic derecho en la barra de progreso abre el menú de repetir de A a B (ver
@@ -19,7 +22,7 @@ use crate::app::Yourust;
 use crate::audio::Fase;
 use crate::cola::Repetir;
 use crate::iconos::Icono;
-use crate::tema;
+use crate::tema::{self, Distribucion};
 use crate::vistas::artista::nombre_de_artista;
 use crate::vistas::dialogo::texto_de_velocidad;
 use crate::vistas::{agregar, me_gusta, portada};
@@ -34,6 +37,13 @@ const BOLITA: f32 = 12.0;
 /// sea fácil atinarle con el mouse. La fila del progreso mide lo mismo: si no, mide lo
 /// que el texto de los tiempos (19 px, por el alto de línea) y la columna no cabe.
 const ALTO_DESLIZADOR: f32 = 14.0;
+
+/// Ancho de la canción: a la izquierda, y al centro (que se achica si no cabe)
+const ANCHO_CANCION: f32 = 280.0;
+const ANCHO_CANCION_AL_CENTRO: f32 = 420.0;
+
+/// Ancho de la caja de los botones cuando van a la izquierda
+const ANCHO_BOTONES_A_LA_IZQUIERDA: f32 = 340.0;
 
 /// Lo más baja que puede ser la barra, aunque el tema diga menos: el botón de play
 /// (40), el espacio (8) y el progreso (14), con 4 de aire arriba y abajo y el borde.
@@ -80,20 +90,61 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 .border_color(tema::borde())
                 .shadow_lg()
         })
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(cancion_actual(app, cx))
-                .child(controles(app, cx))
-                .child(volumen(app, cx)),
+        // Con un ancho máximo (flotando), centrada
+        .when_some(
+            barra
+                .ancho_maximo
+                .filter(|_| barra.flotante),
+            |barra, ancho| {
+                barra
+                    .w_full()
+                    .max_w(tema::z(ancho))
+                    .mx_auto()
+            },
         )
+        .child(fila_de_arriba(app, barra.distribucion, barra.cajita, cx))
         .child(progreso(app, cx))
         .children(menu_tramo(app, cx))
+}
+
+/// La canción, los botones y el volumen, repartidos como diga el tema
+fn fila_de_arriba(
+    app: &Yourust,
+    distribucion: Distribucion,
+    cajita: f32,
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
+    let fila = div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between();
+    match distribucion {
+        Distribucion::CancionALaIzquierda => fila
+            .child(cancion_actual(app, false, cajita, cx))
+            .child(controles(app, cx))
+            .child(volumen(app, cx)),
+        Distribucion::CancionAlCentro => fila
+            .child(
+                div()
+                    .w(tema::z(ANCHO_BOTONES_A_LA_IZQUIERDA))
+                    .flex_none()
+                    .flex()
+                    .child(controles(app, cx)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .justify_center()
+                    .px_4()
+                    .child(cancion_actual(app, true, cajita, cx)),
+            )
+            .child(volumen(app, cx)),
+    }
 }
 
 /// Abajo, de lado a lado: el tiempo que va, la barra de progreso y lo que dura
@@ -135,7 +186,12 @@ fn progreso(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
 
 /// Izquierda: portada chica, título y artista
 /// Un clic aquí abre (o cierra) la pantalla "Ahora suena" con la letra.
-fn cancion_actual(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+fn cancion_actual(
+    app: &Yourust,
+    al_centro: bool,
+    cajita: f32,
+    cx: &Context<Yourust>,
+) -> impl IntoElement {
     let portada_actual = app
         .cola
         .actual()
@@ -196,12 +252,30 @@ fn cancion_actual(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
 
     div()
         .id("cancion-actual")
-        .w(tema::z(280.0))
+        // Al centro es más ancha (hay más lugar), pero se achica si no cabe
+        .w(tema::z(if al_centro {
+            ANCHO_CANCION_AL_CENTRO
+        } else {
+            ANCHO_CANCION
+        }))
+        .when(al_centro, |cancion| cancion.max_w_full())
         .flex()
         .flex_row()
         .items_center()
         .gap_3()
         .rounded_md()
+        // La cajita detrás de la canción, si el tema la pide
+        .when(cajita > 0.0, |cancion| {
+            cancion
+                .px_2()
+                .py_1()
+                .bg(gpui::Rgba {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: cajita,
+                })
+        })
         .cursor_pointer()
         .hover(|estilo| estilo.bg(tema::superficie()))
         .on_click(cx.listener(|app, _, _, cx| app.alternar_ahora_suena(cx)))

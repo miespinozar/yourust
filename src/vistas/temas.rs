@@ -1,20 +1,14 @@
-// La ventanita de los temas: una vista previa de cada uno (su fondo, su barra, su
-// acento y un "Aa" con su texto) para elegir, los acentos para ponerle uno propio encima,
-// el efecto de la letra, la fuente (con su propia lista) y cómo armar un tema propio
-// con un archivo.
+// Lo de los temas en el panel de ajustes (ver vistas/ajustes.rs): una vista previa de
+// cada uno (su fondo, su barra, su acento y un "Aa" con su texto) para elegir, los
+// acentos para ponerle uno propio encima y cómo armar un tema propio con un archivo. Y,
+// para la sección Apariencia, el efecto de la letra y la fuente (con su propia lista).
 
 use gpui::{AnyElement, Context, ElementId, FontWeight, IntoElement, div, prelude::*, rgb};
 
 use crate::app::Yourust;
 use crate::tema::{self, EfectoLetra, Modo, Tema, Vidrio};
-use crate::vistas::dialogo::{boton_listo, chip, tarjeta};
-
-/// Ancho de la ventanita (más ancha que las otras: es una grilla)
-const ANCHO: f32 = 760.0;
-
-/// Lo más alta que queda la lista de fuentes antes de hacer scroll (su ventanita es
-/// corta: no hay otro scroll afuera que se mueva junto)
-const ALTO_FUENTES: f32 = 420.0;
+use crate::vistas::ajustes::FilaAjuste;
+use crate::vistas::dialogo::chip;
 
 /// Ancho de cada vista previa
 const PREVIA: f32 = 128.0;
@@ -25,103 +19,103 @@ const ACENTOS: [u32; 12] = [
     0x8b5cf6, 0xd946ef, 0xf472b6,
 ];
 
-pub fn dibujar(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
-    let actual = tema::tema();
-    let acento_propio = tema::acento_propio();
-    let todos = tema::temas();
-    let hay_propio = todos
-        .iter()
-        .any(|otro| otro.clave == tema::PROPIO);
+/// Las filas de la sección Temas (ver vistas/ajustes.rs): claro u oscuro, sólido o
+/// vidrio (primero, porque las vistas previas se ven así), la grilla de temas, el acento
+/// y el tema propio
+pub fn filas(cx: &Context<Yourust>) -> Vec<FilaAjuste> {
+    vec![
+        FilaAjuste::nueva("Modo", "claro oscuro sistema", seccion_modo(cx)),
+        FilaAjuste::nueva(
+            "Vidrio",
+            "transparente desenfoque sólido",
+            seccion_vidrio(cx),
+        ),
+        FilaAjuste::nueva("Temas", "tema grilla vista previa", grilla_de_temas(cx)),
+        FilaAjuste::nueva("Acento", "color", seccion_acento(cx)),
+        FilaAjuste::nueva("Tema propio", "archivo tema.json", seccion_tema_propio()),
+    ]
+}
 
-    tarjeta("Temas")
-        .w(tema::z(ANCHO))
-        // Claro u oscuro, y sólido o vidrio: primero, porque las vistas previas se ven así
-        .child(seccion_modo(cx))
-        .child(seccion_vidrio(cx))
-        // La grilla de vistas previas, entera: la ventanita es la que se recorre. Un
-        // scroll adentro de otro no sirve en GPUI: la ruedita mueve los dos a la vez.
+/// Las filas de lo que va en Apariencia y viene de aquí: el efecto de la letra y la
+/// fuente
+pub fn filas_de_apariencia(cx: &Context<Yourust>) -> Vec<FilaAjuste> {
+    vec![
+        FilaAjuste::nueva(
+            "Efecto de la letra",
+            "letras karaoke brillo",
+            seccion_efecto(cx),
+        ),
+        FilaAjuste::nueva("Fuente", "letra tipografía", seccion_fuente(cx)),
+    ]
+}
+
+/// La grilla de vistas previas, entera: el panel es el que se recorre. Un scroll
+/// adentro de otro no sirve en GPUI: la ruedita mueve los dos a la vez.
+fn grilla_de_temas(cx: &Context<Yourust>) -> impl IntoElement {
+    let actual = tema::tema();
+    let todos = tema::temas();
+    div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .gap_3()
+        .children(
+            todos
+                .into_iter()
+                .enumerate()
+                .map(|(numero, opcion)| {
+                    let elegido = opcion.clave == actual.clave;
+                    vista_previa(numero, opcion, elegido, cx)
+                }),
+        )
+}
+
+/// El acento: el del tema o uno de los de la lista
+fn seccion_acento(cx: &Context<Yourust>) -> impl IntoElement {
+    let acento_propio = tema::acento_propio();
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Acento"),
+        )
         .child(
             div()
                 .flex()
                 .flex_row()
                 .flex_wrap()
-                .gap_3()
+                .items_center()
+                .gap_2()
+                .child(chip(
+                    "acento-del-tema",
+                    "El del tema".into(),
+                    acento_propio.is_none(),
+                    cx,
+                    |app, cx| app.poner_acento(None, cx),
+                ))
                 .children(
-                    todos
-                        .into_iter()
+                    ACENTOS
+                        .iter()
                         .enumerate()
-                        .map(|(numero, opcion)| {
-                            let elegido = opcion.clave == actual.clave;
-                            vista_previa(numero, opcion, elegido, cx)
+                        .map(|(numero, &color)| {
+                            punto_de_color(numero, color, acento_propio == Some(color), cx)
                         }),
                 ),
         )
-        // El acento
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Acento"),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .child(chip(
-                            "acento-del-tema",
-                            "El del tema".into(),
-                            acento_propio.is_none(),
-                            cx,
-                            |app, cx| app.poner_acento(None, cx),
-                        ))
-                        .children(
-                            ACENTOS
-                                .iter()
-                                .enumerate()
-                                .map(|(numero, &color)| {
-                                    punto_de_color(numero, color, acento_propio == Some(color), cx)
-                                }),
-                        ),
-                ),
-        )
-        // El efecto de la letra
-        .child(seccion_efecto(cx))
-        // La fuente
-        .child(seccion_fuente(cx))
-        // El tema propio
-        .child(
-            div()
-                .text_sm()
-                .text_color(tema::texto_suave())
-                .child(explicacion_del_tema_propio(hay_propio)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .justify_between()
-                .child(
-                    div()
-                        .id("volver-a-opciones-desde-temas")
-                        .px_4()
-                        .py_2()
-                        .text_sm()
-                        .text_color(tema::texto_suave())
-                        .hover(|estilo| estilo.text_color(tema::texto()))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|app, _, _, cx| app.abrir_opciones(cx)))
-                        .child("← Opciones"),
-                )
-                .child(boton_listo(cx)),
-        )
-        .into_any_element()
+}
+
+/// El tema propio: el botón para crearlo o editarlo, y qué es
+fn seccion_tema_propio() -> impl IntoElement {
+    let hay_propio = tema::temas()
+        .iter()
+        .any(|otro| otro.clave == tema::PROPIO);
+    div()
+        .text_sm()
+        .text_color(tema::texto_suave())
+        .child(explicacion_del_tema_propio(hay_propio))
 }
 
 /// Claro, oscuro o como el sistema. Vale para cualquier tema.
@@ -331,10 +325,14 @@ fn seccion_fuente(cx: &Context<Yourust>) -> impl IntoElement {
 }
 
 /// La lista de fuentes instaladas, cada una escrita con ella misma
-pub fn dibujar_fuentes(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
+/// La lista de fuentes para elegir (la subpágina de Apariencia › Fuente)
+pub fn dibujar_fuentes(cx: &Context<Yourust>) -> AnyElement {
     let elegida = tema::fuente_elegida();
     let fuentes = tema::fuentes_para_elegir();
-    tarjeta("Fuente")
+    div()
+        .flex()
+        .flex_col()
+        .gap_4()
         .child(
             div()
                 .text_sm()
@@ -347,8 +345,6 @@ pub fn dibujar_fuentes(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
         .child(
             div()
                 .id("lista-de-fuentes")
-                .max_h(tema::z(ALTO_FUENTES))
-                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .child(fila_de_fuente(0, None, elegida.is_none(), cx))
@@ -361,25 +357,6 @@ pub fn dibujar_fuentes(_app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                             fila_de_fuente(numero + 1, Some(fuente), es_la_elegida, cx)
                         }),
                 ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .justify_between()
-                .child(
-                    div()
-                        .id("volver-a-temas")
-                        .px_4()
-                        .py_2()
-                        .text_sm()
-                        .text_color(tema::texto_suave())
-                        .hover(|estilo| estilo.text_color(tema::texto()))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|app, _, _, cx| app.abrir_temas(cx)))
-                        .child("← Temas"),
-                )
-                .child(boton_listo(cx)),
         )
         .into_any_element()
 }

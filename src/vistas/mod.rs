@@ -2,6 +2,7 @@
 
 pub mod agregar;
 pub mod ahora_suena;
+pub mod ajustes;
 pub mod artista;
 pub mod barra_lateral;
 pub mod barra_reproductor;

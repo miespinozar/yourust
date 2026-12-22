@@ -25,7 +25,9 @@
     "margen": [
       14,
       20
-    ]
+    ],
+    "distribucion": "cancion_al_centro",
+    "ancho_maximo": 1200.0
   },
   "progreso": "blanco",
   "radios": {

@@ -148,6 +148,32 @@ pub struct BarraReproductor {
     pub radio: f32,
     /// A los lados y abajo
     pub margen: [f32; 2],
+    /// Dónde va la canción y dónde los botones
+    pub distribucion: Distribucion,
+    /// Qué tan marcada va la cajita detrás de la canción (0: sin cajita)
+    pub cajita: f32,
+    /// Lo más ancha que llega (flotando, centrada), si el tema lo dice
+    pub ancho_maximo: Option<f32>,
+}
+
+/// Cómo se reparte la barra del reproductor
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Distribucion {
+    /// La canción a la izquierda, los botones al centro y el volumen a la derecha
+    #[default]
+    CancionALaIzquierda,
+    /// Los botones a la izquierda, la canción al centro y el volumen a la derecha
+    CancionAlCentro,
+}
+
+impl Distribucion {
+    fn desde_clave(clave: &str) -> Option<Self> {
+        match clave {
+            "cancion_a_la_izquierda" => Some(Distribucion::CancionALaIzquierda),
+            "cancion_al_centro" => Some(Distribucion::CancionAlCentro),
+            _ => None,
+        }
+    }
 }
 
 /// El color de la barra de progreso
@@ -252,6 +278,9 @@ impl Tema {
                 margen: [
                     0.0, 0.0,
                 ],
+                distribucion: Distribucion::CancionALaIzquierda,
+                cajita: 0.0,
+                ancho_maximo: None,
             },
             progreso: Progreso::Acento,
             radios: Radios {
@@ -427,6 +456,14 @@ impl Tema {
                     margen(0),
                     margen(1),
                 ],
+                distribucion: barra["distribucion"]
+                    .as_str()
+                    .and_then(Distribucion::desde_clave)
+                    .unwrap_or_default(),
+                cajita: numero(&barra["cajita"], 0.0).clamp(0.0, 1.0),
+                ancho_maximo: barra["ancho_maximo"]
+                    .as_f64()
+                    .map(|ancho| (ancho as f32).max(600.0)),
             },
             progreso: match valor["progreso"].as_str() {
                 Some("blanco") => Progreso::Blanco,
@@ -1738,6 +1775,39 @@ mod pruebas {
                 tema.clave
             );
         }
+    }
+
+    #[test]
+    fn la_barra_del_reproductor_trae_su_distribucion() {
+        let busca = |clave: &str| {
+            de_la_app()
+                .iter()
+                .find(|tema| tema.clave == clave)
+                .unwrap()
+                .barra_reproductor
+        };
+        // La Manzana: los botones a la izquierda, la canción al centro en su cajita
+        let manzana = busca("la-manzana");
+        assert_eq!(manzana.distribucion, Distribucion::CancionAlCentro);
+        assert_eq!(manzana.cajita, 0.1);
+        // Manzana Rayada: además, flotando con un ancho máximo
+        assert_eq!(busca("manzana-rayada").ancho_maximo, Some(1200.0));
+        // Lo de siempre: la canción a la izquierda, sin cajita ni tope
+        let siempre = busca("yourust");
+        assert_eq!(siempre.distribucion, Distribucion::CancionALaIzquierda);
+        assert_eq!(siempre.cajita, 0.0);
+        assert_eq!(siempre.ancho_maximo, None);
+
+        // En un tema propio, lo que no se entiende queda como siempre
+        let raro = leer_tema_propio(&json!({
+            "fondo": "#000000", "texto": "#ffffff", "acento": "#00ff88",
+            "barra_reproductor": { "distribucion": "arriba", "cajita": 5, "ancho_maximo": 10 }
+        }))
+        .unwrap()
+        .barra_reproductor;
+        assert_eq!(raro.distribucion, Distribucion::CancionALaIzquierda);
+        assert_eq!(raro.cajita, 1.0);
+        assert_eq!(raro.ancho_maximo, Some(600.0));
     }
 
     #[test]

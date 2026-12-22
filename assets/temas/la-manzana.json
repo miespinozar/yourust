@@ -25,7 +25,9 @@
     "margen": [
       0.0,
       0.0
-    ]
+    ],
+    "distribucion": "cancion_al_centro",
+    "cajita": 0.1
   },
   "progreso": "blanco",
   "radios": {

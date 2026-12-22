@@ -3,6 +3,10 @@
 // - "Nueva playlist" y "Cambiar nombre": la caja del nombre (Enter confirma)
 // - "¿Borrar la playlist?"
 // Un clic afuera o "Cancelar" la cierra.
+//
+// Además, las piezas de varias secciones del panel de ajustes (ver vistas/ajustes.rs):
+// Reproducción, Temporizador, Ecualizador, General y el zoom de Apariencia. Y los chips
+// e interruptores que usan todas.
 
 use std::time::Duration;
 
@@ -17,8 +21,8 @@ use crate::cancion::Cancion;
 use crate::ecualizador::{PRESETS, nombre_del_preset};
 use crate::iconos::Icono;
 use crate::tema;
+use crate::vistas::ajustes::FilaAjuste;
 use crate::vistas::ecualizador as vista_ecualizador;
-use crate::vistas::temas as vista_temas;
 
 /// Ancho de la ventanita
 const ANCHO: f32 = 420.0;
@@ -37,10 +41,6 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> Option<AnyElement> {
         Dialogo::Nueva { .. } => con_nombre(app, "Nueva playlist", "Crear", cx),
         Dialogo::Renombrar { .. } => con_nombre(app, "Cambiar nombre", "Guardar", cx),
         Dialogo::Borrar { titulo, .. } => borrar(titulo, cx),
-        Dialogo::Opciones => opciones(app, cx),
-        Dialogo::Ecualizador => ecualizador(app, cx),
-        Dialogo::Temas => vista_temas::dibujar(app, cx),
-        Dialogo::Fuentes => vista_temas::dibujar_fuentes(app, cx),
     };
 
     Some(
@@ -267,14 +267,73 @@ fn borrar(titulo: &str, cx: &Context<Yourust>) -> AnyElement {
         .into_any_element()
 }
 
-// ---- Opciones de reproducción ----
+// ---- Las secciones del panel de ajustes ----
 
 /// Los minutos que se ofrecen para el temporizador
 const MINUTOS_PARA_DORMIR: [u64; 4] = [
     15, 30, 45, 60,
 ];
 
-fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
+/// Las filas de la sección Reproducción (ver vistas/ajustes.rs)
+pub fn filas_reproduccion(app: &Yourust, cx: &Context<Yourust>) -> Vec<FilaAjuste> {
+    let saltar = app
+        .audio
+        .estado
+        .saltar_silencios();
+    vec![
+        FilaAjuste::nueva(
+            "Velocidad y tono",
+            "rapidez lento semitonos",
+            seccion_velocidad(app, cx),
+        ),
+        FilaAjuste::nueva(
+            "Crossfade",
+            "fundido mezclar entre canciones ecualizador",
+            seccion_crossfade(app, cx),
+        ),
+        // El aleatorio inteligente (ver app/reproduccion.rs)
+        FilaAjuste::nueva(
+            "Aleatorio inteligente",
+            "parecidas mezclar",
+            fila_interruptor(
+                "aleatorio-inteligente",
+                "Aleatorio inteligente",
+                "Con el aleatorio, cada tres canciones se cuela una parecida a la que sonaba. Al apagar el aleatorio, se van.",
+                app.aleatorio_inteligente,
+                cx,
+                |app, cx| app.alternar_aleatorio_inteligente(cx),
+            ),
+        ),
+        // El autoplay (ver app/reproduccion.rs)
+        FilaAjuste::nueva(
+            "Autoplay",
+            "radio seguir cola",
+            fila_interruptor(
+                "autoplay",
+                "Autoplay",
+                "Cuando se acaba la cola (con repetir apagado), sigue con canciones parecidas a la última.",
+                app.autoplay,
+                cx,
+                |app, cx| app.alternar_autoplay(cx),
+            ),
+        ),
+        FilaAjuste::nueva(
+            "Saltar el silencio del final",
+            "silencios",
+            fila_interruptor(
+                "saltar-silencios",
+                "Saltar el silencio del final",
+                "Si una canción termina con varios segundos callada, pasa a la siguiente.",
+                saltar,
+                cx,
+                |app, cx| app.alternar_saltar_silencios(cx),
+            ),
+        ),
+    ]
+}
+
+/// Las filas de la sección Temporizador: pausar en un rato o al terminar la canción
+pub fn filas_temporizador(app: &Yourust, cx: &Context<Yourust>) -> Vec<FilaAjuste> {
     let estado = &app
         .audio
         .estado;
@@ -287,11 +346,10 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
         (None, true) => "Para al terminar la canción que suena".to_owned(),
         (None, false) => "Apagado".to_owned(),
     };
-    let saltar = estado.saltar_silencios();
-
-    tarjeta("Opciones de reproducción")
-        // El temporizador
-        .child(
+    vec![
+        FilaAjuste::nueva(
+            "Temporizador para dormir",
+            "dormir pausa minutos",
             div()
                 .flex()
                 .flex_col()
@@ -325,27 +383,25 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                             cx,
                             |app, cx| app.poner_temporizador(None, cx),
                         ))
-                        .children(
-                            MINUTOS_PARA_DORMIR.map(|minutos| {
-                                let texto = if minutos == 60 {
-                                    "1 hora".to_owned()
-                                } else {
-                                    format!("{minutos} min")
-                                };
-                                chip(
-                                    gpui::ElementId::named_usize("dormir", minutos as usize),
-                                    texto,
-                                    false,
-                                    cx,
-                                    move |app, cx| {
-                                        app.poner_temporizador(
-                                            Some(Duration::from_secs(minutos * 60)),
-                                            cx,
-                                        )
-                                    },
-                                )
-                            }),
-                        )
+                        .children(MINUTOS_PARA_DORMIR.map(|minutos| {
+                            let texto = if minutos == 60 {
+                                "1 hora".to_owned()
+                            } else {
+                                format!("{minutos} min")
+                            };
+                            chip(
+                                gpui::ElementId::named_usize("dormir", minutos as usize),
+                                texto,
+                                false,
+                                cx,
+                                move |app, cx| {
+                                    app.poner_temporizador(
+                                        Some(Duration::from_secs(minutos * 60)),
+                                        cx,
+                                    )
+                                },
+                            )
+                        }))
                         .child(chip(
                             "dormir-al-terminar",
                             "Al terminar esta canción".into(),
@@ -354,69 +410,48 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                             |app, cx| app.parar_al_terminar_esta(cx),
                         )),
                 ),
-        )
-        // El tema y el zoom
-        .child(seccion_tema(cx))
-        .child(seccion_zoom(cx))
-        // Velocidad y tono
-        .child(seccion_velocidad(app, cx))
-        // Crossfade y el botón del ecualizador
-        .child(seccion_crossfade(app, cx))
-        // El aleatorio inteligente (ver app/reproduccion.rs)
-        .child(fila_interruptor(
-            "aleatorio-inteligente",
-            "Aleatorio inteligente",
-            "Con el aleatorio, cada tres canciones se cuela una parecida a la que sonaba. Al apagar el aleatorio, se van.",
-            app.aleatorio_inteligente,
-            cx,
-            |app, cx| app.alternar_aleatorio_inteligente(cx),
-        ))
-        // El autoplay (ver app/reproduccion.rs)
-        .child(fila_interruptor(
-            "autoplay",
-            "Autoplay",
-            "Cuando se acaba la cola (con repetir apagado), sigue con canciones parecidas a la última.",
-            app.autoplay,
-            cx,
-            |app, cx| app.alternar_autoplay(cx),
-        ))
-        // Saltar silencios
-        .child(fila_interruptor(
-            "saltar-silencios",
-            "Saltar el silencio del final",
-            "Si una canción termina con varios segundos callada, pasa a la siguiente.",
-            saltar,
-            cx,
-            |app, cx| app.alternar_saltar_silencios(cx),
-        ))
-        // La bandeja y el inicio de sesión (ver app/ventana.rs)
-        .child(fila_interruptor(
-            "cerrar-a-la-bandeja",
+        ),
+    ]
+}
+
+/// Las filas de la sección General: la bandeja y el inicio de sesión (ver
+/// app/ventana.rs)
+pub fn filas_general(app: &Yourust, cx: &Context<Yourust>) -> Vec<FilaAjuste> {
+    vec![
+        FilaAjuste::nueva(
             "Cerrar a la bandeja",
-            "La X esconde la ventana y la música sigue. Para cerrar yourust: Salir, en el menú del ícono.",
-            app.cierra_a_la_bandeja(),
-            cx,
-            |app, cx| app.alternar_cerrar_a_la_bandeja(cx),
-        ))
-        .child(fila_interruptor(
-            "al-iniciar-sesion",
+            "ventana x esconder",
+            fila_interruptor(
+                "cerrar-a-la-bandeja",
+                "Cerrar a la bandeja",
+                "La X esconde la ventana y la música sigue. Para cerrar yourust: Salir, en el menú del ícono.",
+                app.cierra_a_la_bandeja(),
+                cx,
+                |app, cx| app.alternar_cerrar_a_la_bandeja(cx),
+            ),
+        ),
+        FilaAjuste::nueva(
             "Abrir al iniciar sesión",
-            "yourust parte escondido en la bandeja, listo para sonar.",
-            app.abre_al_iniciar_sesion(),
-            cx,
-            |app, cx| app.alternar_al_iniciar_sesion(cx),
-        ))
-        .child(
-            div()
-                .flex()
-                .justify_end()
-                .child(boton_listo(cx)),
-        )
-        .into_any_element()
+            "arranque inicio automático",
+            fila_interruptor(
+                "al-iniciar-sesion",
+                "Abrir al iniciar sesión",
+                "yourust parte escondido en la bandeja, listo para sonar.",
+                app.abre_al_iniciar_sesion(),
+                cx,
+                |app, cx| app.alternar_al_iniciar_sesion(cx),
+            ),
+        ),
+    ]
+}
+
+/// La fila del zoom, para Apariencia
+pub fn fila_zoom(cx: &Context<Yourust>) -> FilaAjuste {
+    FilaAjuste::nueva("Zoom", "tamaño grande chico", seccion_zoom(cx))
 }
 
 /// El zoom de toda la app (también con Ctrl+= / Ctrl+- / Ctrl+0)
-fn seccion_zoom(cx: &Context<Yourust>) -> impl IntoElement {
+pub(crate) fn seccion_zoom(cx: &Context<Yourust>) -> impl IntoElement {
     let actual = tema::zoom();
     div()
         .flex()
@@ -455,36 +490,6 @@ fn seccion_zoom(cx: &Context<Yourust>) -> impl IntoElement {
                         move |app, cx| app.poner_zoom(porcentaje, cx),
                     )
                 })),
-        )
-}
-
-/// El tema que se usa, y el botón para elegir otro (en su propia ventanita)
-fn seccion_tema(cx: &Context<Yourust>) -> impl IntoElement {
-    let nombre = tema::tema().nombre;
-    div()
-        .id("abrir-temas")
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .px_3()
-        .py_2()
-        .rounded_lg()
-        .border_1()
-        .border_color(tema::borde())
-        .hover(|estilo| estilo.bg(tema::superficie_hover()))
-        .cursor_pointer()
-        .on_click(cx.listener(|app, _, _, cx| app.abrir_temas(cx)))
-        .child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("Tema"),
-        )
-        .child(
-            div()
-                .text_sm()
-                .text_color(tema::texto_suave())
-                .child(format!("{nombre} ›")),
         )
 }
 
@@ -581,17 +586,18 @@ fn seccion_crossfade(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
 
 // ---- Ecualizador ----
 
-fn ecualizador(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
+/// Las filas de la sección Ecualizador: los presets y las barras
+pub fn filas_ecualizador(app: &Yourust, cx: &Context<Yourust>) -> Vec<FilaAjuste> {
     let barras = app
         .audio
         .estado
         .ecualizador
         .barras();
     let elegido = nombre_del_preset(&barras);
-
-    tarjeta("Ecualizador")
-        .w(tema::z(560.0))
-        .child(
+    vec![
+        FilaAjuste::nueva(
+            "Presets",
+            "ecualizador bajos agudos",
             div()
                 .flex()
                 .flex_row()
@@ -612,28 +618,13 @@ fn ecualizador(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
                             )
                         }),
                 ),
-        )
-        .child(vista_ecualizador::barras(app, cx))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .justify_between()
-                .child(
-                    div()
-                        .id("volver-a-opciones")
-                        .px_4()
-                        .py_2()
-                        .text_sm()
-                        .text_color(tema::texto_suave())
-                        .hover(|estilo| estilo.text_color(tema::texto()))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|app, _, _, cx| app.abrir_opciones(cx)))
-                        .child("← Opciones"),
-                )
-                .child(boton_listo(cx)),
-        )
-        .into_any_element()
+        ),
+        FilaAjuste::nueva(
+            "Bandas",
+            "ecualizador barras db",
+            vista_ecualizador::barras(app, cx),
+        ),
+    ]
 }
 
 /// Las velocidades que se ofrecen de una (con − y + se afina de a 0.05)
@@ -874,22 +865,6 @@ fn interruptor(prendido: bool) -> impl IntoElement {
                 .rounded_full()
                 .bg(tema::texto()),
         )
-}
-
-pub(crate) fn boton_listo(cx: &Context<Yourust>) -> impl IntoElement {
-    div()
-        .id("listo-dialogo")
-        .px_4()
-        .py_2()
-        .rounded(tema::radio_boton())
-        .bg(tema::acento())
-        .text_color(tema::sobre_acento())
-        .text_sm()
-        .font_weight(FontWeight::SEMIBOLD)
-        .hover(|estilo| estilo.opacity(0.85))
-        .cursor_pointer()
-        .on_click(cx.listener(|app, _, _, cx| app.cerrar_dialogo(cx)))
-        .child("Listo")
 }
 
 // ---- Botones ----
