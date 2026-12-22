@@ -1,7 +1,10 @@
 // Barra de título propia, arriba de todo: el logo, una zona para arrastrar
 // la ventana y los botones de minimizar, maximizar y cerrar (estilo Nimbo).
 
-use gpui::{BoxShadow, FontWeight, Hsla, IntoElement, MouseButton, Rgba, div, prelude::*, px};
+use gpui::{
+    BoxShadow, FontWeight, Hsla, IntoElement, MouseButton, Rgba, WindowControlArea, div,
+    prelude::*, px,
+};
 
 use crate::iconos::Icono;
 use crate::tema;
@@ -22,6 +25,11 @@ pub fn dibujar(maximizada: bool) -> impl IntoElement {
         .bg(tema::con_vidrio(tema::fondo_barras()))
         .border_b_1()
         .border_color(tema::borde())
+        // En Windows, arrastrar y el doble clic los hace el sistema: solo hay que
+        // decirle que esta es la zona para mover (ahí `start_window_move` no hace nada)
+        .when(cfg!(windows), |barra| {
+            barra.window_control_area(WindowControlArea::Drag)
+        })
         // Arrastrar para mover la ventana; doble clic para maximizar
         .on_mouse_down(MouseButton::Left, |evento, window, _| {
             if evento.click_count == 2 {
@@ -112,8 +120,10 @@ fn boton_ventana(
                 .shadow(vec![brillo(color)])
         })
         .cursor_pointer()
-        // Que apretar el botón no empiece a arrastrar la ventana
+        // Que apretar el botón no empiece a arrastrar la ventana (en Windows, que la
+        // zona de arrastre de la barra no lo tape)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .when(cfg!(windows), |boton| boton.occlude())
         // Ícono: cambia de color junto con el botón
         .child(
             icono

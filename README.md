@@ -56,6 +56,13 @@
 | ![La grilla de temas](assets/capturas/temas.png) | ![El mini reproductor](assets/capturas/mini.png) |
 | Temas | Mini reproductor |
 
+## Instalar
+
+En [Releases](https://github.com/miespinozar/yourust/releases):
+
+- **Linux**: el `.tar.gz` trae el ejecutable, el ícono y `instalar.sh`, que lo deja en `~/.local/bin` con su acceso directo.
+- **Windows 10 u 11**: descomprime el `.zip` y abre `yourust.exe`. No se instala nada. La ventanita de "Entrar con Google" usa WebView2, que ya viene con Windows 11 (en Windows 10 se baja de Microsoft si falta). Windows SmartScreen puede avisar que la app no es conocida, porque el `.exe` no va firmado: "Más información" › "Ejecutar de todas formas".
+
 ## Compilar
 
 Se necesita Rust (edición 2024, o sea 1.85 o más nuevo) y, en Fedora, estos paquetes:
@@ -90,6 +97,8 @@ cargo build
 | Ajustes, tema propio, dónde quedaste | `~/.config/yourust/` |
 | Caché (portadas, canciones, letras) | `~/.cache/yourust/` |
 | Tu sesión | El llavero del sistema |
+
+En Windows: los ajustes en `%APPDATA%\mati\yourust\config\`, la caché en `%LOCALAPPDATA%\mati\yourust\cache\` y la sesión en el Administrador de credenciales.
 
 ## Pruebas
 

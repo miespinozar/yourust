@@ -2,8 +2,8 @@
 //
 // La app no usa webview, pero entrar a una cuenta de Google sin uno no se puede:
 // Google pide su propia página (contraseña, segundo factor, captcha…). Así que se abre
-// la página normal de Google en una ventanita con el navegador del sistema (WebKitGTK)
-// y, cuando el flujo llega a music.youtube.com,
+// la página normal de Google en una ventanita con el navegador del sistema (WebKitGTK
+// en Linux, WebView2 en Windows) y, cuando el flujo llega a music.youtube.com,
 // se toman las cookies de la sesión y la ventanita se cierra.
 //
 // La ventanita corre en un PROCESO APARTE (`yourust --entrar <carpeta>`): dos sistemas
@@ -73,7 +73,8 @@ pub fn abrir(carpeta_perfil: &Path) -> Resultado {
         // Lo que imprime WebKitGTK puede traer cookies: no va al registro
         .stderr(Stdio::null());
     // Con NVIDIA, WebKitGTK queda en blanco o se cae con su dibujo por DMA-BUF
-    if Path::new("/proc/driver/nvidia/version").exists()
+    if cfg!(target_os = "linux")
+        && Path::new("/proc/driver/nvidia/version").exists()
         && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
     {
         comando.env("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
@@ -151,6 +152,7 @@ fn correr(carpeta_perfil: PathBuf) -> anyhow::Result<Resultado> {
 
     // En Linux la página va dentro de la caja GTK que arma tao
     // (el `build` normal de wry solo sirve con X11)
+    #[cfg(target_os = "linux")]
     let pagina = {
         use tao::platform::unix::WindowExtUnix;
         use wry::WebViewBuilderExtUnix;
@@ -159,6 +161,9 @@ fn correr(carpeta_perfil: PathBuf) -> anyhow::Result<Resultado> {
             .ok_or_else(|| anyhow::anyhow!("tao no armó la caja de la ventana"))?;
         constructor.build_gtk(caja)?
     };
+    // En Windows, WebView2 se dibuja directo en la ventana
+    #[cfg(windows)]
+    let pagina = constructor.build(&ventana)?;
 
     let mut resultado = Resultado::Cancelado;
     eventos.run_return(|evento, _, flujo| {

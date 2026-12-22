@@ -207,8 +207,7 @@ pub fn actual() -> Option<Sesion> {
 
 /// Al abrir la app: la sesión guardada en el llavero, si hay
 pub fn cargar() -> Option<Sesion> {
-    let entrada = keyring::Entry::new(LLAVERO_SERVICIO, LLAVERO_CUENTA).ok()?;
-    let cookies = match entrada.get_password() {
+    let cookies = match llavero::leer() {
         Ok(cookies) => cookies,
         Err(keyring::Error::NoEntry) => return None,
         Err(error) => {
@@ -244,18 +243,123 @@ pub fn iniciar(cookies: &str) -> anyhow::Result<Sesion> {
 pub fn salir() {
     *actual_candado() = None;
     PREMIUM.store(false, Ordering::Relaxed);
-    if let Ok(entrada) = keyring::Entry::new(LLAVERO_SERVICIO, LLAVERO_CUENTA) {
-        match entrada.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(error) => log::warn!("no se pudo borrar la sesión del llavero: {error}"),
-        }
+    match llavero::borrar() {
+        Ok(()) | Err(keyring::Error::NoEntry) => {}
+        Err(error) => log::warn!("no se pudo borrar la sesión del llavero: {error}"),
     }
 }
 
 fn guardar(sesion: &Sesion) -> anyhow::Result<()> {
-    keyring::Entry::new(LLAVERO_SERVICIO, LLAVERO_CUENTA)
-        .and_then(|entrada| entrada.set_password(&sesion.cookies))
-        .context("no se pudo guardar la sesión en el llavero")
+    llavero::escribir(&sesion.cookies).context("no se pudo guardar la sesión en el llavero")
+}
+
+/// Leer, guardar y borrar las cookies en el llavero del sistema
+#[cfg(not(windows))]
+mod llavero {
+    use super::{LLAVERO_CUENTA, LLAVERO_SERVICIO};
+
+    fn entrada() -> keyring::Result<keyring::Entry> {
+        keyring::Entry::new(LLAVERO_SERVICIO, LLAVERO_CUENTA)
+    }
+
+    pub fn leer() -> keyring::Result<String> {
+        entrada()?.get_password()
+    }
+
+    pub fn escribir(cookies: &str) -> keyring::Result<()> {
+        entrada()?.set_password(cookies)
+    }
+
+    pub fn borrar() -> keyring::Result<()> {
+        entrada()?.delete_credential()
+    }
+}
+
+/// En Windows, el Administrador de credenciales guarda como mucho 2.560 bytes por
+/// clave (1.280 letras, porque las guarda en UTF-16), y las cookies de YouTube son más
+/// largas. Así que van en trozos: `sesion-youtube-1`, `sesion-youtube-2`… y en
+/// `sesion-youtube` se anota cuántos son (`trozos:3`).
+#[cfg(windows)]
+mod llavero {
+    use super::{LLAVERO_CUENTA, LLAVERO_SERVICIO};
+
+    /// Letras por trozo, con harto margen bajo el tope
+    const POR_TROZO: usize = 1000;
+
+    fn entrada(numero: Option<usize>) -> keyring::Result<keyring::Entry> {
+        match numero {
+            None => keyring::Entry::new(LLAVERO_SERVICIO, LLAVERO_CUENTA),
+            Some(numero) => {
+                keyring::Entry::new(LLAVERO_SERVICIO, &format!("{LLAVERO_CUENTA}-{numero}"))
+            }
+        }
+    }
+
+    /// Cuántos trozos hay anotados (lo que dice `trozos:N`)
+    fn cuantos() -> keyring::Result<usize> {
+        let anotado = entrada(None)?.get_password()?;
+        anotado
+            .strip_prefix("trozos:")
+            .and_then(|numero| {
+                numero
+                    .parse()
+                    .ok()
+            })
+            .ok_or_else(|| keyring::Error::Invalid("trozos".into(), anotado.clone()))
+    }
+
+    pub fn leer() -> keyring::Result<String> {
+        let mut cookies = String::new();
+        for numero in 1..=cuantos()? {
+            cookies.push_str(&entrada(Some(numero))?.get_password()?);
+        }
+        Ok(cookies)
+    }
+
+    pub fn escribir(cookies: &str) -> keyring::Result<()> {
+        // Primero se borra la sesión anterior, que pudo tener más trozos
+        match borrar() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(error) => return Err(error),
+        }
+        let trozos = super::trozos(cookies, POR_TROZO);
+        for (indice, trozo) in trozos
+            .iter()
+            .enumerate()
+        {
+            entrada(Some(indice + 1))?.set_password(trozo)?;
+        }
+        // Lo último: así una sesión a medio guardar nunca se lee como buena
+        entrada(None)?.set_password(&format!("trozos:{}", trozos.len()))
+    }
+
+    pub fn borrar() -> keyring::Result<()> {
+        let total = cuantos()?;
+        entrada(None)?.delete_credential()?;
+        for numero in 1..=total {
+            match entrada(Some(numero))?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Parte un texto en trozos de `por_trozo` letras como mucho (sin cortar una letra)
+#[cfg_attr(not(windows), allow(dead_code))]
+fn trozos(texto: &str, por_trozo: usize) -> Vec<String> {
+    let letras: Vec<char> = texto
+        .chars()
+        .collect();
+    letras
+        .chunks(por_trozo)
+        .map(|trozo| {
+            trozo
+                .iter()
+                .collect()
+        })
+        .collect()
 }
 
 // ---- Pedidos firmados ----------------------------------------------------------
@@ -682,6 +786,30 @@ fn texto(valor: &Value) -> Option<String> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn las_cookies_largas_se_parten_en_trozos() {
+        let cookies = "SAPISID=abc; ".repeat(200);
+        let partes = trozos(&cookies, 1000);
+        assert_eq!(partes.len(), 3);
+        assert!(
+            partes
+                .iter()
+                .all(|trozo| trozo
+                    .chars()
+                    .count()
+                    <= 1000)
+        );
+        assert_eq!(partes.concat(), cookies);
+        // Una letra de varios bytes no se corta por la mitad
+        assert_eq!(
+            trozos("ñañaña", 4),
+            [
+                "ñaña", "ña"
+            ]
+        );
+        assert!(trozos("", 1000).is_empty());
+    }
 
     #[test]
     fn la_sesion_no_muestra_sus_cookies() {
