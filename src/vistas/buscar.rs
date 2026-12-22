@@ -1,13 +1,12 @@
-// La página Buscar: la caja de texto y, abajo, lo que encontró YouTube Music.
+// La página Buscar: lo que encontró YouTube Music (la caja está en la barra de arriba).
 // Un clic en una canción la hace sonar; en un álbum, lo carga en la cola y suena.
 
-use gpui::{Context, FontWeight, IntoElement, MouseButton, div, prelude::*, relative};
+use gpui::{Context, FontWeight, IntoElement, div, prelude::*, relative};
 
 use crate::app::{Busqueda, Yourust};
 use crate::audio::Fase;
 use crate::biblioteca::Tarjeta;
 use crate::cancion::Cancion;
-use crate::iconos::Icono;
 use crate::innertube::Album;
 use crate::tema;
 use crate::vistas::artista::nombre_de_artista;
@@ -29,36 +28,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .flex()
         .flex_col()
         .gap_8()
-        .child(caja(app, cx))
         .child(resultados(app, cx))
-}
-
-/// La caja con la lupa. Un clic en cualquier parte de ella (no solo en el texto)
-/// deja el cursor adentro.
-fn caja(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
-    div()
-        .id("caja-de-busqueda")
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|app, _, window, cx| app.enfocar_busqueda(window, cx)),
-        )
-        .cursor_text()
-        .max_w(tema::z(640.0))
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .px_4()
-        .py_3()
-        .rounded(tema::radio_busqueda())
-        .bg(tema::superficie())
-        .border_1()
-        .border_color(tema::borde())
-        .child(Icono::Buscar.dibujar(20.0, tema::texto_suave()))
-        .child(
-            app.caja
-                .clone(),
-        )
 }
 
 /// Lo de abajo de la caja, según en qué ande la búsqueda
@@ -70,7 +40,7 @@ fn resultados(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
 
     match &app.busqueda {
         Busqueda::Nada => contenido.child(mensaje(
-            "Escribe y aprieta Enter. También puedes pegar el link de un álbum o una canción de YouTube.",
+            "Escribe arriba y aprieta Enter. También puedes pegar el link de un álbum o una canción de YouTube.",
         )),
         Busqueda::Buscando(texto) => contenido.child(mensaje(&format!("Buscando «{texto}»…"))),
         Busqueda::Error(error) => contenido.child(mensaje(&format!("No se pudo buscar: {error}"))),

@@ -1,9 +1,10 @@
-// Contenido de la página actual. En Inicio va la cola y, con sesión, los carruseles
-// de la cuenta; en Buscar la búsqueda; en Biblioteca la de la cuenta.
+// Contenido de la página actual. En Inicio van los chips de ánimos, la cola y, con
+// sesión, los carruseles de la cuenta; en Buscar la búsqueda; en Biblioteca la de la
+// cuenta.
 // En Explorar, los estrenos, rankings y ánimos de YouTube Music.
 // El Inicio sin sesión todavía es de mentira, para ver cómo queda el diseño.
 
-use gpui::{Context, FontWeight, IntoElement, div, prelude::*};
+use gpui::{Context, ElementId, FontWeight, IntoElement, div, prelude::*};
 
 use crate::app::{Pagina, Yourust};
 use crate::tema;
@@ -30,7 +31,15 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                         .nombre(),
                 ),
         )
-        // En Inicio, primero la cola (si hay algo en ella)
+        // En Inicio, arriba los chips de ánimos (abren su página, como en Explorar)
+        .when(
+            app.pagina == Pagina::Inicio
+                && !app
+                    .animos_del_inicio
+                    .is_empty(),
+            |contenido| contenido.child(chips_de_animos(app, cx)),
+        )
+        // Después la cola (si hay algo en ella)
         .when(
             app.pagina == Pagina::Inicio
                 && !app
@@ -83,6 +92,53 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             | Pagina::Podcast => vec![],
             Pagina::Biblioteca => vec![],
         })
+}
+
+/// Los chips de ánimos de arriba del inicio ("Relajarse", "Energía"…), con un puntito
+/// de su color. Bajan de línea si no caben.
+fn chips_de_animos(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .gap_2()
+        .children(
+            app.animos_del_inicio
+                .iter()
+                .enumerate()
+                .map(|(indice, animo)| {
+                    let params = animo
+                        .params
+                        .clone();
+                    div()
+                        .id(ElementId::named_usize("chip-animo", indice))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_1()
+                        .rounded_full()
+                        .bg(tema::superficie())
+                        .border_1()
+                        .border_color(tema::borde())
+                        .text_sm()
+                        .hover(|estilo| estilo.bg(tema::superficie_hover()))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |app, _, _, cx| app.abrir_animo(&params, cx)))
+                        .child(
+                            div()
+                                .size(tema::z(8.0))
+                                .rounded_full()
+                                .bg(explorar::color_de(animo.color)),
+                        )
+                        .child(
+                            animo
+                                .titulo
+                                .clone(),
+                        )
+                }),
+        )
 }
 
 /// Una sección con su título y una fila de tarjetas

@@ -58,7 +58,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             let texto = match app.cuenta {
                 EstadoCuenta::Revisando | EstadoCuenta::Entrando => "Revisando tu cuenta…",
                 _ => {
-                    "Entra con tu cuenta de YouTube (abajo a la izquierda) para ver tus canciones, playlists y álbumes."
+                    "Entra con tu cuenta de YouTube (arriba a la derecha) para ver tus canciones, playlists y álbumes."
                 }
             };
             return contenido.child(mensaje(texto));

@@ -84,6 +84,12 @@ struct Rankings {
 
 /// Todo Explorar, las tres partes a la vez. `preferidos`: los canales de artistas que
 /// te gustan, para destacar sus estrenos. Falla solo si no llegó nada.
+/// Solo los ánimos y géneros (para los chips de arriba del inicio)
+pub fn pedir_animos(sesion: Option<&Sesion>) -> anyhow::Result<Vec<GrupoDeAnimos>> {
+    browse(sesion, json!({ "browseId": "FEmusic_moods_and_genres" }))
+        .map(|respuesta| leer_animos(&respuesta))
+}
+
 pub fn pedir(sesion: Option<&Sesion>, preferidos: &[String]) -> anyhow::Result<Explorar> {
     let (rankings, estrenos, animos) = std::thread::scope(|hilos| {
         // Los rankings son los mismos para todos: siempre sin la cuenta

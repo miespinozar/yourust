@@ -357,7 +357,7 @@ fn boton_animo(
 }
 
 /// Un color ARGB de YouTube (0xAARRGGBB) para GPUI. Sin color, el acento.
-fn color_de(argb: u32) -> Rgba {
+pub fn color_de(argb: u32) -> Rgba {
     if argb == 0 {
         return tema::acento();
     }

@@ -91,7 +91,7 @@ impl Yourust {
     }
 
     /// Pide la playlist (la primera página se ve altiro, el resto llega después)
-    fn cargar_pagina_playlist(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn cargar_pagina_playlist(&mut self, id: &str, cx: &mut Context<Self>) {
         // Sin sesión también: las playlists públicas se piden como visitante
         let actual = sesion::actual();
         self.playlist = EstadoPlaylist::Cargando(id.to_owned());

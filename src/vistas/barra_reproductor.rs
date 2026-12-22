@@ -1,4 +1,5 @@
-// Barra del reproductor, abajo de todo: canción actual, controles y volumen.
+// Barra del reproductor, abajo de todo: canción actual, controles y volumen, y en el
+// borde de abajo, de lado a lado, la línea de progreso con los tiempos.
 // Lee el estado del motor de audio (audio.rs) cada vez que se dibuja.
 //
 // El clic derecho en la barra de progreso abre el menú de repetir de A a B (ver
@@ -51,7 +52,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     // Nunca más baja que `ALTO_MINIMO`: aquí lleva dos filas (los botones y el progreso).
     let barra = tema::barra_reproductor();
     div()
-        // Tamaño y orden: tres columnas
+        // Tamaño y orden: arriba las tres columnas, abajo el progreso
         .h(tema::z(
             barra
                 .alto
@@ -59,10 +60,9 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         ))
         .flex_none()
         .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
+        .flex_col()
         .px_4()
+        .pb_1()
         // Colores
         .bg(tema::fondo_barra_reproductor())
         .when(!barra.flotante, |barra| {
@@ -80,10 +80,57 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 .border_color(tema::borde())
                 .shadow_lg()
         })
-        .child(cancion_actual(app, cx))
-        .child(controles(app, cx))
-        .child(volumen(app, cx))
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(cancion_actual(app, cx))
+                .child(controles(app, cx))
+                .child(volumen(app, cx)),
+        )
+        .child(progreso(app, cx))
         .children(menu_tramo(app, cx))
+}
+
+/// Abajo, de lado a lado: el tiempo que va, la barra de progreso y lo que dura
+fn progreso(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
+    let estado = &app
+        .audio
+        .estado;
+    let posicion = estado.posicion();
+    let duracion = estado.duracion();
+
+    // Cuánto de la barra va lleno (0.0 a 1.0)
+    let avance = if duracion.is_zero() {
+        0.0
+    } else {
+        (posicion.as_secs_f32() / duracion.as_secs_f32()).min(1.0)
+    };
+
+    div()
+        .w_full()
+        .h(tema::z(ALTO_DESLIZADOR))
+        .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .text_xs()
+        .text_color(tema::texto_suave())
+        .child(formatear_tiempo(posicion))
+        .child(deslizador(
+            Deslizador::Progreso,
+            avance,
+            app.marcas_del_tramo(),
+            app.limites_progreso
+                .clone(),
+            cx,
+        ))
+        .child(formatear_tiempo(duracion))
 }
 
 /// Izquierda: portada chica, título y artista
@@ -190,15 +237,6 @@ fn controles(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     let estado = &app
         .audio
         .estado;
-    let posicion = estado.posicion();
-    let duracion = estado.duracion();
-
-    // Cuánto de la barra va lleno (0.0 a 1.0)
-    let avance = if duracion.is_zero() {
-        0.0
-    } else {
-        (posicion.as_secs_f32() / duracion.as_secs_f32()).min(1.0)
-    };
 
     div()
         .flex_1()
@@ -249,28 +287,6 @@ fn controles(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                     cx,
                     |app, cx| app.alternar_repetir(cx),
                 )),
-        )
-        // Barra de progreso
-        .child(
-            div()
-                .w_full()
-                .h(tema::z(ALTO_DESLIZADOR))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .text_xs()
-                .text_color(tema::texto_suave())
-                .child(formatear_tiempo(posicion))
-                .child(deslizador(
-                    Deslizador::Progreso,
-                    avance,
-                    app.marcas_del_tramo(),
-                    app.limites_progreso
-                        .clone(),
-                    cx,
-                ))
-                .child(formatear_tiempo(duracion)),
         )
 }
 

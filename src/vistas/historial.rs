@@ -23,7 +23,7 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         }
         EstadoHistorial::Nada => {
             return contenido.child(mensaje(
-                "Entra con tu cuenta de YouTube (abajo a la izquierda) para ver lo que escuchaste.",
+                "Entra con tu cuenta de YouTube (arriba a la derecha) para ver lo que escuchaste.",
             ));
         }
     };
