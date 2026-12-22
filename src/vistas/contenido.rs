@@ -13,8 +13,10 @@ use crate::vistas::{biblioteca, buscar, cola, explorar, historial};
 pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
     div()
         .id("contenido")
-        // Ocupa el resto del ancho y hace scroll si no cabe
+        // Ocupa el resto del ancho (y nunca más: sin `min_w_0`, un título largo la
+        // ensanchaba más que la ventana) y hace scroll si no cabe
         .flex_1()
+        .min_w_0()
         .h_full()
         .overflow_y_scroll()
         .flex()

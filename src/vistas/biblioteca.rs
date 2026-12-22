@@ -300,6 +300,12 @@ pub fn estantes_del_inicio(app: &Yourust, cx: &Context<Yourust>) -> Option<impl 
     Some(
         div()
             .relative()
+            // Nunca más ancho que la página: si no, lo de adentro lo ensancha, el ancho
+            // medido crece, caben más por página y se ensancha más (y se sale por la
+            // derecha)
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
             .flex()
             .flex_col()
             .gap_8()
@@ -374,6 +380,7 @@ fn dibujar_estante(
     };
 
     div()
+        .min_w_0()
         .flex()
         .flex_col()
         .gap_4()
@@ -521,9 +528,12 @@ fn columnas_de_canciones(
         .chunks(FILAS_POR_COLUMNA)
         .enumerate()
         .map(|(columna, filas)| {
+            // Recortada: si no, un título largo ensancha la columna y la última se sale
+            // por la derecha
             div()
                 .flex_1()
                 .min_w_0()
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -556,6 +566,7 @@ fn columnas_de_canciones(
     }
 
     div()
+        .w_full()
         .flex()
         .flex_row()
         .gap_4()

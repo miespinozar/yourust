@@ -407,8 +407,7 @@ impl Yourust {
         let pedidos_del_sistema = Some(pedidos_del_sistema);
 
         // La caja de la búsqueda: al apretar Enter, busca lo que tenga
-        let caja =
-            cx.new(|cx| CajaTexto::new("Busca canciones o álbumes, o pega un link de YouTube", cx));
+        let caja = cx.new(|cx| CajaTexto::new("Busca o pega un link de YouTube", cx));
         cx.subscribe(&caja, |app, caja, _: &Enviado, cx| {
             let texto = caja
                 .read(cx)

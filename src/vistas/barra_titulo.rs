@@ -37,10 +37,12 @@ pub fn dibujar(app: &Yourust, maximizada: bool, cx: &Context<Yourust>) -> impl I
         .border_color(tema::borde())
         // Arrastrar para mover la ventana (ver `zona_de_arrastre`)
         .map(zona_de_arrastre)
-        // Izquierda: atrás, adelante, recargar
+        // Izquierda: atrás, adelante, recargar. La izquierda y la derecha se reparten
+        // parejo lo que sobra, así el buscador queda al centro (ver `buscador`)
         .child(
             div()
                 .flex_1()
+                .min_w_0()
                 .flex()
                 .flex_row()
                 .items_center()
@@ -69,10 +71,13 @@ pub fn dibujar(app: &Yourust, maximizada: bool, cx: &Context<Yourust>) -> impl I
         )
         // Centro: el buscador
         .child(buscador(app, cx))
-        // Derecha: la cuenta y los botones de la ventana
+        // Derecha: la cuenta y los botones de la ventana. Crece parejo con la izquierda,
+        // pero nunca queda más angosta que lo que tiene: si falta lugar, el que se
+        // achica es el buscador
         .child(
             div()
                 .flex_1()
+                .flex_shrink_0()
                 .flex()
                 .flex_row()
                 .items_center()
@@ -157,8 +162,9 @@ fn buscador(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
             cx.listener(|app, _, window, cx| app.enfocar_busqueda(window, cx)),
         )
         .cursor_text()
-        .flex_1()
-        .max_w(tema::z(ANCHO_BUSCADOR))
+        // Parte con su ancho y se achica (hasta 200) solo si no cabe; no crece
+        .flex_basis(tema::z(ANCHO_BUSCADOR))
+        .flex_shrink(1.0)
         .min_w(tema::z(200.0))
         .flex()
         .flex_row()
@@ -171,9 +177,17 @@ fn buscador(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
         .border_1()
         .border_color(tema::borde())
         .child(Icono::Buscar.dibujar(18.0, tema::texto_suave()))
+        // Recortada: si el buscador queda angosto, el texto (o el de ejemplo) no se sale
+        // por encima de la cuenta
         .child(
-            app.caja
-                .clone(),
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .child(
+                    app.caja
+                        .clone(),
+                ),
         )
 }
 
