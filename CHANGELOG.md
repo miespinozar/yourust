@@ -6,6 +6,7 @@ Todos los cambios de yourust quedan anotados aquí.
 
 ### Cambiado
 - **MPRIS propio** (`src/mpris.rs`): el reproductor del panel de KDE, las teclas multimedia y la pantalla de bloqueo ahora hablan con yourust por D-Bus con nuestro propio código en zbus (como la bandeja), en vez de `souvlaki`, que no sabía contar varias cosas. En Linux sale `souvlaki` de las dependencias; en Windows lo sigue usando "ahora suena" (`src/mpris_windows.rs`). La posición se lee directo del motor cada vez que el escritorio la pide (ya no se le manda "Playing" cada segundo), y la fase solo se avisa cuando cambia.
+- **CI con Node 24**: el workflow de Windows usa `actions/checkout@v7` y `actions/upload-artifact@v7` (antes v4, que corrían en Node 20 y GitHub avisaba que está obsoleto). `Swatinem/rust-cache@v2` ya corre en Node 24. No cambia nada de lo que hace el CI.
 
 ### Agregado
 - **yourust para Windows**: la release trae `yourust-<versión>-windows-x86_64.zip` con el `.exe` listo para abrir, sin instalar nada. Lo arma GitHub Actions en un Windows (`.github/workflows/windows.yml`), porque GPUI compila sus shaders con `fxc.exe`, que solo corre en Windows: al publicar una release se cuelga solo, con su `.sha256`, y en cada pull request se corren clippy y las pruebas en Windows.
