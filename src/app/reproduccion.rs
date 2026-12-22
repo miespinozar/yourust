@@ -10,6 +10,10 @@
 //   aleatorio y toca la lista revuelta desde una al azar. Queda prendido hasta apagarlo.
 // - Aleatorio con repetir todas: al llegar a la última, la cola se revuelve de nuevo
 //   (la que suena queda primera), así cada vuelta sale en otro orden.
+// - Autoplay (un ajuste, prendido de fábrica, como en YouTube Music): con repetir
+//   apagado, cuando empieza la última de la cola se pide la radio de ella y se suma al
+//   final (sin las que ya están). Así la cola no se acaba y la siguiente queda lista
+//   sin pausa. Una canción suelta ya sigue con su radio, y los podcasts no siguen.
 // - Repetir (no / todas / una) lo pregunta la cola cada vez que hace falta saber qué
 //   viene después (ver cola.rs).
 // - Cada vez que cambia lo que viene después, se le avisa al motor: así la canción que
@@ -18,6 +22,7 @@
 //   que la app mira el audio, si llegó al fin del tramo vuelve a su inicio.
 // - Repetir, aleatorio y saltar silencios se guardan (ver ajustes.rs).
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use gpui::{Context, Pixels, Point};
@@ -144,6 +149,140 @@ impl Yourust {
         self.pedir_parecidas(cx);
         self.preparar_siguiente();
         true
+    }
+
+    // ---- Autoplay ----
+
+    /// Si suena la última de la cola y toca seguir con su radio, la pide (una vez por
+    /// canción). Corre cada vez que la app mira el audio.
+    pub(super) fn seguir_con_autoplay(&mut self, cx: &mut Context<Self>) {
+        let es_podcast = self
+            .cola
+            .tipo
+            .as_deref()
+            == Some("Podcast");
+        let toca = self.autoplay
+            && self.repetir == Repetir::No
+            && !self.parar_al_terminar
+            && !es_podcast
+            && self
+                .cola
+                .cancion_suelta()
+                .is_none()
+            && self
+                .cola
+                .actual
+                + 1
+                == self
+                    .cola
+                    .canciones
+                    .len();
+        if !toca {
+            return;
+        }
+        let Some(video_id) = self
+            .cola
+            .actual()
+            .and_then(Cancion::video_id)
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        if self
+            .autoplay_pedido
+            .as_deref()
+            == Some(video_id.as_str())
+        {
+            return;
+        }
+        self.autoplay_pedido = Some(video_id.clone());
+        log::info!("autoplay: se acaba la cola, pidiendo la radio de {video_id}");
+
+        en_segundo_plano(
+            cx,
+            {
+                let video_id = video_id.clone();
+                async move { innertube::radio(&video_id).map_err(texto_del_error) }
+            },
+            move |app, resultado, cx| app.llego_el_autoplay(&video_id, resultado, cx),
+        )
+        .detach();
+    }
+
+    /// Llegó la radio que pidió el autoplay: se suma si la cola sigue terminando en esa
+    /// canción, sin las que ya están en ella
+    fn llego_el_autoplay(
+        &mut self,
+        video_id: &str,
+        resultado: Result<Vec<Cancion>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let al_llegar = std::mem::take(&mut self.autoplay_al_llegar);
+        let sigue_terminando_en_esa = self
+            .cola
+            .canciones
+            .last()
+            .and_then(Cancion::video_id)
+            == Some(video_id);
+        if !sigue_terminando_en_esa || !self.autoplay {
+            return;
+        }
+        let canciones = match resultado {
+            Ok(canciones) => canciones,
+            Err(error) => {
+                log::warn!("autoplay: no se pudo traer la radio de {video_id}: {error}");
+                return;
+            }
+        };
+        let ya_estan: HashSet<&str> = self
+            .cola
+            .canciones
+            .iter()
+            .filter_map(Cancion::video_id)
+            .collect();
+        let nuevas: Vec<Cancion> = canciones
+            .into_iter()
+            .filter(|cancion| {
+                cancion
+                    .video_id()
+                    .is_none_or(|id| !ya_estan.contains(id))
+            })
+            .collect();
+        log::info!("autoplay: {} canciones más", nuevas.len());
+        if nuevas.is_empty() {
+            return;
+        }
+        self.sumar_al_final(nuevas);
+        // Si la cola ya se había acabado (y nada suena), sigue con la primera que llegó
+        let detenido = self
+            .audio
+            .estado
+            .fase()
+            == Fase::Detenido;
+        if al_llegar
+            && detenido
+            && self
+                .cola
+                .avanzar(self.repetir)
+        {
+            self.tocar_actual();
+        } else {
+            self.preparar_siguiente();
+        }
+        self.pedir_portadas(cx);
+        cx.notify();
+    }
+
+    /// El interruptor del autoplay (en las opciones)
+    pub fn alternar_autoplay(&mut self, cx: &mut Context<Self>) {
+        self.autoplay = !self.autoplay;
+        self.autoplay_al_llegar = false;
+        if self.autoplay {
+            // Que vuelva a mirar la que suena, aunque ya se hubiera pedido
+            self.autoplay_pedido = None;
+        }
+        self.guardar_ajustes();
+        cx.notify();
     }
 
     // ---- Los botones ----
@@ -554,6 +693,21 @@ impl Yourust {
         {
             self.tocar_actual();
             cx.notify();
+        } else if self.autoplay
+            && self
+                .autoplay_pedido
+                .is_some()
+            && self
+                .autoplay_pedido
+                .as_deref()
+                == self
+                    .cola
+                    .actual()
+                    .and_then(Cancion::video_id)
+        {
+            // Se acabó la cola antes de que llegara la radio del autoplay: sigue cuando
+            // llegue
+            self.autoplay_al_llegar = true;
         }
     }
 
@@ -568,6 +722,7 @@ impl Yourust {
             repetir: self.repetir,
             aleatorio: self.aleatorio,
             aleatorio_inteligente: self.aleatorio_inteligente,
+            autoplay: self.autoplay,
             saltar_silencios: self
                 .audio
                 .estado

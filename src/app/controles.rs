@@ -316,6 +316,8 @@ impl Yourust {
                     if app.revolver_al_dar_la_vuelta(cx) {
                         cx.notify();
                     }
+                    // Con repetir apagado, que la cola no se acabe
+                    app.seguir_con_autoplay(cx);
                     // Reintenta las portadas que fallaron (cada una espera 30 s)
                     if cambio_de_fase {
                         app.pedir_portadas(cx);

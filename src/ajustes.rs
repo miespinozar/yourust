@@ -25,6 +25,8 @@ pub struct Ajustes {
     pub aleatorio: bool,
     /// Con el aleatorio, meter canciones parecidas a la cola (ver app/reproduccion.rs)
     pub aleatorio_inteligente: bool,
+    /// Cuando se acaba la cola, seguir con la radio de la última (ver app/reproduccion.rs)
+    pub autoplay: bool,
     pub saltar_silencios: bool,
     pub velocidad: f32,
     pub mantener_tono: bool,
@@ -57,6 +59,7 @@ impl Default for Ajustes {
             repetir: Repetir::No,
             aleatorio: false,
             aleatorio_inteligente: false,
+            autoplay: true,
             saltar_silencios: false,
             velocidad: 1.0,
             mantener_tono: true,
@@ -119,6 +122,9 @@ impl Ajustes {
             aleatorio_inteligente: valor["aleatorio_inteligente"]
                 .as_bool()
                 .unwrap_or(de_fabrica.aleatorio_inteligente),
+            autoplay: valor["autoplay"]
+                .as_bool()
+                .unwrap_or(de_fabrica.autoplay),
             saltar_silencios: valor["saltar_silencios"]
                 .as_bool()
                 .unwrap_or(de_fabrica.saltar_silencios),
@@ -173,6 +179,7 @@ impl Ajustes {
             "repetir": repetir,
             "aleatorio": self.aleatorio,
             "aleatorio_inteligente": self.aleatorio_inteligente,
+            "autoplay": self.autoplay,
             "saltar_silencios": self.saltar_silencios,
             "velocidad": self.velocidad,
             "mantener_tono": self.mantener_tono,
@@ -219,6 +226,7 @@ mod pruebas {
             repetir: Repetir::Una,
             aleatorio: true,
             aleatorio_inteligente: true,
+            autoplay: false,
             saltar_silencios: true,
             velocidad: 1.25,
             mantener_tono: false,
