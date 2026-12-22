@@ -1,12 +1,24 @@
 // yourust: cliente nativo de YouTube Music hecho con GPUI.
 // Este archivo solo abre la ventana; la app en sí está en app.rs.
 
+// En Windows, el .exe de la release no abre una consola negra al lado de la ventana
+// (en debug sí, para ver el registro)
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod ajustes;
 mod app;
 mod artista;
+// Los atajos globales usan un portal de Linux: en Windows todavía no hay
+#[cfg(target_os = "linux")]
 mod atajos;
 mod audio;
 mod azar;
+// La bandeja y abrir al iniciar sesión son distintos en cada sistema, pero por fuera
+// se usan igual (las mismas funciones con los mismos nombres)
+#[cfg(target_os = "linux")]
+mod bandeja;
+#[cfg(windows)]
+#[path = "bandeja_windows.rs"]
 mod bandeja;
 mod biblioteca;
 mod cache;
@@ -20,11 +32,24 @@ mod escuchas;
 mod explorar;
 mod fondo;
 mod iconos;
+#[cfg(target_os = "linux")]
+mod inicio_sesion;
+#[cfg(windows)]
+#[path = "inicio_sesion_windows.rs"]
 mod inicio_sesion;
 mod innertube;
 mod karaoke;
 mod letras;
 mod limitador;
+// Lo poco de Win32 que usan la bandeja y "ahora suena" en Windows
+#[cfg(windows)]
+mod mensajes_windows;
+// Las teclas multimedia y "ahora suena": MPRIS en Linux, SMTC en Windows (por fuera se
+// usan igual)
+#[cfg(target_os = "linux")]
+mod mpris;
+#[cfg(windows)]
+#[path = "mpris_windows.rs"]
 mod mpris;
 mod notificaciones;
 mod opus;

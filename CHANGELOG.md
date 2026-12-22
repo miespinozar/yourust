@@ -5,9 +5,15 @@ Todos los cambios de yourust quedan anotados aquí.
 ## [Sin publicar]
 
 ### Cambiado
-- **MPRIS propio** (`src/mpris.rs`): el reproductor del panel de KDE, las teclas multimedia y la pantalla de bloqueo ahora hablan con yourust por D-Bus con nuestro propio código en zbus (como la bandeja), en vez de `souvlaki`, que no sabía contar varias cosas. Sale `souvlaki` de las dependencias. La posición se lee directo del motor cada vez que el escritorio la pide (ya no se le manda "Playing" cada segundo), y la fase solo se avisa cuando cambia.
+- **MPRIS propio** (`src/mpris.rs`): el reproductor del panel de KDE, las teclas multimedia y la pantalla de bloqueo ahora hablan con yourust por D-Bus con nuestro propio código en zbus (como la bandeja), en vez de `souvlaki`, que no sabía contar varias cosas. En Linux sale `souvlaki` de las dependencias; en Windows lo sigue usando "ahora suena" (`src/mpris_windows.rs`). La posición se lee directo del motor cada vez que el escritorio la pide (ya no se le manda "Playing" cada segundo), y la fase solo se avisa cuando cambia.
 
 ### Agregado
+- **yourust para Windows**: la release trae `yourust-<versión>-windows-x86_64.zip` con el `.exe` listo para abrir, sin instalar nada. Lo arma GitHub Actions en un Windows (`.github/workflows/windows.yml`), porque GPUI compila sus shaders con `fxc.exe`, que solo corre en Windows: al publicar una release se cuelga solo, con su `.sha256`, y en cada pull request se corren clippy y las pruebas en Windows.
+- **"Ahora suena" de Windows**: el cuadrito que sale al subir el volumen y la pantalla de bloqueo muestran la canción, el artista y la portada, con play, pausa, siguiente y anterior, y andan las teclas multimedia. Va con `souvlaki`, que usa SMTC en Windows (`src/mpris_windows.rs`); como Windows lo pide por ventana y la de la app se cierra al irse a la bandeja, se le da una ventana escondida propia.
+- **Bandeja en Windows**: el ícono junto al reloj, con la canción en su globito. Clic: trae o esconde la ventana; clic del medio: play / pausa; clic derecho: Reproducir o Pausar, Siguiente, Anterior, Mostrar yourust y Salir. Con `tray-icon`.
+- **Abrir al iniciar sesión en Windows**: se anota en la clave `Run` del registro (la misma que muestra Configuración › Aplicaciones › Inicio), y parte escondido en la bandeja.
+- **Vidrio y acento en Windows**: el vidrio usa el efecto acrílico del sistema, y el acento "como el sistema" sale del color de Configuración › Personalización › Colores.
+- La ventana en Windows: el sistema le pone las esquinas redondeadas, la sombra y los bordes para cambiar el tamaño; la barra de título y el mini reproductor se arrastran como cualquier ventana (doble clic maximiza). La fuente de siempre es Segoe UI, y el `.exe` lleva el ícono de la placa oxidada (`assets/icono/yourust.ico`, metido por `build.rs`), que también usan la barra de tareas y la bandeja.
 - **Aleatorio y repetir desde el widget**: el reproductor de Plasma (y widgets como plasmusic-toolbar) puede ver y cambiar el aleatorio (`Shuffle`) y el repetir (`LoopStatus`: no, todas o una), y se entera cuando se cambian desde la app. Antes el widget preguntaba y yourust contestaba "propiedad desconocida".
 - **El ícono de yourust en el widget**: se le dice al escritorio cuál es el `.desktop` de la app (`DesktopEntry`), así muestra nuestro ícono en vez de uno genérico.
 - **La barrita del widget salta al tiro**: cuando se adelanta (desde la app, el widget o las teclas), se avisa con la señal `Seeked`, en vez de que el widget se entere hasta un segundo después.
@@ -15,6 +21,10 @@ Todos los cambios de yourust quedan anotados aquí.
 ### Arreglado
 - **Volumen en el reproductor de Plasma**: yourust le cuenta al sistema en qué volumen está, al partir y cada vez que cambia. Antes el widget creía que siempre estaba al 100%: el scroll sobre él saltaba raro (quedaba pegado cerca del 95%) y no se enteraba de lo que se movía desde la app.
 - **Portada para fondos de pantalla y widgets**: cuando la portada de la canción termina de llegar a la caché, se le vuelve a avisar al sistema con el archivo (`file://`) en vez del link de internet. Hay fondos de pantalla, la pantalla de bloqueo y widgets que solo muestran portadas que son archivos, y como la primera vez casi siempre iba el link, se quedaban sin portada.
+
+### Notas
+- En Windows, la sesión va en el Administrador de credenciales partida en trozos (`sesion-youtube-1`, `-2`…), porque guarda como mucho 2.560 bytes por clave y las cookies de YouTube son más largas. En Linux sigue igual.
+- En Windows todavía no hay atajos globales ni notificaciones al cambiar de canción (Windows pide instalar la app con su nombre para eso; la canción igual se ve en "ahora suena").
 
 ## [0.1.1] - 2026-12-16
 
