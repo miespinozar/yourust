@@ -245,6 +245,13 @@ pub struct Yourust {
     pub aleatorio_inteligente: bool,
     /// La canción (por video) cuyas parecidas se pidieron: solo esas se meten
     parecidas_pedidas: Option<String>,
+    /// Si al acabarse la cola sigue con la radio de la última (ver app/reproduccion.rs)
+    pub autoplay: bool,
+    /// La última canción (por video) cuya radio pidió el autoplay: se pide una vez
+    autoplay_pedido: Option<String>,
+    /// La cola se acabó y quedó detenida esperando la radio del autoplay: cuando
+    /// llegue, sigue sonando
+    autoplay_al_llegar: bool,
     /// Repetir de A a B: el tramo marcado, si hay (ver tramo.rs)
     tramo: Option<Tramo>,
     /// El menú del clic derecho en la barra de progreso, si está abierto: dónde se
@@ -414,6 +421,9 @@ impl Yourust {
             orden_original: None,
             aleatorio_inteligente: ajustes.aleatorio_inteligente,
             parecidas_pedidas: None,
+            autoplay: ajustes.autoplay,
+            autoplay_pedido: None,
+            autoplay_al_llegar: false,
             tramo: None,
             menu_tramo: None,
             parar_al_terminar: false,

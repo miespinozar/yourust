@@ -371,6 +371,15 @@ fn opciones(app: &Yourust, cx: &Context<Yourust>) -> AnyElement {
             cx,
             |app, cx| app.alternar_aleatorio_inteligente(cx),
         ))
+        // El autoplay (ver app/reproduccion.rs)
+        .child(fila_interruptor(
+            "autoplay",
+            "Autoplay",
+            "Cuando se acaba la cola (con repetir apagado), sigue con canciones parecidas a la última.",
+            app.autoplay,
+            cx,
+            |app, cx| app.alternar_autoplay(cx),
+        ))
         // Saltar silencios
         .child(fila_interruptor(
             "saltar-silencios",
