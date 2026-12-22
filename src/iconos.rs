@@ -31,6 +31,11 @@ pub enum Icono {
     // Las flechas de los estantes del inicio
     Izquierda,
     Derecha,
+    // La barra de arriba y la lateral
+    Recargar,
+    Menu,
+    Ajustes,
+    Cuenta,
     /// Una canción que el aleatorio inteligente metió en la cola
     Parecida,
     /// Repetir todas
@@ -85,6 +90,10 @@ impl Icono {
             Icono::Radio => "iconos/radio.svg",
             Icono::Izquierda => "iconos/chevron-left.svg",
             Icono::Derecha => "iconos/chevron-right.svg",
+            Icono::Recargar => "iconos/refresh-cw.svg",
+            Icono::Menu => "iconos/menu.svg",
+            Icono::Ajustes => "iconos/settings.svg",
+            Icono::Cuenta => "iconos/circle-user-round.svg",
             Icono::Parecida => "iconos/sparkles.svg",
             Icono::Repetir => "iconos/repeat.svg",
             Icono::RepetirUna => "iconos/repeat-1.svg",
@@ -198,6 +207,22 @@ const ARCHIVOS: &[(&str, &[u8])] = &[
     (
         "iconos/chevron-right.svg",
         include_bytes!("../assets/iconos/chevron-right.svg"),
+    ),
+    (
+        "iconos/refresh-cw.svg",
+        include_bytes!("../assets/iconos/refresh-cw.svg"),
+    ),
+    (
+        "iconos/menu.svg",
+        include_bytes!("../assets/iconos/menu.svg"),
+    ),
+    (
+        "iconos/settings.svg",
+        include_bytes!("../assets/iconos/settings.svg"),
+    ),
+    (
+        "iconos/circle-user-round.svg",
+        include_bytes!("../assets/iconos/circle-user-round.svg"),
     ),
     (
         "iconos/repeat.svg",

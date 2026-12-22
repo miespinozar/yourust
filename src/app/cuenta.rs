@@ -79,8 +79,10 @@ impl Yourust {
                             })
                             .detach();
                         }
-                        // Con la cuenta lista, su biblioteca y su inicio
+                        // Con la cuenta lista, su biblioteca y su inicio (y los ánimos,
+                        // que con la cuenta vienen pensados para ella)
                         app.pedir_biblioteca(cx);
+                        app.pedir_animos_del_inicio(cx);
                         EstadoCuenta::Lista(cuenta)
                     }
                     Err(error) => {

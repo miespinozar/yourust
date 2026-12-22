@@ -38,6 +38,8 @@ impl Yourust {
             return;
         }
 
+        // La caja está en la barra de arriba: se puede buscar desde cualquier página
+        self.pagina = Pagina::Buscar;
         self.busqueda = Busqueda::Buscando(texto.clone());
         cx.notify();
 

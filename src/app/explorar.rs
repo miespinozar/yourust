@@ -141,6 +141,7 @@ impl Yourust {
         }
         self.pagina = Pagina::Animo;
         self.animo = EstadoAnimo::Cargando(params.to_owned());
+        self.params_del_animo = Some(params.to_owned());
         cx.notify();
 
         let params = params.to_owned();

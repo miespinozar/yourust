@@ -51,6 +51,8 @@ pub struct Ajustes {
     pub modo: tema::Modo,
     /// Que la X esconda la ventana en la bandeja en vez de cerrar la app
     pub cerrar_a_la_bandeja: bool,
+    /// La barra lateral recogida: solo los íconos (el ☰ la abre y la cierra)
+    pub barra_lateral_chica: bool,
 }
 
 impl Default for Ajustes {
@@ -74,6 +76,7 @@ impl Default for Ajustes {
             vidrio: None,
             modo: tema::Modo::Oscuro,
             cerrar_a_la_bandeja: true,
+            barra_lateral_chica: false,
         }
     }
 }
@@ -166,6 +169,9 @@ impl Ajustes {
             cerrar_a_la_bandeja: valor["cerrar_a_la_bandeja"]
                 .as_bool()
                 .unwrap_or(de_fabrica.cerrar_a_la_bandeja),
+            barra_lateral_chica: valor["barra_lateral_chica"]
+                .as_bool()
+                .unwrap_or(de_fabrica.barra_lateral_chica),
         }
     }
 
@@ -194,6 +200,7 @@ impl Ajustes {
             "vidrio": self.vidrio.map(tema::Vidrio::clave),
             "modo": self.modo.clave(),
             "cerrar_a_la_bandeja": self.cerrar_a_la_bandeja,
+            "barra_lateral_chica": self.barra_lateral_chica,
         })
     }
 }
@@ -243,6 +250,7 @@ mod pruebas {
             vidrio: Some(tema::Vidrio::Medio),
             modo: tema::Modo::Sistema,
             cerrar_a_la_bandeja: false,
+            barra_lateral_chica: true,
         };
         assert_eq!(Ajustes::leer(&ajustes.escribir()), ajustes);
     }

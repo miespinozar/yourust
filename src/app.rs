@@ -26,6 +26,7 @@ use crate::cancion::Cancion;
 use crate::cola::{Cola, Repetir};
 use crate::enlace::{self, Enlace};
 use crate::escuchas::Escucha;
+use crate::explorar::Animo;
 use crate::fondo::{self, Paleta};
 use crate::iconos::Icono;
 use crate::inicio_sesion;
@@ -52,6 +53,7 @@ mod explorar;
 mod historial;
 mod imagenes;
 mod letra;
+mod navegacion;
 mod playlists;
 mod podcasts;
 mod reproduccion;
@@ -60,6 +62,7 @@ mod ventana;
 
 pub use explorar::{EstadoAnimo, EstadoExplorar};
 pub use historial::EstadoHistorial;
+use navegacion::Navegacion;
 pub use playlists::{Dialogo, EstadoPlaylist, PlaylistAbierta};
 pub use podcasts::EstadoPodcast;
 
@@ -310,6 +313,16 @@ pub struct Yourust {
     limites_ventana: Option<WindowBounds>,
     /// Que la X esconda la ventana en la bandeja en vez de cerrar la app
     cerrar_a_la_bandeja: bool,
+    /// La barra lateral recogida (solo íconos)
+    pub barra_lateral_chica: bool,
+    /// Los ánimos de los chips de arriba del inicio (los primeros de Explorar)
+    pub animos_del_inicio: Vec<Animo>,
+    /// Los `params` del ánimo abierto (para volver a él con atrás o recargarlo)
+    params_del_animo: Option<String>,
+    /// Atrás y adelante (ver app/navegacion.rs)
+    navegacion: Navegacion,
+    /// Si está abierto el menú de la cuenta (arriba a la derecha)
+    pub menu_cuenta: bool,
     /// Si yourust se abre al iniciar sesión (ver inicio_sesion.rs)
     al_iniciar_sesion: bool,
     /// Las canciones cuyo me gusta se le está mandando a YouTube (por video),
@@ -464,6 +477,11 @@ impl Yourust {
             abriendo_ventana: false,
             limites_ventana: None,
             cerrar_a_la_bandeja: ajustes.cerrar_a_la_bandeja,
+            barra_lateral_chica: ajustes.barra_lateral_chica,
+            animos_del_inicio: Vec::new(),
+            params_del_animo: None,
+            navegacion: Navegacion::default(),
+            menu_cuenta: false,
             al_iniciar_sesion: inicio_sesion::prendido(),
             me_gusta_enviando: HashSet::new(),
         };
@@ -485,6 +503,9 @@ impl Yourust {
             cache::recortar(cache::LETRAS, cache::TOPE_LETRAS);
         })
         .detach();
+
+        // Los chips de ánimos de arriba del inicio
+        app.pedir_animos_del_inicio(cx);
 
         // Si vino un link, cargar su álbum o canción (si no, la cola queda vacía)
         if let Ok(texto) = std::env::var(VARIABLE_ENLACE)
@@ -565,6 +586,8 @@ impl Render for Yourust {
         tema::poner_sistema_claro(tema::apariencia_clara(window.appearance()));
         // El zoom: los textos y espacios de GPUI van en rems
         window.set_rem_size(tema::rem());
+        // Para atrás y adelante: dónde se está ahora
+        self.anotar_lugar();
 
         // El fondo de toda la app, si el tema pide la portada detrás de las páginas. Con
         // el vidrio, deja ver el escritorio.
@@ -585,7 +608,9 @@ impl Render for Yourust {
         });
 
         let app = div()
-            // Ventana completa, en columna: barra de título, cuerpo y reproductor
+            // Ventana completa, en columna: el cuerpo y, abajo, el reproductor. El cuerpo
+            // es la barra lateral a todo lo alto y, a su derecha, la barra de arriba
+            // (que es también la de título) y la página.
             .size_full()
             .flex()
             .flex_col()
@@ -603,9 +628,7 @@ impl Render for Yourust {
             })
             // Atrás de todo, el fondo de las páginas (si el tema pide uno)
             .children(fondo_de_paginas)
-            // Barra de título propia
-            .child(barra_titulo::dibujar(window.is_maximized()))
-            // Cuerpo: barra lateral + contenido
+            // Cuerpo: barra lateral + barra de arriba y página
             .child(
                 div()
                     .flex_1()
@@ -613,28 +636,14 @@ impl Render for Yourust {
                     .flex_row()
                     .min_h_0()
                     .child(barra_lateral::dibujar(self, cx))
-                    // "Ahora suena" ocupa el lugar de la página
-                    .when(self.pagina == Pagina::AhoraSuena, |cuerpo| {
-                        cuerpo.child(ahora_suena::dibujar(self, cx))
-                    })
-                    // La página de artista también ocupa el lugar de la página
-                    .when(self.pagina == Pagina::Artista, |cuerpo| {
-                        cuerpo.child(vista_artista::dibujar(self, cx))
-                    })
-                    // Y la de una playlist
-                    .when(self.pagina == Pagina::Playlist, |cuerpo| {
-                        cuerpo.child(vista_playlist::dibujar(self, cx))
-                    })
-                    // Y la de un podcast
-                    .when(self.pagina == Pagina::Podcast, |cuerpo| {
-                        cuerpo.child(vista_podcast::dibujar(self, cx))
-                    })
-                    .when(
-                        self.pagina != Pagina::AhoraSuena
-                            && self.pagina != Pagina::Artista
-                            && self.pagina != Pagina::Playlist
-                            && self.pagina != Pagina::Podcast,
-                        |cuerpo| cuerpo.child(contenido::dibujar(self, cx)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(barra_titulo::dibujar(self, window.is_maximized(), cx))
+                            .child(self.dibujar_pagina(cx)),
                     ),
             )
             // Reproductor
@@ -645,5 +654,39 @@ impl Render for Yourust {
 
         // Esquinas, sombra y bordes para cambiar el tamaño
         marco::envolver(window, app)
+    }
+}
+
+impl Yourust {
+    /// La página que se está viendo, debajo de la barra de arriba
+    fn dibujar_pagina(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_row()
+            // "Ahora suena" ocupa el lugar de la página
+            .when(self.pagina == Pagina::AhoraSuena, |cuerpo| {
+                cuerpo.child(ahora_suena::dibujar(self, cx))
+            })
+            // La página de artista también ocupa el lugar de la página
+            .when(self.pagina == Pagina::Artista, |cuerpo| {
+                cuerpo.child(vista_artista::dibujar(self, cx))
+            })
+            // Y la de una playlist
+            .when(self.pagina == Pagina::Playlist, |cuerpo| {
+                cuerpo.child(vista_playlist::dibujar(self, cx))
+            })
+            // Y la de un podcast
+            .when(self.pagina == Pagina::Podcast, |cuerpo| {
+                cuerpo.child(vista_podcast::dibujar(self, cx))
+            })
+            .when(
+                self.pagina != Pagina::AhoraSuena
+                    && self.pagina != Pagina::Artista
+                    && self.pagina != Pagina::Playlist
+                    && self.pagina != Pagina::Podcast,
+                |cuerpo| cuerpo.child(contenido::dibujar(self, cx)),
+            )
     }
 }

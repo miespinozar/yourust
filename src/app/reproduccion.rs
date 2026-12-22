@@ -752,6 +752,7 @@ impl Yourust {
             vidrio: tema::vidrio(),
             modo: tema::modo(),
             cerrar_a_la_bandeja: self.cerrar_a_la_bandeja,
+            barra_lateral_chica: self.barra_lateral_chica,
         }
         .guardar();
     }
