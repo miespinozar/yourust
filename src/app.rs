@@ -267,6 +267,12 @@ pub struct Yourust {
     pub letras: HashMap<String, EstadoLetra>,
     /// El scroll de la letra en "Ahora suena", y la línea que se dejó al centro
     pub scroll_letra: ScrollHandle,
+    /// Cuánto miden de ancho los estantes del inicio (lo anota la vista al dibujarlos),
+    /// para repartirlos en páginas (ver vistas/biblioteca.rs)
+    pub ancho_estantes: Rc<Cell<Pixels>>,
+    /// En qué página va cada estante del inicio (por su título; los que no están van
+    /// en la primera)
+    pub paginas_de_estantes: HashMap<String, usize>,
     linea_centrada: Option<(String, usize)>,
     /// Dónde quedó dibujada cada barra en la pantalla, para saber
     /// a qué punto de la barra corresponde un clic (ver `deslizador`)
@@ -437,6 +443,8 @@ impl Yourust {
             pagina_antes_del_animo: Pagina::Explorar,
             letras: HashMap::new(),
             scroll_letra: ScrollHandle::new(),
+            ancho_estantes: Rc::new(Cell::new(Pixels::ZERO)),
+            paginas_de_estantes: HashMap::new(),
             linea_centrada: None,
             limites_progreso: Rc::default(),
             limites_volumen: Rc::default(),

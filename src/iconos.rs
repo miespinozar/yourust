@@ -28,6 +28,9 @@ pub enum Icono {
     /// Aleatorio (mezclar la cola)
     Aleatorio,
     Radio,
+    // Las flechas de los estantes del inicio
+    Izquierda,
+    Derecha,
     /// Una canción que el aleatorio inteligente metió en la cola
     Parecida,
     /// Repetir todas
@@ -80,6 +83,8 @@ impl Icono {
             Icono::MiniReproductor => "iconos/picture-in-picture-2.svg",
             Icono::Aleatorio => "iconos/shuffle.svg",
             Icono::Radio => "iconos/radio.svg",
+            Icono::Izquierda => "iconos/chevron-left.svg",
+            Icono::Derecha => "iconos/chevron-right.svg",
             Icono::Parecida => "iconos/sparkles.svg",
             Icono::Repetir => "iconos/repeat.svg",
             Icono::RepetirUna => "iconos/repeat-1.svg",
@@ -185,6 +190,14 @@ const ARCHIVOS: &[(&str, &[u8])] = &[
     (
         "iconos/radio.svg",
         include_bytes!("../assets/iconos/radio.svg"),
+    ),
+    (
+        "iconos/chevron-left.svg",
+        include_bytes!("../assets/iconos/chevron-left.svg"),
+    ),
+    (
+        "iconos/chevron-right.svg",
+        include_bytes!("../assets/iconos/chevron-right.svg"),
     ),
     (
         "iconos/repeat.svg",

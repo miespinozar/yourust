@@ -379,4 +379,51 @@ impl Yourust {
                 .insert(0, cancion.clone());
         }
     }
+
+    // ---- Los estantes del inicio ----
+
+    /// Las flechas ‹ › de un estante: `paso` páginas para adelante (o para atrás, si es
+    /// negativo). La vista no deja pasarse del final.
+    pub fn mover_estante(&mut self, titulo: &str, paso: isize, cx: &mut Context<Self>) {
+        let pagina = self
+            .paginas_de_estantes
+            .entry(titulo.to_owned())
+            .or_default();
+        *pagina = pagina.saturating_add_signed(paso);
+        cx.notify();
+    }
+
+    /// "Tocar todo" de un estante de canciones: suenan todas, desde la primera
+    pub fn tocar_estante(&mut self, titulo: &str, cx: &mut Context<Self>) {
+        let EstadoBiblioteca::Lista(cargada) = &self.biblioteca else {
+            return;
+        };
+        let Some(estante) = cargada
+            .inicio
+            .iter()
+            .find(|estante| estante.titulo == titulo)
+        else {
+            return;
+        };
+        let canciones: Vec<Cancion> = estante
+            .tarjetas
+            .iter()
+            .filter_map(|tarjeta| match &tarjeta.destino {
+                Destino::Cancion(cancion) => Some(cancion.clone()),
+                _ => None,
+            })
+            .collect();
+        if canciones.is_empty() {
+            return;
+        }
+        self.tocar_cola(
+            Cola {
+                tipo: Some("Lista".into()),
+                titulo: Some(titulo.to_owned()),
+                canciones,
+                ..Cola::default()
+            },
+            cx,
+        );
+    }
 }
