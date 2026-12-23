@@ -34,7 +34,7 @@
 - Letras sincronizadas de [LRCLib](https://lrclib.net), en modo karaoke. Clic en una línea para saltar a ese punto.
 
 **Verse bien**
-- 31 temas, la mayoría de la comunidad (cada uno con el crédito de su autor), en modo claro u oscuro, o como el sistema.
+- 4 temas (yourust, Teto, Clásico y Ventanitas, con el acento del escritorio), en modo claro u oscuro, o como el sistema.
 - Fondo de vidrio: la ventana queda translúcida y KWin desenfoca el escritorio detrás.
 - Ventana propia sin marco, zoom y un mini reproductor en su propia ventanita.
 - Tema propio con tus colores, a mano o desde [pywal](https://github.com/dylanaraps/pywal) (`scripts/tema-desde-pywal.sh`).
@@ -122,7 +122,6 @@ cargo test -- --ignored --skip con_la_sesion --skip la_cuenta
 - Ferris, del ícono, es de dominio público ([rustacean.net](https://rustacean.net)).
 - El solver [EJS de yt-dlp](https://github.com/yt-dlp/ejs) (Unlicense, con meriyah ISC y astring MIT adentro), corriendo en QuickJS.
 - Fuentes Inter, Figtree y DM Sans (SIL Open Font License).
-- Los temas de la comunidad, cada uno con el nombre de su autor en Ajustes › Temas.
 - Las letras, de [LRCLib](https://lrclib.net).
 
 ## Licencia

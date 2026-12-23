@@ -106,9 +106,9 @@ impl Render for MiniReproductor {
             .relative()
             .rounded_lg()
             .overflow_hidden()
-            // Con el vidrio, el fondo es solo el de la portada: dos translúcidos
-            // juntos taparían más de la cuenta
-            .when(tema::vidrio().is_none(), |mini| {
+            // Con el vidrio (o la Mica), el fondo es solo el de la portada: dos
+            // translúcidos juntos taparían más de la cuenta
+            .when(!tema::hay_transparencia(), |mini| {
                 mini.bg(tema::fondo_barras())
             })
             // El fondo con los colores de la portada (el mismo de "Ahora suena")

@@ -4,6 +4,15 @@ Todos los cambios de yourust quedan anotados aquí.
 
 ## [Sin publicar]
 
+### Cambiado
+- **Solo los temas de la casa**: quedan yourust, Teto, Clásico y Ventanitas; se van los 27 temas de la comunidad. Si tenías uno de esos elegido, la app vuelve a yourust. El tema propio sigue igual (con la distribución del reproductor, la cajita y el ancho máximo incluidos). Teto ahora lleva la barra del reproductor flotando como píldora, con los botones a la izquierda y la canción al centro (1200 px como mucho). Las barras flotantes tienen más aire: un poco de espacio arriba, para separarlas de la página, y más relleno a los lados, para que el progreso no toque las curvas.
+
+### Agregado
+- **Mica en Windows 11**: en Ajustes › Temas › Fondo de la ventana, además de Sólido y Acrílico (el vidrio, que en Windows es el acrílico: desenfoca lo que hay detrás), aparecen Mica y Mica alternativo, los materiales de Windows 11 que tiñen la ventana con el fondo de pantalla, como el Explorador. Solo salen desde Windows 11 22H2 (build 22621, que es desde cuando GPUI los pide); en Linux sigue el vidrio de KWin. Se guarda en los ajustes (`mica`).
+
+### Arreglado
+- **El modo claro con vidrio no se leía**: con mucha transparencia, el vidrio blanco sobre un escritorio oscuro quedaba gris oscuro y el texto negro casi no se veía. En claro, ahora el fondo tapa como mínimo un 80% (como los paneles claros de Plasma), así el texto y el texto suave se leen con cualquier transparencia y cualquier escritorio. El modo oscuro queda igual.
+
 ## [0.2.0] - 2026-12-22
 
 ### Cambiado

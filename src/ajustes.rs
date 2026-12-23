@@ -47,6 +47,8 @@ pub struct Ajustes {
     pub zoom: u32,
     /// El fondo de la ventana como vidrio (`None`: sólido)
     pub vidrio: Option<tema::Vidrio>,
+    /// El fondo de la ventana con Mica, en Windows 11 (va en vez del vidrio)
+    pub mica: Option<tema::Mica>,
     /// Claro, oscuro o como el sistema
     pub modo: tema::Modo,
     /// Que la X esconda la ventana en la bandeja en vez de cerrar la app
@@ -74,6 +76,7 @@ impl Default for Ajustes {
             efecto_letra: None,
             zoom: 100,
             vidrio: None,
+            mica: None,
             modo: tema::Modo::Oscuro,
             cerrar_a_la_bandeja: true,
             barra_lateral_chica: false,
@@ -162,6 +165,9 @@ impl Ajustes {
             vidrio: valor["vidrio"]
                 .as_str()
                 .and_then(tema::Vidrio::desde_clave),
+            mica: valor["mica"]
+                .as_str()
+                .and_then(tema::Mica::desde_clave),
             modo: valor["modo"]
                 .as_str()
                 .and_then(tema::Modo::desde_clave)
@@ -198,6 +204,7 @@ impl Ajustes {
             "efecto_letra": self.efecto_letra,
             "zoom": self.zoom,
             "vidrio": self.vidrio.map(tema::Vidrio::clave),
+            "mica": self.mica.map(tema::Mica::clave),
             "modo": self.modo.clave(),
             "cerrar_a_la_bandeja": self.cerrar_a_la_bandeja,
             "barra_lateral_chica": self.barra_lateral_chica,
@@ -248,6 +255,7 @@ mod pruebas {
             efecto_letra: Some("brillo".into()),
             zoom: 125,
             vidrio: Some(tema::Vidrio::Medio),
+            mica: Some(tema::Mica::Alternativo),
             modo: tema::Modo::Sistema,
             cerrar_a_la_bandeja: false,
             barra_lateral_chica: true,
