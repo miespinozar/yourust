@@ -80,11 +80,20 @@ pub fn dibujar(app: &Yourust, cx: &Context<Yourust>) -> impl IntoElement {
                 .border_t_1()
                 .border_color(tema::borde())
         })
-        // Flotando: separada de los bordes, redondeada y con sombra
+        // Flotando: separada de los bordes (y un poco de la página, arriba), redondeada,
+        // con sombra y más relleno a los lados, para que el progreso no toque las curvas
         .when(barra.flotante, |flotante| {
             flotante
                 .mx(tema::z(barra.margen[0]))
                 .mb(tema::z(barra.margen[1]))
+                .mt(tema::z(barra.margen[1] / 2.0))
+                .px(tema::z(
+                    barra
+                        .radio
+                        .min(ALTO_MINIMO)
+                        / 2.0
+                        + 8.0,
+                ))
                 .rounded(tema::z(barra.radio))
                 .border_1()
                 .border_color(tema::borde())
