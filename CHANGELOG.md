@@ -4,6 +4,12 @@ Todos los cambios de yourust quedan anotados aquí.
 
 ## [Sin publicar]
 
+### Cambiado
+- **Solo los temas de la casa**: quedan yourust, Teto, Clásico y Ventanitas; se van los 27 temas de la comunidad. Si tenías uno de esos elegido, la app vuelve a yourust. El tema propio sigue igual (con la distribución del reproductor, la cajita y el ancho máximo incluidos).
+
+### Arreglado
+- **El modo claro con vidrio no se leía**: con mucha transparencia, el vidrio blanco sobre un escritorio oscuro quedaba gris oscuro y el texto negro casi no se veía. En claro, ahora el fondo tapa como mínimo un 80% (como los paneles claros de Plasma), así el texto y el texto suave se leen con cualquier transparencia y cualquier escritorio. El modo oscuro queda igual.
+
 ## [0.2.0] - 2026-12-22
 
 ### Cambiado
