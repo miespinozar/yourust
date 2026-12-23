@@ -10,6 +10,22 @@ use crate::tema::{self, EfectoLetra, Modo, Tema, Vidrio};
 use crate::vistas::ajustes::FilaAjuste;
 use crate::vistas::dialogo::chip;
 
+/// Cómo se llama el vidrio: en Windows es el acrílico (el desenfoque de lo de atrás)
+#[cfg(windows)]
+const NOMBRE_DEL_VIDRIO: &str = "Acrílico";
+#[cfg(not(windows))]
+const NOMBRE_DEL_VIDRIO: &str = "Vidrio";
+
+/// Qué es cada fondo, debajo de las opciones
+#[cfg(windows)]
+const EXPLICACION_DEL_FONDO: &str = "El acrílico deja ver desenfocado lo que hay detrás de la \
+     app. La Mica (desde Windows 11 22H2) tiñe la ventana con tu fondo de pantalla, como \
+     el Explorador y la Configuración; la alternativa lo tiñe más.";
+#[cfg(not(windows))]
+const EXPLICACION_DEL_FONDO: &str = "El vidrio deja ver el escritorio desenfocado detrás de \
+     la app. Necesita el efecto Desenfoque de KDE (Preferencias del sistema › Gestión de \
+     ventanas › Efectos del escritorio).";
+
 /// Ancho de cada vista previa
 const PREVIA: f32 = 128.0;
 
@@ -27,7 +43,7 @@ pub fn filas(cx: &Context<Yourust>) -> Vec<FilaAjuste> {
         FilaAjuste::nueva("Modo", "claro oscuro sistema", seccion_modo(cx)),
         FilaAjuste::nueva(
             "Vidrio",
-            "transparente desenfoque sólido",
+            "transparente desenfoque sólido mica acrílico fondo",
             seccion_vidrio(cx),
         ),
         FilaAjuste::nueva("Temas", "tema grilla vista previa", grilla_de_temas(cx)),
@@ -157,6 +173,7 @@ fn seccion_modo(cx: &Context<Yourust>) -> impl IntoElement {
 /// Sólido o vidrio y, con el vidrio, cuánta transparencia. Vale para cualquier tema.
 fn seccion_vidrio(cx: &Context<Yourust>) -> impl IntoElement {
     let elegido = tema::vidrio();
+    let mica = tema::mica();
     div()
         .flex()
         .flex_col()
@@ -176,18 +193,36 @@ fn seccion_vidrio(cx: &Context<Yourust>) -> impl IntoElement {
                 .child(chip(
                     "fondo-solido",
                     "Sólido".into(),
-                    elegido.is_none(),
+                    !tema::hay_transparencia(),
                     cx,
                     |app, cx| app.poner_vidrio(None, cx),
                 ))
                 .child(chip(
                     "fondo-vidrio",
-                    "Vidrio".into(),
+                    NOMBRE_DEL_VIDRIO.into(),
                     elegido.is_some(),
                     cx,
                     // Al prenderlo, con transparencia media
                     move |app, cx| app.poner_vidrio(Some(elegido.unwrap_or(Vidrio::Medio)), cx),
-                )),
+                ))
+                // Mica, solo en Windows 11
+                .when(tema::hay_mica(), |fila| {
+                    fila.children(
+                        tema::Mica::TODOS
+                            .iter()
+                            .enumerate()
+                            .map(|(numero, &cual)| {
+                                chip(
+                                    ElementId::named_usize("fondo-mica", numero),
+                                    cual.nombre()
+                                        .to_owned(),
+                                    mica == Some(cual),
+                                    cx,
+                                    move |app, cx| app.poner_mica(cual, cx),
+                                )
+                            }),
+                    )
+                }),
         )
         // La transparencia, solo con el vidrio
         .when(elegido.is_some(), |seccion| {
@@ -226,11 +261,7 @@ fn seccion_vidrio(cx: &Context<Yourust>) -> impl IntoElement {
             div()
                 .text_sm()
                 .text_color(tema::texto_suave())
-                .child(
-                    "El vidrio deja ver el escritorio desenfocado detrás de la app. \
-                     Necesita el efecto Desenfoque de KDE (Preferencias del sistema › \
-                     Gestión de ventanas › Efectos del escritorio).",
-                ),
+                .child(EXPLICACION_DEL_FONDO),
         )
 }
 

@@ -1248,13 +1248,115 @@ pub fn vidrio() -> Option<Vidrio> {
     }
 }
 
-/// Cuánto tapan los fondos (el de la ventana, el de la portada, las barras): 1 sin
-/// vidrio. En claro tapan bastante más: un vidrio blanco casi transparente sobre un
-/// escritorio oscuro queda gris oscuro, y el texto negro no se lee.
-pub fn opacidad_del_fondo() -> f32 {
-    vidrio().map_or(1.0, |vidrio| {
-        opacidad_en_el_modo(vidrio.opacidad(), es_claro())
+// ---- Mica (Windows 11) --------------------------------------------------------------
+
+/// El material Mica de Windows 11: el fondo de pantalla, muy desenfocado y teñido, detrás
+/// de la ventana (no las ventanas de atrás, como el vidrio). Lo pone Windows; GPUI lo
+/// pide desde Windows 11 22H2 (ver `hay_mica`), y en Linux no existe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mica {
+    Normal,
+    /// Más teñido del fondo de pantalla (el de las ventanas con pestañas)
+    Alternativo,
+}
+
+impl Mica {
+    pub const TODOS: [Mica; 2] = [
+        Mica::Normal,
+        Mica::Alternativo,
+    ];
+
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Mica::Normal => "Mica",
+            Mica::Alternativo => "Mica alternativo",
+        }
+    }
+
+    pub fn clave(self) -> &'static str {
+        match self {
+            Mica::Normal => "normal",
+            Mica::Alternativo => "alternativo",
+        }
+    }
+
+    pub fn desde_clave(clave: &str) -> Option<Self> {
+        Mica::TODOS
+            .into_iter()
+            .find(|mica| mica.clave() == clave)
+    }
+
+    fn numero(mica: Option<Self>) -> u8 {
+        match mica {
+            None => 0,
+            Some(Mica::Normal) => 1,
+            Some(Mica::Alternativo) => 2,
+        }
+    }
+}
+
+/// Cuánto tapan los fondos con Mica: poco, porque Mica ya es casi opaca
+const OPACIDAD_MICA: f32 = 0.3;
+
+/// La Mica puesta (0: ninguna; ver `Mica::numero`)
+static MICA: AtomicU8 = AtomicU8::new(0);
+
+pub fn poner_mica(mica: Option<Mica>) {
+    MICA.store(Mica::numero(mica), Ordering::Relaxed);
+}
+
+/// La Mica puesta, si este Windows la tiene (si no, como si no hubiera)
+pub fn mica() -> Option<Mica> {
+    if !hay_mica() {
+        return None;
+    }
+    match MICA.load(Ordering::Relaxed) {
+        1 => Some(Mica::Normal),
+        2 => Some(Mica::Alternativo),
+        _ => None,
+    }
+}
+
+/// Si este sistema tiene Mica: Windows 11 22H2 (build 22621) o más nuevo, que es desde
+/// cuando GPUI la pide (en uno más viejo no haría nada y el fondo quedaría transparente)
+#[cfg(windows)]
+pub fn hay_mica() -> bool {
+    static HAY: OnceLock<bool> = OnceLock::new();
+    *HAY.get_or_init(|| {
+        windows_registry::LOCAL_MACHINE
+            .open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+            .and_then(|clave| clave.get_string("CurrentBuildNumber"))
+            .ok()
+            .and_then(|numero| {
+                numero
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+            })
+            .is_some_and(|numero| numero >= 22621)
     })
+}
+
+#[cfg(not(windows))]
+pub fn hay_mica() -> bool {
+    false
+}
+
+/// Si la ventana deja ver algo detrás (el vidrio o la Mica)
+pub fn hay_transparencia() -> bool {
+    vidrio().is_some() || mica().is_some()
+}
+
+/// Cuánto tapan los fondos (el de la ventana, el de la portada, las barras): 1 sin
+/// vidrio ni Mica. En claro tapan bastante más: un vidrio blanco casi transparente
+/// sobre un escritorio oscuro queda gris oscuro, y el texto negro no se lee.
+pub fn opacidad_del_fondo() -> f32 {
+    let opacidad = match (mica(), vidrio()) {
+        (Some(_), _) => OPACIDAD_MICA,
+        (None, Some(vidrio)) => vidrio.opacidad(),
+        (None, None) => return 1.0,
+    };
+    opacidad_en_el_modo(opacidad, es_claro())
 }
 
 /// La opacidad del vidrio según el modo: en claro, de 0.75 para arriba (la máxima
@@ -1404,13 +1506,15 @@ fn aclarar_colores(oscuro: Colores) -> Colores {
     }
 }
 
-/// Cómo pide la ventana su fondo: desenfocado con el vidrio, transparente si no (para
-/// la sombra y las esquinas redondeadas, que dibuja la app)
+/// Cómo pide la ventana su fondo: Mica (en Windows 11), desenfocado con el vidrio (en
+/// Windows es el acrílico), o transparente si no (para la sombra y las esquinas
+/// redondeadas, que dibuja la app)
 pub fn fondo_de_la_ventana() -> WindowBackgroundAppearance {
-    if vidrio().is_some() {
-        WindowBackgroundAppearance::Blurred
-    } else {
-        WindowBackgroundAppearance::Transparent
+    match (mica(), vidrio()) {
+        (Some(Mica::Normal), _) => WindowBackgroundAppearance::MicaBackdrop,
+        (Some(Mica::Alternativo), _) => WindowBackgroundAppearance::MicaAltBackdrop,
+        (None, Some(_)) => WindowBackgroundAppearance::Blurred,
+        (None, None) => WindowBackgroundAppearance::Transparent,
     }
 }
 
@@ -1849,6 +1953,21 @@ mod pruebas {
                     "{nombre}: el texto suave"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn la_mica_se_guarda_por_su_clave_y_en_linux_no_hay() {
+        for mica in Mica::TODOS {
+            assert_eq!(Mica::desde_clave(mica.clave()), Some(mica));
+        }
+        assert_eq!(Mica::desde_clave("otra"), None);
+        // En Linux no existe: aunque se pida, la ventana queda como sin Mica
+        #[cfg(not(windows))]
+        {
+            poner_mica(Some(Mica::Normal));
+            assert_eq!(mica(), None);
+            poner_mica(None);
         }
     }
 

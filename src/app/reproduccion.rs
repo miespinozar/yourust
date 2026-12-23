@@ -750,6 +750,7 @@ impl Yourust {
             }),
             zoom: tema::zoom(),
             vidrio: tema::vidrio(),
+            mica: tema::mica(),
             modo: tema::modo(),
             cerrar_a_la_bandeja: self.cerrar_a_la_bandeja,
             barra_lateral_chica: self.barra_lateral_chica,
@@ -800,6 +801,15 @@ impl Yourust {
     /// ventanas se lo piden a KWin al redibujarse (ver `marco::envolver`).
     pub fn poner_vidrio(&mut self, vidrio: Option<tema::Vidrio>, cx: &mut Context<Self>) {
         tema::poner_vidrio(vidrio);
+        tema::poner_mica(None);
+        self.guardar_ajustes();
+        cx.refresh_windows();
+    }
+
+    /// El fondo con Mica, en Windows 11 (va en vez del vidrio)
+    pub fn poner_mica(&mut self, mica: tema::Mica, cx: &mut Context<Self>) {
+        tema::poner_vidrio(None);
+        tema::poner_mica(Some(mica));
         self.guardar_ajustes();
         cx.refresh_windows();
     }

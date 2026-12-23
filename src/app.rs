@@ -385,6 +385,7 @@ impl Yourust {
         );
         tema::poner_zoom(ajustes.zoom);
         tema::poner_vidrio(ajustes.vidrio);
+        tema::poner_mica(ajustes.mica);
         tema::poner_modo(ajustes.modo);
         audio
             .estado
@@ -632,9 +633,9 @@ impl Render for Yourust {
             .size_full()
             .flex()
             .flex_col()
-            // Colores y fuente. Con el vidrio y un fondo de páginas, ese es el fondo: dos
-            // fondos translúcidos uno encima del otro taparían más de la cuenta.
-            .bg(if fondo_de_paginas.is_some() && tema::vidrio().is_some() {
+            // Colores y fuente. Con el vidrio (o la Mica) y un fondo de páginas, ese es
+            // el fondo: dos translúcidos uno encima del otro taparían más de la cuenta.
+            .bg(if fondo_de_paginas.is_some() && tema::hay_transparencia() {
                 gpui::transparent_black().into()
             } else {
                 tema::con_vidrio(tema::fondo())
