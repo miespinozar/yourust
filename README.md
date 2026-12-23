@@ -35,7 +35,7 @@
 
 **Verse bien**
 - 4 temas (yourust, Teto, Clásico y Ventanitas, con el acento del escritorio), en modo claro u oscuro, o como el sistema.
-- Fondo de vidrio: la ventana queda translúcida y KWin desenfoca el escritorio detrás.
+- Fondo de vidrio: la ventana queda translúcida y KWin desenfoca el escritorio detrás. En Windows, acrílico, o Mica en Windows 11.
 - Ventana propia sin marco, zoom y un mini reproductor en su propia ventanita.
 - Tema propio con tus colores, a mano o desde [pywal](https://github.com/dylanaraps/pywal) (`scripts/tema-desde-pywal.sh`).
 
