@@ -1,8 +1,9 @@
 // Los temas: todos los colores de la app salen de aquí, y también buena parte de su forma.
 //
-// Cada tema es un archivo en `assets/temas/<clave>.json` (metido en el ejecutable). La
-// mayoría son los temas de la comunidad de Better Lyrics, cada uno con el crédito de sus
-// autores; "yourust" es el de la casa y "Teto" el de Mati. Un tema dice:
+// Cada tema es un archivo en `assets/temas/<clave>.json` (metido en el ejecutable):
+// "yourust" es el de la casa, "Teto" el de Mati, y "Clásico" y "Ventanitas" (con el
+// acento del escritorio). Además, el tema propio, con un archivo (ver `leer_tema_propio`).
+// Un tema dice:
 // - sus colores: fondo, texto, texto suave, acento (fijo, el de la portada o el del
 //   escritorio) y, si quiere, el de los menús. Lo que no dice (superficies, bordes, el
 //   texto sobre el acento…) sale de mezclar esos.
@@ -610,38 +611,11 @@ impl Tema {
 }
 
 /// Los temas que vienen con la app (el primero es el de siempre), cada uno su archivo
-const ARCHIVOS: [&str; 31] = [
+const ARCHIVOS: [&str; 4] = [
     include_str!("../assets/temas/yourust.json"),
     include_str!("../assets/temas/teto.json"),
-    include_str!("../assets/temas/ajustes-parejos.json"),
-    include_str!("../assets/temas/brasa.json"),
-    include_str!("../assets/temas/claridad.json"),
     include_str!("../assets/temas/clasico.json"),
-    include_str!("../assets/temas/disco-girando.json"),
-    include_str!("../assets/temas/expresivo.json"),
-    include_str!("../assets/temas/foco.json"),
-    include_str!("../assets/temas/fondo-vivo.json"),
-    include_str!("../assets/temas/karaoke-de-opacidad.json"),
-    include_str!("../assets/temas/la-manzana.json"),
-    include_str!("../assets/temas/la-manzana-refinada.json"),
-    include_str!("../assets/temas/letra-que-brilla.json"),
-    include_str!("../assets/temas/letras-plus.json"),
-    include_str!("../assets/temas/lucido.json"),
-    include_str!("../assets/temas/manzana-rayada.json"),
-    include_str!("../assets/temas/materialito.json"),
-    include_str!("../assets/temas/mejor-tubo.json"),
-    include_str!("../assets/temas/minimal.json"),
-    include_str!("../assets/temas/minimalismo.json"),
-    include_str!("../assets/temas/oscurito.json"),
-    include_str!("../assets/temas/picante.json"),
-    include_str!("../assets/temas/recubierto.json"),
-    include_str!("../assets/temas/reproductor-moderno.json"),
-    include_str!("../assets/temas/sostenido.json"),
-    include_str!("../assets/temas/tubo-tv.json"),
     include_str!("../assets/temas/ventanitas.json"),
-    include_str!("../assets/temas/verde-rayado.json"),
-    include_str!("../assets/temas/vidrio.json"),
-    include_str!("../assets/temas/voces-de-colores.json"),
 ];
 
 /// Los temas de la app, leídos una vez
@@ -1275,9 +1249,22 @@ pub fn vidrio() -> Option<Vidrio> {
 }
 
 /// Cuánto tapan los fondos (el de la ventana, el de la portada, las barras): 1 sin
-/// vidrio
+/// vidrio. En claro tapan bastante más: un vidrio blanco casi transparente sobre un
+/// escritorio oscuro queda gris oscuro, y el texto negro no se lee.
 pub fn opacidad_del_fondo() -> f32 {
-    vidrio().map_or(1.0, Vidrio::opacidad)
+    vidrio().map_or(1.0, |vidrio| {
+        opacidad_en_el_modo(vidrio.opacidad(), es_claro())
+    })
+}
+
+/// La opacidad del vidrio según el modo: en claro, de 0.75 para arriba (la máxima
+/// transparencia queda en 0.8, como los paneles claros de Plasma)
+fn opacidad_en_el_modo(opacidad: f32, claro: bool) -> f32 {
+    if claro {
+        0.75 + 0.25 * opacidad
+    } else {
+        opacidad
+    }
 }
 
 /// Un fondo con el vidrio puesto: igual, pero dejando ver el escritorio
@@ -1786,12 +1773,20 @@ mod pruebas {
                 .unwrap()
                 .barra_reproductor
         };
-        // La Manzana: los botones a la izquierda, la canción al centro en su cajita
-        let manzana = busca("la-manzana");
-        assert_eq!(manzana.distribucion, Distribucion::CancionAlCentro);
-        assert_eq!(manzana.cajita, 0.1);
-        // Manzana Rayada: además, flotando con un ancho máximo
-        assert_eq!(busca("manzana-rayada").ancho_maximo, Some(1200.0));
+        // Un tema propio con los botones a la izquierda, la canción al centro en su
+        // cajita y flotando con un ancho máximo
+        let al_centro = leer_tema_propio(&json!({
+            "fondo": "#000000", "texto": "#ffffff", "acento": "#00ff88",
+            "barra_reproductor": {
+                "flotante": true, "distribucion": "cancion_al_centro", "cajita": 0.1,
+                "ancho_maximo": 1200
+            }
+        }))
+        .unwrap()
+        .barra_reproductor;
+        assert_eq!(al_centro.distribucion, Distribucion::CancionAlCentro);
+        assert_eq!(al_centro.cajita, 0.1);
+        assert_eq!(al_centro.ancho_maximo, Some(1200.0));
         // Lo de siempre: la canción a la izquierda, sin cajita ni tope
         let siempre = busca("yourust");
         assert_eq!(siempre.distribucion, Distribucion::CancionALaIzquierda);
@@ -1818,32 +1813,38 @@ mod pruebas {
                 .find(|tema| tema.clave == clave)
                 .unwrap()
         };
-        // Una barra flotante en píldora, la letra a 42 px y sus autores
-        let rayada = busca("manzana-rayada");
-        assert!(
-            rayada
-                .barra_reproductor
-                .flotante
-        );
-        assert_eq!(
-            rayada
-                .barra_reproductor
-                .radio,
-            50.0
-        );
-        assert_eq!(
-            rayada
-                .letra
-                .tamano,
-            42.0
-        );
-        assert_eq!(rayada.autores, ["a-dogann"]);
-        assert_eq!(rayada.acento, Acento::Fijo(0xfa243c));
         // El acento del escritorio y el de la portada
         assert_eq!(busca("ventanitas").acento, Acento::Sistema);
         assert_eq!(busca("yourust").acento, Acento::Portada);
-        // La portada como disco
-        assert!(busca("disco-girando").portada_disco);
+        // Los de la app son de la casa: sin autores
+        assert!(
+            de_la_app()
+                .iter()
+                .all(|tema| tema
+                    .autores
+                    .is_empty())
+        );
+    }
+
+    #[test]
+    fn en_claro_el_vidrio_tapa_lo_suficiente_para_leer() {
+        // En oscuro, tal cual
+        assert_eq!(opacidad_en_el_modo(Vidrio::Maximo.opacidad(), false), 0.18);
+        // En claro, aun con la máxima transparencia y un escritorio negro detrás, en
+        // cada tema se leen el texto (4,5:1) y el texto suave (3:1)
+        for tema in de_la_app() {
+            let claro = aclarar_colores(tema.colores);
+            for vidrio in Vidrio::TODOS {
+                let opacidad = opacidad_en_el_modo(vidrio.opacidad(), true);
+                let fondo = mezclar(0x000000, claro.fondo, opacidad);
+                let nombre = format!("{} con {}", tema.clave, vidrio.nombre());
+                assert!(contraste(claro.texto, fondo) >= 4.5, "{nombre}: el texto");
+                assert!(
+                    contraste(claro.texto_suave, fondo) >= 3.0,
+                    "{nombre}: el texto suave"
+                );
+            }
+        }
     }
 
     #[test]
