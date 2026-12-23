@@ -2,7 +2,7 @@
   "clave": "teto",
   "nombre": "Teto",
   "autores": [],
-  "descripcion": "Rojo y vino, como el esquema de KDE de la casa, con la portada animada.",
+  "descripcion": "Rojo y vino, como el esquema de KDE de la casa, con la portada animada y la barra del reproductor flotando como píldora.",
   "claro": false,
   "fondo": "#0e060a",
   "texto": "#f6e9ee",
@@ -15,12 +15,14 @@
   "luz_paginas": 0.85,
   "barra_lateral": 1.0,
   "barra_reproductor": {
-    "alfa": 1.0,
+    "alfa": 0.9,
     "color": null,
-    "flotante": false,
+    "flotante": true,
     "alto": 72,
-    "radio": 0,
-    "margen": [0, 0]
+    "radio": 50,
+    "margen": [28, 18],
+    "distribucion": "cancion_al_centro",
+    "ancho_maximo": 1200
   },
   "progreso": "acento",
   "radios": {

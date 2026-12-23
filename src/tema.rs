@@ -1816,6 +1816,11 @@ mod pruebas {
         // El acento del escritorio y el de la portada
         assert_eq!(busca("ventanitas").acento, Acento::Sistema);
         assert_eq!(busca("yourust").acento, Acento::Portada);
+        // Teto: la barra flotando como píldora, con la canción al centro
+        let teto = busca("teto").barra_reproductor;
+        assert!(teto.flotante);
+        assert_eq!(teto.distribucion, Distribucion::CancionAlCentro);
+        assert_eq!(teto.ancho_maximo, Some(1200.0));
         // Los de la app son de la casa: sin autores
         assert!(
             de_la_app()
